@@ -10,8 +10,9 @@ projects. Both are listed here.
 These files, or the parts named, follow other authors' code closely enough that Kenbu's MIT
 licence cannot cover them. Their rights stay with those authors.
 
-- `content/sabers/dynamic_bone.gd`: a translation of Dynamic Bone 1.3 by Will Hong, a paid Unity
-  Asset Store package, from the copy compiled into CustomSabersLite 1.0.3's `CustomSaber.dll`.
+- `content/dynamic_bone.gd`: a translation of Dynamic Bone 1.3 by Will Hong, a paid Unity Asset
+  Store package, from the copy compiled into CustomSabersLite 1.0.3's `CustomSaber.dll`; sabers
+  run it through `content/sabers/dynamic_bone.gd`, avatars through `content/avatars/dynamic_bones.gd`.
 - `game/arc_curve.gd`: follows the arc code in AllPoland's ArcViewer (`ArcManager.cs` and
   `ObjectManager.cs`), which is under GPL-3.0.
 - `maps/points.gd`, the functions `rgb_to_hsv`, `_hsv_part` and `hsv_to_rgb`: follow

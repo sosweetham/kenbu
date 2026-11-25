@@ -14,6 +14,8 @@ signal song_installed(folder: String)
 ## A setting changed and was saved (a new songs folder also emits songs_dir_changed).
 signal settings_changed
 signal songs_dir_changed
+## Which avatar the headset should show beside the menu changed (`previewed_avatar`).
+signal avatar_preview_changed
 
 const Song = preload("res://maps/song.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
@@ -33,6 +35,8 @@ const SettingsScreen = preload("res://ui/settings_screen.gd")
 const Credits = preload("res://ui/credits.gd")
 
 const PAGES: PackedStringArray = ["songs", "beatsaver", "models", "settings", "credits"]
+## `previewed_avatar` when no avatar is to be shown (ui/models_tab.gd NO_AVATAR).
+const NO_PREVIEW: String = "-"
 ## Loaded by path when the page is first built: the browser is optional, and a script that
 ## fails to load leaves a note on the page instead of breaking the menu.
 const BEATSAVER_TAB: String = "res://ui/beatsaver_tab.gd"
@@ -259,7 +263,11 @@ func set_songs(songs: Array) -> void:
 ## The selection and list order are restored from and saved to `settings`; the settings page
 ## edits it.
 func set_settings(settings: Settings) -> void:
+	if _settings != null and _settings.saved.is_connected(_on_settings_saved):
+		_settings.saved.disconnect(_on_settings_saved)
 	_settings = settings
+	if settings != null:
+		settings.saved.connect(_on_settings_saved)
 	if is_node_ready():
 		_settings_screen.set_settings(settings)
 	if _models_client != null:
@@ -315,6 +323,26 @@ func show_models(kind: String, installed: bool) -> void:
 	if _models_tab != null:
 		_models_tab.call(&"show_kind", kind)
 		_models_tab.call(&"show_installed", installed)
+
+
+## The avatar the headset shows beside the menu: on the models page's Avatars tab the one it shows
+## (ui/models_tab.gd `previewed_avatar`), on the settings page the one chosen there; "" is Kenbu's
+## own, NO_PREVIEW none (any other page).
+func previewed_avatar() -> String:
+	match _page:
+		"models":
+			if _models_tab != null and _models_tab.has_method(&"previewed_avatar"):
+				return String(_models_tab.call(&"previewed_avatar"))
+		"settings":
+			if _settings != null:
+				return _settings.avatar_model
+	return NO_PREVIEW
+
+
+func _on_settings_saved() -> void:
+	_show_preview_mode()
+	if _page == "settings":
+		avatar_preview_changed.emit()
 
 
 ## The models page (ui/models_tab.gd), or null until it first shows.
@@ -1293,6 +1321,7 @@ func _show_page_now(page: String) -> void:
 	else:
 		stop_preview()
 		_hide_keyboard()
+	avatar_preview_changed.emit()
 
 
 ## Builds the BeatSaver page the first time it shows.
@@ -1365,10 +1394,27 @@ func _build_models_tab() -> void:
 	_models_tab.call(&"setup", _models_client)
 	if _models_tab.has_signal(&"model_selected"):
 		_models_tab.connect(&"model_selected", _on_model_selected)
+	if _models_tab.has_signal(&"shown_changed"):
+		_models_tab.connect(&"shown_changed", avatar_preview_changed.emit)
+		_models_tab.connect(&"preview_mode_chosen", _on_preview_mode_chosen)
+	_show_preview_mode()
 
 
 func _on_model_selected(_kind: String, _md5: String) -> void:
 	settings_changed.emit()
+
+
+func _on_preview_mode_chosen(mode: String) -> void:
+	if _settings == null or not Settings.AVATAR_PREVIEWS.has(mode):
+		return
+	_settings.avatar_preview = mode
+	_settings.save()
+	settings_changed.emit()
+
+
+func _show_preview_mode() -> void:
+	if _settings != null and _models_tab != null and _models_tab.has_method(&"set_preview_mode"):
+		_models_tab.call(&"set_preview_mode", _settings.avatar_preview)
 
 
 func _on_song_installed(folder: String) -> void:

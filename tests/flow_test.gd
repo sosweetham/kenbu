@@ -11,6 +11,8 @@ const Song = preload("res://maps/song.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
 const Scores = preload("res://ui/scores.gd")
 const Game = preload("res://game/game.gd")
+const Showroom = preload("res://avatar/showroom.gd")
+const Layers = preload("res://game/layers.gd")
 
 const SETTINGS_PATH: String = "user://flow_test_settings.cfg"
 const SCORES_PATH: String = "user://flow_test_scores.json"
@@ -43,12 +45,14 @@ var _old_game_id: int = 0
 func _initialize() -> void:
 	_remove_scratch_files()
 	Scores.path = SCORES_PATH
+	OS.set_environment(Main.SHOWROOM_ENV, "1")
 	_main = (load("res://main.tscn") as PackedScene).instantiate() as Main
 	_main.settings_path = SETTINGS_PATH
 	root.add_child(_main)
 	_steps = [
 		["library scan", _wait_for_scan],
 		["menu music", _wait_for_music],
+		["the avatar beside the menu follows its pages", _check_showroom],
 		["play request", _request_play],
 		["start of play", _wait_for_play],
 		["pause with the menu button", _pause_with_menu_button],
@@ -114,6 +118,61 @@ func _wait_for_music() -> bool:
 	_main.settings.music_volume = 0.25
 	_main.menu.settings_changed.emit()
 	_expect(is_equal_approx(_main.music.volume, 0.25), "the music ignores its volume setting")
+	return true
+
+
+## The settings page shows the chosen avatar beside the menu, on the preview layer the headset
+## draws; Mirror reflects the player; other pages hide it.
+func _check_showroom() -> bool:
+	var showroom := _main.showroom as Showroom
+	if showroom == null:
+		_fail("no avatar beside the menu with %s set" % Main.SHOWROOM_ENV)
+		return true
+	if _frames_in_step == 1:
+		_main.menu.show_page("settings")
+		_expect(showroom.visible and showroom.asked() == _main.settings.avatar_model,
+			"the settings page shows %s beside the menu, not %s" % [showroom.asked(), _main.settings.avatar_model])
+		return false
+	if not showroom.is_showing():
+		return false
+	var wrong := 0
+	var drawn := 0
+	for node in showroom.avatar.find_children("*", "VisualInstance3D", true, false):
+		var layers := (node as VisualInstance3D).layers
+		if layers == Layers.PREVIEW:
+			drawn += 1
+		elif layers != 0:
+			wrong += 1
+	_expect(drawn > 0 and wrong == 0 and Layers.HEADSET_MASK & Layers.PREVIEW != 0,
+		"the avatar beside the menu has %d parts on the preview layer and %d elsewhere" % [drawn, wrong])
+	var spot := showroom.global_position
+	var panel := _main.menu_panel.global_position
+	_expect(spot.distance_to(panel) > _main.menu_panel.width * 0.5, "the avatar stands inside the menu panel")
+	_main.settings.avatar_preview = "mirror"
+	_main.settings.save()
+	_expect(showroom.mirror, "Mirror in the settings does not reach the avatar beside the menu")
+	# A mirror 1 m ahead: the reflection stands 2 m ahead facing back, the raised left hand on the
+	# viewer's left, every frame still right-handed.
+	var eyes := Transform3D(Basis.IDENTITY, Vector3(0.0, 1.6, 0.0))
+	var seen := Showroom.reflect_in(eyes, Vector3(0.0, 0.0, -1.0), Vector3.FORWARD)
+	var hand := Showroom.reflect_in(Transform3D(Basis.IDENTITY, Vector3(-0.3, 1.8, -0.2)),
+		Vector3(0.0, 0.0, -1.0), Vector3.FORWARD)
+	_expect(seen.origin.is_equal_approx(Vector3(0.0, 1.6, -2.0)) and (-seen.basis.z).is_equal_approx(Vector3.BACK)
+		and seen.basis.determinant() > 0.0 and hand.basis.determinant() > 0.0
+		and is_equal_approx(hand.origin.x, -0.3) and is_equal_approx(hand.origin.z, -1.8),
+		"the mirror shows the eyes at %s looking %s, the hand at %s" % [seen.origin, -seen.basis.z, hand.origin])
+	_main.settings.avatar_preview = "standing"
+	_main.settings.save()
+	# The avatar's height setting takes hold on the avatar beside the menu at once.
+	_main.settings.set_avatar_height(_main.settings.avatar_model, 0.95)
+	_main.settings.save()
+	var sized := float(showroom.avatar.get(&"eye_height"))
+	var wanted := 0.95 * float(_main.call(&"_player_height"))
+	_expect(absf(sized - wanted) < 1e-4, "the avatar beside the menu is sized for %.3f m, not %.3f" % [sized, wanted])
+	_main.settings.set_avatar_height(_main.settings.avatar_model, 1.0)
+	_main.settings.save()
+	_main.menu.show_page("songs")
+	_expect(not showroom.visible, "the avatar beside the menu stays on the songs page")
 	return true
 
 

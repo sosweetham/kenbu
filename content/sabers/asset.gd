@@ -21,6 +21,7 @@ const Model = preload("res://content/model.gd")
 const Materials = preload("res://content/materials.gd")
 const Shaders = preload("res://content/shaders.gd")
 const Space = preload("res://content/space.gd")
+const DynamicBoneCore = preload("res://content/dynamic_bone.gd")
 
 const PART_NAMES: PackedStringArray = ["LeftSaber", "RightSaber"]
 ## A CustomTrail's Length counts frames of the legacy 30-frame trail, which lasted 0.4 s
@@ -317,20 +318,9 @@ static func _lower_keys(d: Dictionary) -> Dictionary:
 	return out
 
 
-## Each glTF node's scale, as the importer wrote Unity's localScale (Godot's basis would fold a
-## mirror into a rotation), and its local transform (`node_locals`).
+## Each glTF node's scale, as the importer wrote Unity's localScale, and its local transform
+## (`node_locals`).
 func _gltf_scales() -> PackedVector3Array:
 	var out := PackedVector3Array()
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(model.dir.path_join("model.gltf")))
-	if not parsed is Dictionary:
-		return out
-	for n: Variant in (parsed as Dictionary).get("nodes", []):
-		var s: Array = (n as Dictionary).get("scale", [1.0, 1.0, 1.0])
-		var scale := Vector3(Space.number(s[0], 1.0), Space.number(s[1], 1.0), Space.number(s[2], 1.0)) if s.size() >= 3 else Vector3.ONE
-		out.append(scale)
-		var r: Array = (n as Dictionary).get("rotation", [0.0, 0.0, 0.0, 1.0])
-		var t: Array = (n as Dictionary).get("translation", [0.0, 0.0, 0.0])
-		var rotation := Quaternion(Space.number(r[0], 0.0), Space.number(r[1], 0.0), Space.number(r[2], 0.0), Space.number(r[3], 1.0)) if r.size() >= 4 else Quaternion.IDENTITY
-		var origin := Vector3(Space.number(t[0], 0.0), Space.number(t[1], 0.0), Space.number(t[2], 0.0)) if t.size() >= 3 else Vector3.ZERO
-		node_locals.append(Transform3D(Basis(rotation.normalized()) * Basis.from_scale(scale), origin))
+	DynamicBoneCore.read_gltf_nodes(model.dir.path_join("model.gltf"), out, node_locals)
 	return out

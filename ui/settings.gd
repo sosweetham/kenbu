@@ -29,6 +29,9 @@ const SPECTATOR_SMOOTHINGS: PackedStringArray = ["off", "light", "medium", "heav
 const SPECTATOR_WALLS: PackedStringArray = ["visible", "see_through", "hidden"]
 const SPECTATOR_MSAA: PackedInt32Array = [0, 2, 4]
 const SPECTATOR_RATES: PackedStringArray = ["auto", "full", "half"]
+## How the headset shows an avatar beside the menu (avatar/showroom.gd): standing and turning, or
+## as the player's reflection.
+const AVATAR_PREVIEWS: PackedStringArray = ["standing", "mirror"]
 ## How the headset player follows a map that moves them, in the order of game/heck/frames.gd Ride.
 const RIDES: PackedStringArray = ["full", "without_turns", "off"]
 const SWING_GRACE_AUTO: float = -1.0
@@ -42,6 +45,17 @@ const BODY_EYE_HEIGHT_MIN: float = 1.0
 const BODY_EYE_HEIGHT_MAX: float = 2.2
 const BODY_ARM_SPAN_MIN: float = 0.9
 const BODY_ARM_SPAN_MAX: float = 2.7
+## Each avatar's height against the player's, a share of their eye height (`avatar_height`): 1 puts
+## its eyes at theirs. A tenth either way is some 17 cm, more than the few centimetres a headset
+## player's usual stance sits under the height they calibrated standing tall; past it the body
+## would stand on its toes or squat whatever the player did. Stepped by AVATAR_HEIGHT_STEP, about
+## 8 mm: a standing body's knees bend from 8 to 16 degrees in the first centimetre its headset is
+## lowered (tests/avatars_test.gd).
+const AVATAR_HEIGHT_MIN: float = 0.9
+const AVATAR_HEIGHT_MAX: float = 1.1
+const AVATAR_HEIGHT_STEP: float = 0.005
+## The `avatar_heights` key of Kenbu's own body; installed avatars go by their MD5.
+const OWN_AVATAR: String = "own"
 
 var songs_dir: String = OS.get_environment("HOME") + "/projs/bs-levels"
 ## Calibration added to the song clock, in milliseconds (see game/clock.gd).
@@ -126,6 +140,11 @@ var wall_frame: bool = true
 ## The player's avatar: an installed BeatMods avatar's MD5 (content/avatars/avatars.gd), "" for
 ## Kenbu's own body. Kept under [models], where content/beatmods.gd keeps each kind's choice.
 var avatar_model: String = ""
+## One of AVATAR_PREVIEWS.
+var avatar_preview: String = "standing"
+## Avatar MD5 (OWN_AVATAR for Kenbu's own) -> its height against the player's (`avatar_height`),
+## kept only for those set off 1. Under [avatar_height].
+var avatar_heights: Dictionary = {}
 
 var path: String = PATH
 ## Whether a headset is there to measure the player with. Set by main.gd; never saved.
@@ -213,6 +232,15 @@ func load() -> Error:
 		notes_headset_only)
 	wall_frame = _flag(file.get_value("models", "wall_frame", wall_frame), wall_frame)
 	avatar_model = _md5(file.get_value("models", "avatar_model", avatar_model))
+	avatar_preview = _choice(file.get_value("models", "avatar_preview", avatar_preview),
+		AVATAR_PREVIEWS, avatar_preview)
+	avatar_heights.clear()
+	if file.has_section("avatar_height"):
+		for key in file.get_section_keys("avatar_height"):
+			var md5 := OWN_AVATAR if key == OWN_AVATAR else _md5(key)
+			if not md5.is_empty():
+				set_avatar_height(md5 if md5 != OWN_AVATAR else "",
+					_number(file.get_value("avatar_height", key), 1.0))
 	return OK
 
 
@@ -257,6 +285,9 @@ func save() -> Error:
 	file.set_value("models", "notes_headset_only", notes_headset_only)
 	file.set_value("models", "wall_frame", wall_frame)
 	file.set_value("models", "avatar_model", avatar_model)
+	file.set_value("models", "avatar_preview", avatar_preview)
+	for key: String in avatar_heights:
+		file.set_value("avatar_height", key, avatar_heights[key])
 	var err := file.save(path)
 	if err != OK:
 		push_warning("Cannot save settings to %s: %s" % [path, error_string(err)])
@@ -279,6 +310,24 @@ func set_body(eye_height: float, arm_span: float) -> void:
 
 func clear_body() -> void:
 	set_body(0.0, 0.0)
+
+
+## How tall the avatar `md5` ("" for Kenbu's own) stands against the player: the share of their
+## eye height its eyes are sized to (main.gd, avatar/showroom.gd). 1 is Automatic.
+func avatar_height(md5: String) -> float:
+	return float(avatar_heights.get(OWN_AVATAR if md5.is_empty() else md5.to_lower(), 1.0))
+
+
+## Sets `avatar_height` for `md5` ("" for Kenbu's own), stepped and within its range.
+func set_avatar_height(md5: String, share: float) -> void:
+	var key := OWN_AVATAR if md5.is_empty() else _md5(md5)
+	if key.is_empty() or not is_finite(share):
+		return
+	share = clampf(snappedf(share, AVATAR_HEIGHT_STEP), AVATAR_HEIGHT_MIN, AVATAR_HEIGHT_MAX)
+	if is_equal_approx(share, 1.0):
+		avatar_heights.erase(key)
+	else:
+		avatar_heights[key] = share
 
 
 ## The `options` game.gd's start() takes. Autoplay applies only without a headset, the comfort

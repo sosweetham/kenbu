@@ -60,6 +60,9 @@ const MODEL_ROWS: Array = [
 const AVATAR_ABOUT: String = ("The body this window shows: Kenbu's own, or an avatar installed from "
 	+ "BeatMods. It changes between songs.")
 const AVATAR_OWN: String = "Kenbu's own"
+const AVATAR_HEIGHT_ABOUT: String = ("How tall this avatar stands against you, kept for each avatar. "
+	+ "Automatic puts its eyes at yours. If it crouches while you stand straight, lower it; if it "
+	+ "rises onto its toes, raise it.")
 
 var _settings: Settings = null
 var _latency: Label
@@ -93,6 +96,8 @@ var _model_resets: Dictionary = {}
 var _folder_status: Label
 var _avatar_model: Label
 var _avatar_about: Label
+var _avatar_height: Label
+var _avatar_height_about: Label
 
 
 func _ready() -> void:
@@ -172,6 +177,14 @@ func _ready() -> void:
 	_switch(column, "person-standing", "Avatar",
 		"Shows your body in this window. You never see it in the headset.", "spectator_avatar")
 	_build_avatar_model(column)
+	_avatar_height = _stepper(column, "move-vertical", "Avatar height", AVATAR_HEIGHT_ABOUT,
+		"AvatarHeight", _nudge_avatar_height)
+	_avatar_height_about = (_avatar_height.get_parent().get_child(1) as Container).get_child(1) as Label
+	_avatar_height_about.name = "AvatarHeightAbout"
+	_choice(column, "scan-face", "Avatar preview",
+		"While this page or the Avatars page is open, the headset shows the avatar beside the menu: "
+		+ "standing and turning, or copying you like a mirror.", "avatar_preview",
+		Settings.AVATAR_PREVIEWS, ["Standing", "Mirror"])
 	_switch(column, "swords", "Blades in first person",
 		"Shows your blades in the first-person view.", "spectator_blades")
 	_switch(column, "gauge", "Score and combo", "Shows the score plates in this window.",
@@ -326,6 +339,19 @@ func avatar_text() -> String:
 	return _avatar_model.text if _avatar_model != null else ""
 
 
+## Sets how tall the avatar in use stands against the player (ui/settings.gd `avatar_height`).
+func set_avatar_height(share: float) -> void:
+	if _settings == null:
+		return
+	_settings.set_avatar_height(_settings.avatar_model, share)
+	_commit()
+
+
+## The avatar height row's value: "Automatic", or the share of the player's eye height.
+func avatar_height_text() -> String:
+	return _avatar_height.text if _avatar_height != null else ""
+
+
 func set_blade_angle(degrees: float) -> void:
 	if _settings == null:
 		return
@@ -410,6 +436,11 @@ func _refresh() -> void:
 			toggle.set_pressed_no_signal(on)
 			_slide(toggle, on, false)
 	_show_avatar_model()
+	_show_avatar_height()
+	# Only the headset shows an avatar beside the menu, and only a headset player's stance is
+	# matched by the avatar's height (the desktop preview's body is planned at the set height).
+	_card_of(_choice_buttons["avatar_preview"][0] as Control).visible = _settings.can_measure
+	_card_of(_avatar_height).visible = _settings.can_measure
 	_fov.text = "%d°" % roundi(_settings.spectator_fov) if _settings.spectator_fov > 0.0 else "Auto"
 	_scale.text = "%d%%" % roundi(_settings.spectator_scale * 100.0)
 	_note_size.text = "%d%%" % roundi(_settings.note_size * 100.0)
@@ -484,6 +515,7 @@ func _process(_delta: float) -> void:
 	if _settings != null and _height != null and is_visible_in_tree() \
 			and roundi(_height_in_use() * 100.0) != _height_shown:
 		_show_height()
+		_show_avatar_height()
 
 
 func _show_height() -> void:
@@ -560,6 +592,20 @@ func _show_avatar_model() -> void:
 		_avatar_about.add_theme_color_override("font_color", Style.CORE)
 
 
+func _nudge_avatar_height(steps: int) -> void:
+	set_avatar_height(_settings.avatar_height(_settings.avatar_model) + steps * Settings.AVATAR_HEIGHT_STEP)
+
+
+func _show_avatar_height() -> void:
+	var share := _settings.avatar_height(_settings.avatar_model)
+	_avatar_height.text = "Automatic" if is_equal_approx(share, 1.0) else \
+		"%s%%" % ("%.1f" % (share * 100.0)).trim_suffix(".0")
+	var yours := _height_in_use()
+	_avatar_height_about.text = AVATAR_HEIGHT_ABOUT if is_equal_approx(share, 1.0) else (
+		AVATAR_HEIGHT_ABOUT + " Its eyes stand at %s, yours at %s." % [
+			Calibration.metres(yours * share), Calibration.metres(yours)])
+
+
 func _nudge_blade_angle(steps: int) -> void:
 	set_blade_angle(snappedf(_settings.blade_angle + steps * BLADE_ANGLE_STEP, BLADE_ANGLE_STEP))
 
@@ -634,6 +680,14 @@ func _row(parent: Container, icon: String, title: String, description: String) -
 	row.add_child(text)
 	parent.add_child(card)
 	return row
+
+
+## The card (ui `_row`) a row's control sits in.
+static func _card_of(control: Control) -> Control:
+	var walk: Node = control
+	while walk != null and not walk is PanelContainer:
+		walk = walk.get_parent()
+	return walk as Control
 
 
 func _stepper(parent: Container, icon: String, title: String, description: String,

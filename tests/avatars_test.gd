@@ -1,4 +1,4 @@
-## BeatMods avatars worn as the player's body (content/avatars/, avatar/avatar.gd): 30 of the 463
+## BeatMods avatars worn as the player's body (content/avatars/, avatar/avatar.gd): 32 of the 463
 ## in the local BeatMods mirror, picked to cover it: well-known ones, ones heavy with Dynamic Bones,
 ## full-body-tracking ones, rigs stretched unevenly, odd rigs (a pony, a duck, an emoji, MMD, legs
 ## bent like an animal's, a huge head) and random ones. Each is converted, loaded, worn, sized for a
@@ -10,11 +10,20 @@
 ## - no bone further from its parent than at rest after the calibration, by 0.1 mm;
 ## - planted feet sliding at most 0.5 mm a frame;
 ## - no bone pose that is not a number;
-## - the solver and the spring bones within 1.5 ms a frame on average, making no objects.
+## - the solver and the Dynamic Bones within 1.5 ms a frame on average, making no objects.
 ## Also: the sizing (the eyes at the player's height; in a T-pose the grips as far apart as the
-## player's span asks, within a tenth), the loading on a worker thread and the fallback to Kenbu's
+## player's span asks, within a tenth; standing still, knees no more bent than standing asks; the
+## per-avatar height setting standing it straight for a player whose head is lower), the loading on a worker thread and the fallback to Kenbu's
 ## own body with a message, the setting and its page, main.gd's swap between songs, and what
-## CustomAvatars' data does (exclusions, VRIK settings, closed hands, spring bones, events).
+## CustomAvatars' data does (exclusions, VRIK settings, closed hands, Dynamic Bones, events).
+## The mirror beside the menu (avatar/showroom.gd) shows Miku V3 upright, arms hanging, with her
+## twintails behind her head.
+## Dynamic Bones are also driven on real frames, as in play (content/avatars/dynamic_bones.gd): Miku
+## V3's tie stays on her chest, Chocola's skirt never flips up, both swing and start without a whip,
+## nothing whips after a reset in place, a recentre or a teleport, no segment sinks into the legs
+## or hips, the solver's bones are left as it
+## posed them, a component turned off by an event or an inactive object rests, and the colliders are
+## the size the author made them.
 ## Checks failing by a known issue (docs/ARCHITECTURE.md, "Known issues (deferred)") print as KNOWN
 ## every run and are left out of the exit code.
 ## Skipped (exit 0) without MODELSABER_DIR (default ~/projs/modelsaber) or the importer.
@@ -26,6 +35,7 @@ const Avatar = preload("res://avatar/avatar.gd")
 const Humanoid = preload("res://avatar/humanoid.gd")
 const Synthetic = preload("res://avatar/synthetic.gd")
 const Playback = preload("res://avatar/playback.gd")
+const Metrics = preload("res://avatar/metrics.gd")
 const Take = preload("res://avatar/take.gd")
 const Bsor = preload("res://avatar/bsor.gd")
 const Loader = preload("res://content/loader.gd")
@@ -33,22 +43,25 @@ const Model = preload("res://content/model.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
 const Wear = preload("res://content/avatars/wear.gd")
 const Ik = preload("res://content/avatars/ik.gd")
-const Springs = preload("res://content/avatars/springs.gd")
+const DynamicBones = preload("res://content/avatars/dynamic_bones.gd")
+const DynamicBone = preload("res://content/dynamic_bone.gd")
+const BodyShape = preload("res://content/avatars/body_shape.gd")
 const Events = preload("res://content/avatars/events.gd")
 const Layers = preload("res://game/layers.gd")
 const TPose = preload("res://xr/tpose.gd")
 const Settings = preload("res://ui/settings.gd")
 const SettingsScreen = preload("res://ui/settings_screen.gd")
+const Showroom = preload("res://avatar/showroom.gd")
 
 ## BeatMods ids. Well-known: Ooka Miko (the old default), 2B, Master Chief, Goku, Rick Sanchez,
 ## Darth Vader, Luke Skywalker, Miku v4. Dynamic Bones: Ukon (87 of them), Siro, Tifa (kimono),
-## Nekomata Rin, Emo Natalie (3,852 nodes). Full-body tracking: Strong Knight, Marie Rose, Aerith.
-## Uneven scales: Pepsi Man, Cloud Strife, Pocket Noctis. Odd rigs: Rainbow Dash, Duck, Yui
-## Hirasawa (MMD, hips at the floor), Thinking (an emoji), Zoroark, Hollow Knight. Random (seed 7):
-## the last five.
+## Nekomata Rin, Emo Natalie (3,852 nodes), Miku V3 and Chocola (the real-frame checks' tie and
+## skirt). Full-body tracking: Strong Knight, Marie Rose, Aerith. Uneven scales: Pepsi Man, Cloud
+## Strife, Pocket Noctis. Odd rigs: Rainbow Dash, Duck, Yui Hirasawa (MMD, hips at the floor),
+## Thinking (an emoji), Zoroark, Hollow Knight. Random (seed 7): the last five.
 const AVATARS: PackedStringArray = ["3936", "5129", "6331", "3965", "4010", "5117", "4567", "6236",
-	"5208", "4326", "6260", "5985", "5977", "4120", "6351", "6344", "4153", "3989", "5226", "4843",
-	"3967", "4405", "4056", "4125", "5107", "4442", "4204", "5039", "5329", "4025"]
+	"5208", "4326", "6260", "5985", "5977", "6349", "6350", "4120", "6351", "6344", "4153", "3989",
+	"5226", "4843", "3967", "4405", "4056", "4125", "5107", "4442", "4204", "5039", "5329", "4025"]
 ## Checked one by one below: FirstPersonExclusion, VRIK settings off VRIK's defaults, a closed hand
 ## (PoseManager), EventManager calls, no humanoid rig.
 const EXCLUDING: String = "3940"
@@ -56,6 +69,10 @@ const TUNED: String = "3941"
 const CLOSED_HAND: String = "6331"
 const EVENTS: String = "3965"
 const NO_RIG: String = "3938"
+## Real-frame Dynamic Bones: Miku V3's necktie lies on her chest colliders, Chocola's skirt (20
+## chains) hangs over her legs' and hips' colliders.
+const TIE: String = "6349"
+const SKIRT: String = "6350"
 ## Rigs too far from a person's build to be fitted (avatar/avatar.gd FIT_SHARE): the duck's arms are
 ## too short even stretched, 4025's shoulders and arms too wide. Each is refused, and the real path
 ## then wears Kenbu's own body.
@@ -69,6 +86,62 @@ const SPAN_SHARE: float = 0.1
 const BEFORE_DUCK: float = 4.0
 const AFTER_DUCK: float = 8.0
 const NAN_EVERY: int = 10
+## Real frames: the first SETTLE_FRAMES are only watched for a whip (the Dynamic Bones start on the
+## rest shape, which some colliders overlap), and the body is reset at RESET_FRAME of an idle take
+## and watched for RESET_WATCH frames.
+const SETTLE_FRAMES: int = 90
+const RESET_FRAME: int = 300
+const RESET_WATCH: int = 60
+## The tie may lie further off the chest than at rest by TIE_OFF_P95 on 95% of frames and
+## TIE_OFF_MAX at most, and sink at most TIE_IN past its rest gap into it (metres).
+const TIE_OFF_P95: float = 0.02
+const TIE_OFF_MAX: float = 0.04
+const TIE_IN: float = 0.01
+## Each skirt chain's root-to-tip direction against its rest one, carried by the bone the chain hangs
+## from: on average and at most (degrees); mirrored chains at idle agree within SKIRT_MIRROR.
+const SKIRT_MEAN: float = 10.0
+const SKIRT_MAX: float = 60.0
+const SKIRT_MIRROR: float = 3.0
+## After a reset no tie or skirt joint turns further than this from its rest direction (degrees).
+const RESET_MAX: float = 30.0
+## Through the cuts some tie joint and some skirt chain turn at least this far from rest (degrees):
+## the Dynamic Bones run at all.
+const MOVES: float = 5.0
+## The skirt starts on its rest shape, which its leg colliders overlap: the first steps push it out
+## and it springs back to its flare within about 25 frames, as Dynamic Bone's own OnEnable does. While
+## it starts no joint turns further than this (degrees) and no chain's tip rises above its root.
+const START_MAX: float = 75.0
+const COLLIDER_SIZE: float = 0.001
+## The most a Dynamic Bone segment may sink into the body at its skin (metres): the guards' capsules
+## lie a tenth inside it (0.7 cm on a thigh).
+const BODY_IN: float = 0.015
+## Standing still with the headset at the eye height it is sized for, a body's knees are bent at
+## most STANDING_KNEE degrees (the median frame), or its own rest bend and STANDING_KNEE_SLACK
+## (Strong Knight is modelled at 17, Zoroark's legs are an animal's). A leg the solver holds at
+## LEG_REACH is 7.2 degrees from straight and the idle take's 4 mm bob adds a degree or two; a body
+## sized a centimetre too tall stands at 16 or more (Chocola and Miku V3: 1 cm under the eyes 16,
+## 2 cm 24, 3 cm 30 degrees), which is the crouch players see.
+const STANDING_KNEE: float = 12.0
+const STANDING_KNEE_SLACK: float = 5.0
+## A body whose head is further than this off the headset at idle is held down by its reach (its
+## arms too short for hands at rest), not by its size: printed, not gated (Goku, Hollow Knight).
+const STANDING_HEAD_CM: float = 0.5
+## The player of the height check stands this far under the eye height they calibrated.
+const STANCE_DROP: float = 0.03
+## The mirror beside the menu (avatar/showroom.gd): the player stands upright, eyes at EYES, arms
+## hanging with the controllers at their sides: a person's grip hangs about 0.54 of the eye height
+## under the eyes with the arm straight (shoulder joint 0.148, arm 0.348, wrist to the palm's middle
+## 0.046; ANSUR II), a relaxed arm a little higher. Watched for MIRROR_SECONDS after it is shown,
+## from SETTLE_FRAMES on.
+const MIRROR_HANG := Vector3(0.2, -0.52, -0.05)
+const MIRROR_SECONDS: float = 3.0
+## Then the player points at the menu (the grips MIRROR_POINT under and ahead of the eyes) for
+## MIRROR_POINT_SECONDS, lowers the arms over MIRROR_LOWER_SECONDS and lets them hang again: within
+## MIRROR_STAND_AGAIN seconds of that the knees are straight again, for MIRROR_SECONDS.
+const MIRROR_POINT := Vector3(0.2, -0.27, -0.4)
+const MIRROR_POINT_SECONDS: float = 1.0
+const MIRROR_LOWER_SECONDS: float = 0.6
+const MIRROR_STAND_AGAIN: float = 3.0
 
 var _failures: int = 0
 var _checks: int = 0
@@ -78,12 +151,16 @@ var _replays: Array[Take] = []
 var _cost: Dictionary = {}
 var _started: bool = false
 var _known_issues: Array[String] = []
+## Called on every real frame while `_drive_real` drives an avatar.
+var _per_frame: Callable = Callable()
 
 
 func _process(_delta: float) -> bool:
 	if not _started:
 		_started = true
 		_run.call_deferred()
+	if _per_frame.is_valid():
+		_per_frame.call()
 	return false
 
 
@@ -117,9 +194,13 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_work)
 	_read_replays()
 	_check_settings()
+	_check_own_standing()
 	for i in AVATARS.size():
 		_check_avatar(AVATARS[i], i)
 	_check_data()
+	await _check_tie()
+	await _check_skirt()
+	await _check_mirror()
 	await _check_loading()
 	await _check_main()
 	var worst := ""
@@ -191,6 +272,9 @@ func _check_avatar(id: String, index: int) -> void:
 		Loader.remove_tree(_work.path_join(id))
 		return
 	_check_sizing(avatar, id)
+	_check_standing(avatar, id, name)
+	if id == TIE or id == SKIRT:
+		_check_height_setting(avatar, id, name)
 	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
 	var takes: Array[Take] = [Synthetic.grid_cuts(EYES)]
 	var cuts := Synthetic.cuts(6.0, 130.0, EYES)
@@ -208,15 +292,10 @@ func _check_avatar(id: String, index: int) -> void:
 			s.bone_length_error_max_mm, s.foot_slide_max_mm, s.head_error_p99_cm]
 	var cost := _cost_of(avatar, takes[0], span)
 	_cost[id] = cost
-	_expect(cost <= COST_MS, "%s %s: the solver and spring bones take %.3f ms a frame, at most %.1f" % [id, name, cost, COST_MS])
-	var springs := Springs.bone_count(avatar.extras.spring_plan)
-	var sim: SpringBoneSimulator3D = avatar.extras.springs
-	# In world space a skeleton scaled in the world (an armature imported at 100x) would have bones
-	# 1/100 of their length there, and its hair would trail whatever moved it.
-	for i in (sim.setting_count if sim != null else 0):
-		_expect(sim.get_center_from(i) == SpringBoneSimulator3D.CENTER_FROM_NODE and sim.get_center_node(i) == NodePath(".."),
-			"%s %s: spring chain %d is simulated in the skeleton's space" % [id, name, i])
-	print(line + " | arms %.2f springs %d cost %.3f ms" % [avatar.arm_fit, springs, cost])
+	_expect(cost <= COST_MS, "%s %s: the solver and Dynamic Bones take %.3f ms a frame, at most %.1f" % [id, name, cost, COST_MS])
+	var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones
+	print(line + " | arms %.2f particles %d cost %.3f ms" % [avatar.arm_fit,
+		dynamic_bones.particle_count() if dynamic_bones != null else 0, cost])
 	_drop(avatar, model, id)
 
 
@@ -226,8 +305,8 @@ func _check_sizing(avatar: Node3D, id: String) -> void:
 	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
 	avatar.calibrate(EYES, span)
 	var h: Humanoid = avatar.humanoid
-	var eyes: Vector3 = avatar.model_global() * h.eyes
-	_expect(absf(eyes.y - EYES) < 0.001, "%s: calibrated eyes at %.4f m for %.2f" % [id, eyes.y, EYES])
+	var eyes := _standing_eyes(avatar)
+	_expect(absf(eyes - EYES) < 0.001, "%s: calibrated eyes stand at %.4f m for %.2f" % [id, eyes, EYES])
 	var apart := 0.0
 	var wanted := span - 2.0 * TPose.grip_to_fingertip(EYES)
 	for side in 2:
@@ -244,6 +323,86 @@ func _check_sizing(avatar: Node3D, id: String) -> void:
 	apart += (avatar.model_global() * h.rest[h.upper_arm[0]].origin).distance_to(avatar.model_global() * h.rest[h.upper_arm[1]].origin)
 	_expect(absf(apart - wanted) <= SPAN_SHARE * wanted, "%s: in a T-pose the grips are %.3f m apart for the %.3f m a %.2f m span asks (arms %.2f of its own)" % [
 		id, apart, wanted, span, avatar.arm_fit])
+
+
+## Where the sized avatar's eyes are when it stands as the solver stands it, metres.
+static func _standing_eyes(avatar: Node3D) -> float:
+	var h: Humanoid = avatar.humanoid
+	return (avatar.model_global() * h.eyes).y + h.stance_rise * avatar.model.scale.x
+
+
+## Standing still under a headset at the eye height it is sized for, the body does not crouch.
+func _check_standing(avatar: Node3D, id: String, name: String) -> void:
+	var s := _stand(avatar, EYES, EYES)
+	var rest := _rest_knee(avatar)
+	var most := maxf(STANDING_KNEE, rest + STANDING_KNEE_SLACK)
+	var line := "avatars_test: %-5s %-22s | standing knees %.1f degrees (rest %.1f), head %.2f cm off" % [
+		id, name.left(22), s.standing_knee_p50_deg, rest, s.head_error_p50_cm]
+	if float(s.head_error_p50_cm) > STANDING_HEAD_CM:
+		print(line, ": held down by its reach, not gated")
+		return
+	print(line)
+	_expect(float(s.standing_knee_p50_deg) <= most, "%s %s stands with its knees bent %.1f degrees, at most %.1f" % [
+		id, name, s.standing_knee_p50_deg, most])
+
+
+## The height setting (ui/settings.gd `avatar_height`), as main.gd applies it: a player whose head
+## stands STANCE_DROP under their calibrated eye height sees the body crouch, and lowering the
+## avatar's height by that stands it straight again, its eyes at the share of theirs.
+func _check_height_setting(avatar: Node3D, id: String, name: String) -> void:
+	var head := EYES - STANCE_DROP
+	var rest := _rest_knee(avatar)
+	var most := maxf(STANDING_KNEE, rest + STANDING_KNEE_SLACK)
+	var automatic := _stand(avatar, EYES, head)
+	var settings := Settings.new("user://avatars_test_height.cfg")
+	settings.set_avatar_height(id.md5_text(), head / EYES)
+	var share := settings.avatar_height(id.md5_text())
+	var adjusted := _stand(avatar, EYES * share, head)
+	var standing := _standing_eyes(avatar)
+	print("avatars_test: %s %s with the head %.0f cm low: knees %.1f automatic, %.1f at %.1f%%" % [
+		id, name, STANCE_DROP * 100.0, automatic.standing_knee_p50_deg, adjusted.standing_knee_p50_deg, share * 100.0])
+	_expect(float(automatic.standing_knee_p50_deg) > most, "%s: a head %.0f cm under the sized eyes crouches (knees %.1f)" % [
+		id, STANCE_DROP * 100.0, automatic.standing_knee_p50_deg])
+	_expect(float(adjusted.standing_knee_p50_deg) <= most and absf(standing - EYES * share) < 0.001
+		and float(adjusted.head_error_p50_cm) <= STANDING_HEAD_CM,
+		"%s: at %.1f%% its eyes stand at %.4f m for %.4f and it stands straight (knees %.1f, head %.2f cm off)" % [
+		id, share * 100.0, standing, EYES * share, adjusted.standing_knee_p50_deg, adjusted.head_error_p50_cm])
+
+
+## How `avatar` sized for eyes `sized` metres high stands still with its headset at `head` metres
+## and its hands at rest: its knees' bend on the median frame (both knees, degrees) and the
+## metrics' head error.
+func _stand(avatar: Node3D, sized: float, head: float) -> Dictionary:
+	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(sized), sized)
+	var pb := Playback.new()
+	pb.setup(avatar, Synthetic.idle(3.0, head), span)
+	avatar.calibrate(sized, span)
+	var knees: Array[float] = []
+	var h: Humanoid = avatar.humanoid
+	pb.on_frame = func(frame: int, a: Node3D) -> void:
+		if frame < SETTLE_FRAMES:
+			return
+		var skeleton: Skeleton3D = a.skeleton
+		for side in 2:
+			var knee := skeleton.get_bone_global_pose(h.lower_leg[side]).origin
+			var bend := (skeleton.get_bone_global_pose(h.upper_leg[side]).origin - knee).angle_to(
+				skeleton.get_bone_global_pose(h.foot[side]).origin - knee)
+			knees.append(180.0 - rad_to_deg(bend))
+	while pb.step(1000):
+		pass
+	return {"standing_knee_p50_deg": Metrics.percentile(PackedFloat32Array(knees), 50.0),
+		"head_error_p50_cm": float(pb.metrics.summary().head_error_p50_cm)}
+
+
+## The most either knee is bent in the model's rest pose, degrees.
+static func _rest_knee(avatar: Node3D) -> float:
+	var h: Humanoid = avatar.humanoid
+	var most := 0.0
+	for side in 2:
+		var knee := h.rest[h.lower_leg[side]].origin
+		var bend := (h.rest[h.upper_leg[side]].origin - knee).angle_to(h.rest[h.foot[side]].origin - knee)
+		most = maxf(most, 180.0 - rad_to_deg(bend))
+	return most
 
 
 ## Plays `take` through `avatar` and returns its metrics, with every NAN_EVERY-th frame's bones
@@ -267,7 +426,7 @@ func _play(avatar: Node3D, take: Take, span: float, id: String) -> Dictionary:
 	return pb.metrics.summary()
 
 
-## The skeleton's update (the solver's three modifiers and the spring bones) per frame, without
+## The skeleton's update (the solver's modifiers and the Dynamic Bones) per frame, without
 ## the metrics, milliseconds on average; nothing in it may make an object.
 func _cost_of(avatar: Node3D, take: Take, span: float) -> float:
 	var pb := Playback.new()
@@ -393,33 +552,40 @@ func _check_data() -> void:
 	for node: int in last:
 		_expect((model._active[node] == 1) == bool(last[node]), "OnLevelStart's SetActive(%s) on node %d" % [last[node], node])
 	_drop(avatar, model, EVENTS)
-	# Spring bones: a Dynamic Bone avatar's hair swings after a turn and settles, all numbers.
+	# Dynamic Bones: Ooka Miko's hair swings when the body turns (the skeleton stepped by hand, as
+	# avatar/playback.gd does, its modifiers taking each frame's time).
 	model = _load("3936")
 	avatar = _new_avatar()
 	_expect(Wear.put_on(avatar, model, _work.path_join("3936")).is_empty(), "3936 is worn")
-	var sim: SpringBoneSimulator3D = avatar.extras.springs
-	_expect(sim != null and sim.get_setting_count() > 0, "Ooka Miko's Dynamic Bones are spring bones: %d chains" % (sim.get_setting_count() if sim != null else 0))
+	var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones
+	_expect(dynamic_bones != null and dynamic_bones.components.size() > 0, "Ooka Miko's Dynamic Bones are run: %d components" % (
+		dynamic_bones.components.size() if dynamic_bones != null else 0))
 	var turn := Synthetic.idle(3.0, EYES)
 	var turn_at := 0.5
 	Synthetic.turn(turn, turn_at, PI * 0.5, 0.4)
-	var chains := sim.get_setting_count() if sim != null else 0
 	var tips := PackedInt32Array()
 	var anchors := PackedInt32Array()
-	var swing: Array = []
-	var before: Array = []
-	for c in chains:
-		tips.append(sim.get_end_bone(c))
-		anchors.append((avatar.skeleton as Skeleton3D).get_bone_parent(sim.get_root_bone(c)))
-		swing.append(0.0)
-		before.append(Quaternion.IDENTITY)
+	var skeleton: Skeleton3D = avatar.skeleton
+	for bone_index in _particle_bones(avatar):
+		if skeleton.get_bone_children(bone_index).is_empty():
+			tips.append(bone_index)
+			var walk := bone_index
+			while _is_particle(avatar, skeleton.get_bone_parent(walk)):
+				walk = skeleton.get_bone_parent(walk)
+			anchors.append(skeleton.get_bone_parent(walk))
+	var swing: Array[float] = []
+	swing.resize(tips.size())
+	swing.fill(0.0)
+	var before: Array[Quaternion] = []
+	before.resize(tips.size())
 	pb = Playback.new()
 	pb.setup(avatar, turn)
 	# Each chain's tip turned against the bone the chain hangs from, since just before the body
 	# turns. A bone's own turn never moves its origin against its parent's, so the chain is read whole.
 	pb.on_frame = func(frame: int, a: Node3D) -> void:
-		var skeleton: Skeleton3D = a.skeleton
+		var bones: Skeleton3D = a.skeleton
 		for c in tips.size():
-			var now := (skeleton.get_bone_global_pose(anchors[c]).basis.inverse() * skeleton.get_bone_global_pose(tips[c]).basis).get_rotation_quaternion()
+			var now := (bones.get_bone_global_pose(anchors[c]).basis.inverse() * bones.get_bone_global_pose(tips[c]).basis).get_rotation_quaternion()
 			if turn.time(frame) < turn_at:
 				before[c] = now
 			else:
@@ -429,9 +595,578 @@ func _check_data() -> void:
 	var widest := 0.0
 	for s: float in swing:
 		widest = maxf(widest, s)
-	_known(widest > deg_to_rad(1.0), "a spring chain swings when the body turns: %.2f degrees at most over %d chains" % [rad_to_deg(widest), chains])
-	_expect(avatar.extras.get(&"_configured") == true, "each spring joint took its own settings")
+	_expect(widest > deg_to_rad(1.0), "a Dynamic Bone chain swings when the body turns: %.2f degrees at most over %d chains" % [rad_to_deg(widest), tips.size()])
 	_drop(avatar, model, "3936")
+
+
+# --- Dynamic Bones on real frames ---------------------------------------------------------------
+
+## Drives `avatar` through `take` on real frames, as in play: each idle frame drives the body and
+## advances the skeleton by the take's frame time (MANUAL mode with `advance` is IDLE mode's own
+## deferred update at a fixed 1/90 s, so the body and the Dynamic Bones step alike however fast the
+## machine runs), and `measure` is called with the frame inside each skeleton update, where the
+## final poses are live (Skeleton3D puts the unmodified poses back after it). `happen` is called
+## with each frame before it is driven, and from frame `at` on (-1: never) the take is moved by
+## `shift` (a recentre or teleport).
+func _drive_real(avatar: Node3D, take: Take, span: float, measure: Callable, at: int = -1,
+		happen: Callable = Callable(), shift: Transform3D = Transform3D.IDENTITY) -> void:
+	var pb := Playback.new()
+	pb.setup(avatar, take, span)
+	var skeleton: Skeleton3D = avatar.skeleton
+	skeleton.skeleton_updated.disconnect(pb._on_updated)
+	avatar.reset()
+	var frame: Array[int] = [0]
+	var on_updated := func() -> void:
+		measure.call(frame[0] - 1)
+	skeleton.skeleton_updated.connect(on_updated)
+	_per_frame = func() -> void:
+		var f := frame[0]
+		if f >= take.count():
+			return
+		if happen.is_valid():
+			happen.call(f)
+		var moved := shift if at >= 0 and f >= at else Transform3D.IDENTITY
+		avatar.drive(moved * pb.head(f), moved * pb.grip(f, 0), moved * pb.grip(f, 1), 1.0 / 90.0)
+		skeleton.advance(1.0 / 90.0)
+		frame[0] = f + 1
+	while frame[0] < take.count():
+		await process_frame
+	await process_frame
+	_per_frame = Callable()
+	skeleton.skeleton_updated.disconnect(on_updated)
+
+
+## Puts avatar `id` on for the real-frame checks; null when it is not worn.
+func _wear_real(id: String) -> Array:
+	var model := _load(id)
+	if model == null:
+		Loader.remove_tree(_work.path_join(id))
+		return []
+	var avatar := _new_avatar()
+	var problem := Wear.put_on(avatar, model, _work.path_join(id))
+	_expect(problem.is_empty() and avatar.extras.dynamic_bones != null, "%s is worn with its Dynamic Bones: %s" % [id, problem])
+	if not problem.is_empty() or avatar.extras.dynamic_bones == null:
+		_drop(avatar, model, id)
+		return []
+	return [avatar, model]
+
+
+## The skeleton bones any of `avatar`'s Dynamic Bones move (not those the body solver poses). Their particles are made on their first
+## frame, from the transforms as they are; here, from the rest pose.
+func _particle_bones(avatar: Node3D) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var model: Model = avatar.imported
+	var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones
+	for component in dynamic_bones.components:
+		if component.particle_count() == 0:
+			component.setup()
+		for k in component.particle_count():
+			var b := model.bone(component.particle_node(k))
+			var node := component.particle_node(k)
+			if not b.is_empty() and b[0] == avatar.skeleton and (node >= component.pinned.size() or component.pinned[node] == 0):
+				out.append(int(b[1]))
+	return out
+
+
+func _is_particle(avatar: Node3D, bone: int) -> bool:
+	return bone >= 0 and _particle_bones(avatar).has(bone)
+
+
+## The Dynamic Bone component moving skeleton bone `bone` of `avatar`, else null.
+func _component_moving(avatar: Node3D, bone: int) -> DynamicBone:
+	var model: Model = avatar.imported
+	for component in (avatar.extras.dynamic_bones as DynamicBones).components:
+		for k in component.particle_count():
+			var b := model.bone(component.particle_node(k))
+			if not b.is_empty() and b[0] == avatar.skeleton and int(b[1]) == bone:
+				return component
+	return null
+
+
+## The direction from bone `from` to bone `to` against the same at rest, carried by the bone
+## `anchor` as it is posed (degrees).
+static func _off_rest(skeleton: Skeleton3D, anchor: int, from: int, to: int) -> float:
+	var carried := skeleton.get_bone_global_pose(anchor).basis.orthonormalized() \
+		* skeleton.get_bone_global_rest(anchor).basis.orthonormalized().inverse()
+	var want := carried * (skeleton.get_bone_global_rest(to).origin - skeleton.get_bone_global_rest(from).origin)
+	var have := skeleton.get_bone_global_pose(to).origin - skeleton.get_bone_global_pose(from).origin
+	return rad_to_deg(want.angle_to(have))
+
+
+## Chains of bones named `prefix` that Dynamic Bones move: [root, tip, the bone the root hangs from],
+## the tip its first child's first child and so on.
+func _chains_named(avatar: Node3D, prefix: String) -> Array[PackedInt32Array]:
+	var skeleton: Skeleton3D = avatar.skeleton
+	var moved := _particle_bones(avatar)
+	var out: Array[PackedInt32Array] = []
+	for bone in moved:
+		var parent := skeleton.get_bone_parent(bone)
+		if not skeleton.get_bone_name(bone).begins_with(prefix) or (moved.has(parent) and skeleton.get_bone_name(parent).begins_with(prefix)):
+			continue
+		var tip := bone
+		while not skeleton.get_bone_children(tip).is_empty() and moved.has(skeleton.get_bone_children(tip)[0]):
+			tip = skeleton.get_bone_children(tip)[0]
+		if tip != bone:
+			out.append(PackedInt32Array([bone, tip, parent]))
+	return out
+
+
+## The largest turn from rest of any joint of `chains` (degrees) and where.
+static func _worst_joint(skeleton: Skeleton3D, chains: Array[PackedInt32Array]) -> Array:
+	var worst := 0.0
+	var where := ""
+	for chain in chains:
+		var walk := chain[1]
+		while walk != chain[0]:
+			var up := skeleton.get_bone_parent(walk)
+			var turned := _off_rest(skeleton, chain[2], up, walk)
+			if turned > worst:
+				worst = turned
+				where = skeleton.get_bone_name(walk)
+			walk = up
+	return [worst, where]
+
+
+## Each DynamicBoneCollider is its authored radius (and m_Radius2) times its object's lossyScale, in
+## metres. The lossyScale is worked out apart from the component: the product of model.gltf's own
+## node scales from the collider's node up to the prefab's root, times the world scale of the Godot
+## node the prefab hangs in. The radii a collider keeps follow DynamicBoneCollider.Prepare: one
+## sphere or capsule radius unless m_Radius2 differs by 0.01 or more, the larger of the two when the
+## capsule is too short for both ends.
+func _check_collider_sizes(avatar: Node3D, id: String) -> void:
+	var model: Model = avatar.imported
+	var colliders := (avatar.extras.dynamic_bones as DynamicBones).colliders
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(model.dir.path_join("model.gltf")))
+	var nodes: Array = (parsed as Dictionary).get("nodes", []) if parsed is Dictionary else []
+	var parent := PackedInt32Array()
+	parent.resize(nodes.size())
+	parent.fill(-1)
+	for i in nodes.size():
+		for child: Variant in (nodes[i] as Dictionary).get("children", []):
+			parent[int(child)] = i
+	var above := model.root.get_parent_node_3d().global_basis.get_scale().x
+	var worst := 0.0
+	var checked := 0
+	var tapered := 0
+	for s in colliders.count():
+		var lossy := above
+		var walk := colliders.node[s]
+		while walk >= 0 and walk < nodes.size():
+			var scale: Array = (nodes[walk] as Dictionary).get("scale", [1.0, 1.0, 1.0])
+			lossy *= absf(float(scale[0]))
+			walk = parent[walk]
+		var ra := colliders.radius[s]
+		var rb := colliders.radius2[s]
+		var want := PackedFloat64Array([ra * lossy])
+		if rb > 0.0 and absf(ra - rb) >= 0.01:
+			if colliders.height[s] * 0.5 - maxf(ra, rb) <= 0.0:
+				want = PackedFloat64Array([maxf(ra, rb) * lossy])
+			else:
+				want = PackedFloat64Array([ra * lossy, rb * lossy])
+				tapered += 1
+		worst = maxf(worst, absf(colliders.r0[s] - want[0]))
+		if want.size() > 1:
+			worst = maxf(worst, absf(colliders.r1[s] - want[1]))
+		checked += 1
+	print("avatars_test: %s collider radii against authored x lossyScale: %d checked (%d tapered), %.3f mm off at most" % [
+		id, checked, tapered, worst * 1000.0])
+	_expect(checked > 0 and worst <= COLLIDER_SIZE, "%s: %d colliders are their authored size in metres, %.2f mm off at most" % [
+		id, checked, worst * 1000.0])
+
+
+## The surface gap from `at` to the nearest collider that keeps a particle out, of those `slots` of
+## `shapes` lists.
+static func _gap(at: Vector3, shapes: DynamicBone.Colliders, slots: PackedInt32Array) -> float:
+	var nearest := INF
+	for s in slots:
+		var kind := shapes.kind[s]
+		if kind % 2 == 1 or shapes.enabled[s] == 0:
+			continue
+		var c0 := shapes.c0[s]
+		var r := shapes.r0[s]
+		var closest := c0
+		if kind >= 2:
+			var ab := shapes.c1[s] - c0
+			var t := clampf((at - c0).dot(ab) / ab.length_squared(), 0.0, 1.0) if ab.length_squared() > 0.0 else 0.0
+			closest = c0 + ab * t
+			r = lerpf(shapes.r0[s], shapes.r1[s] if kind >= 4 else shapes.r0[s], t)
+		nearest = minf(nearest, at.distance_to(closest) - r)
+	return nearest
+
+
+## Miku V3's necktie: driven through Kenbu's cuts it stays on her chest (each joint's gap to the
+## colliders it is kept out of within its rest gap and a little, never deeper), swings, and neither
+## starts nor resets with a whip; on her the solver's bones and turning a component off are checked. The gaps are read from the colliders prepared afresh at the final poses,
+## and at rest from the same colliders carried back with the bone they hang on.
+func _check_tie() -> void:
+	var worn := _wear_real(TIE)
+	if worn.is_empty():
+		return
+	var avatar: Node3D = worn[0]
+	var model: Model = worn[1]
+	var skeleton: Skeleton3D = avatar.skeleton
+	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
+	var tie := PackedInt32Array()
+	for bone in _particle_bones(avatar):
+		if skeleton.get_bone_name(bone).begins_with("Necktie"):
+			tie.append(bone)
+	_expect(tie.size() >= 5, "%s: the necktie's joints are Dynamic Bones: %d" % [TIE, tie.size()])
+	if tie.is_empty():
+		_drop(avatar, model, TIE)
+		return
+	var component := _component_moving(avatar, tie[0])
+	var slots := component.collider_slots()
+	var components: Array = model.sidecar.get("components", [])
+	var shared := (avatar.extras.dynamic_bones as DynamicBones).colliders
+	var now := DynamicBone.Colliders.new()
+	var rest := DynamicBone.Colliders.new()
+	for s in shared.count():
+		now.add(shared.component[s], components[shared.component[s]])
+		rest.add(shared.component[s], components[shared.component[s]])
+	var holder := PackedInt32Array()
+	for s in shared.count():
+		holder.append(_bone_holding(model, skeleton, shared.node[s]))
+	var rest_gap: Array[float] = []
+	var off: Array[Array] = []
+	for bone in tie:
+		off.append([])
+	var deepest: Array[float] = [INF]
+	var chains: Array[PackedInt32Array] = [PackedInt32Array([tie[0], tie[tie.size() - 1], skeleton.get_bone_parent(tie[0])])]
+	var turned: Array[float] = [0.0, 0.0]
+	var measure := func(frame: int) -> void:
+		var worst := float(_worst_joint(skeleton, chains)[0])
+		if frame < SETTLE_FRAMES:
+			turned[0] = maxf(turned[0], worst)
+			return
+		turned[1] = maxf(turned[1], worst)
+		var to_world := skeleton.global_transform
+		for s in shared.count():
+			var world := component.world_of(shared.node[s])
+			now.prepare(s, world, world.basis.get_scale().x)
+			var back := to_world * skeleton.get_bone_global_rest(holder[s]) * (to_world * skeleton.get_bone_global_pose(holder[s])).affine_inverse()
+			rest.prepare(s, back * world, world.basis.get_scale().x)
+		if rest_gap.is_empty():
+			for bone in tie:
+				rest_gap.append(_gap(to_world * skeleton.get_bone_global_rest(bone).origin, rest, slots))
+		for i in tie.size():
+			var gap := _gap(to_world * skeleton.get_bone_global_pose(tie[i]).origin, now, slots) - rest_gap[i]
+			off[i].append(gap)
+			deepest[0] = minf(deepest[0], gap)
+	await _drive_real(avatar, Synthetic.grid_cuts(EYES), span, measure)
+	var p95 := 0.0
+	var most := 0.0
+	for i in tie.size():
+		var sorted := PackedFloat32Array(off[i])
+		sorted.sort()
+		if sorted.is_empty():
+			continue
+		p95 = maxf(p95, sorted[int(sorted.size() * 0.95)])
+		most = maxf(most, sorted[sorted.size() - 1])
+	_expect(p95 <= TIE_OFF_P95 and most <= TIE_OFF_MAX, "%s: the necktie lies on her chest: %.1f cm further off than at rest on 95%% of frames, %.1f cm at most" % [
+		TIE, p95 * 100.0, most * 100.0])
+	_expect(deepest[0] >= -TIE_IN, "%s: and never sinks %.1f cm past its rest gap into it" % [TIE, -deepest[0] * 100.0])
+	print("avatars_test: %s necktie off its chest beyond rest: p95 %.2f cm, most %.2f cm, deepest %.2f cm" % [
+		TIE, p95 * 100.0, most * 100.0, deepest[0] * 100.0])
+	print("avatars_test: %s necktie joints off rest: %.1f degrees at most while starting, %.1f in the cuts" % [TIE, turned[0], turned[1]])
+	_expect(turned[0] <= RESET_MAX, "%s: the necktie starts without a whip: %.1f degrees from rest at most, at most %.0f" % [
+		TIE, turned[0], RESET_MAX])
+	_expect(turned[1] >= MOVES, "%s: the necktie swings in the cuts: %.1f degrees from rest at most, at least %.0f" % [TIE, turned[1], MOVES])
+	_check_collider_sizes(avatar, TIE)
+	await _check_body_kept_out(avatar, span, TIE)
+	await _check_reset(avatar, chains, span, TIE)
+	await _check_pinned(avatar, span, TIE)
+	await _check_toggles(avatar, component, tie, span)
+	_drop(avatar, model, TIE)
+
+
+## No Dynamic Bone particle, nor the bone between it and its parent (each as wide as its bone's
+## mesh, content/avatars/body_shape.gd `reach`), sinks more than BODY_IN into the body capsules its component is kept out of (but where
+## its root itself is in it)
+## (content/avatars/dynamic_bones.gd), taken at the skin (content/avatars/body_shape.gd's radius
+## before SKIN_SHARE), standing, through the cuts, turning and ducking. Chocola's twintails reach
+## her thighs; on her the skinned twintail mesh sank up to 5.6 cm into them with Dynamic Bone's
+## point collision alone.
+func _check_body_kept_out(avatar: Node3D, span: float, id: String) -> void:
+	var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones
+	var body := dynamic_bones.body
+	var shape := dynamic_bones.body_shape
+	var guarded := 0
+	var legs := 0
+	for component in dynamic_bones.components:
+		if not component.guard_slots().is_empty():
+			guarded += 1
+			for s in component.guard_slots():
+				legs += 1 if shape.part[s] != "hips" else 0
+	_expect(shape.count() == 5 and guarded > 0 and legs > 0, "%s: the body's thighs, shins and hips are measured (%d) and %d components kept out of them" % [
+		id, shape.count(), guarded])
+	var turn := Synthetic.idle(4.0, EYES)
+	Synthetic.turn(turn, 0.5, PI * 0.5, 0.4)
+	Synthetic.turn(turn, 2.0, -PI * 0.5, 0.4)
+	var cuts := Synthetic.cuts(6.0, 130.0, EYES)
+	Synthetic.duck(cuts, 2.0, 0.5, 1.0)
+	var takes: Array[Take] = [Synthetic.idle(3.0, EYES), Synthetic.grid_cuts(EYES), turn, cuts]
+	var names: Array[String] = ["idle", "grid_cuts", "turn", "cuts_duck"]
+	for t in takes.size():
+		var deepest: Array = [0.0, ""]
+		var measure := func(frame: int) -> void:
+			if frame < SETTLE_FRAMES:
+				return
+			for component in dynamic_bones.components:
+				var scale := component.object_scale()
+				for s in component.guard_slots():
+					var skin := body.r0[s] / BodyShape.SKIN_SHARE
+					for k in component.particle_count():
+						var p0 := component.particle_parent(k)
+						if p0 < 0:
+							continue
+						var a := component.particle(p0)
+						var b := component.particle(k)
+						# A root on a bone the body poses into the capsule (a sleeve on a forearm
+						# against the hip) is the body meeting itself.
+						if component.particle_parent(p0) < 0 and Geometry3D.get_closest_point_to_segment(a, body.c0[s], body.c1[s]).distance_to(a) < skin + component.guard_radius(p0) * scale:
+							continue
+						for i in 9:
+							var u := i / 8.0
+							var depth := skin + lerpf(component.guard_radius(p0), component.guard_radius(k), u) * scale \
+								- Geometry3D.get_closest_point_to_segment(a.lerp(b, u), body.c0[s], body.c1[s]).distance_to(a.lerp(b, u))
+							if depth > float(deepest[0]):
+								deepest[0] = depth
+								deepest[1] = "%s particle %d in the %s at frame %d" % [(avatar.imported as Model).sidecar.nodes[component.owner_index].name, k, shape.part[s], frame]
+		await _drive_real(avatar, takes[t], span, measure)
+		print("avatars_test: %s %s: Dynamic Bones in the body at most %.2f cm (%s)" % [id, names[t], float(deepest[0]) * 100.0, deepest[1]])
+		_expect(float(deepest[0]) <= BODY_IN, "%s %s: no Dynamic Bone segment sinks more than %.1f cm into the legs or hips: %.2f cm (%s)" % [
+			id, names[t], BODY_IN * 100.0, float(deepest[0]) * 100.0, deepest[1]])
+
+
+## The bones the body solver poses are its own (content/avatars/dynamic_bones.gd): through the cuts
+## each ends every skeleton update posed as the solver's modifiers left it, read by a modifier put
+## between them and the Dynamic Bones (its position and each axis, against the axis' length).
+func _check_pinned(avatar: Node3D, span: float, id: String) -> void:
+	var skeleton: Skeleton3D = avatar.skeleton
+	var posed := Wear.posed_bones(skeleton, (avatar.imported as Model).humanoid_bone_names())
+	var tap := PoseTap.new()
+	for bone in skeleton.get_bone_count():
+		if posed[bone] == 1:
+			tap.bones.append(bone)
+	tap.poses.resize(tap.bones.size())
+	var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones
+	skeleton.add_child(tap)
+	skeleton.move_child(tap, dynamic_bones.get_index())
+	var apart: Array[float] = [0.0, 0.0]
+	var frames: Array[int] = [0]
+	var measure := func(frame: int) -> void:
+		if frame < 0:
+			return
+		frames[0] += 1
+		for i in tap.bones.size():
+			var pose := skeleton.get_bone_global_pose(tap.bones[i])
+			apart[0] = maxf(apart[0], pose.origin.distance_to(tap.poses[i].origin))
+			var was := tap.poses[i].basis
+			for axis in 3:
+				apart[1] = maxf(apart[1], (pose.basis[axis] - was[axis]).length() / maxf(was[axis].length(), 1e-9))
+	await _drive_real(avatar, Synthetic.cuts(3.0, 130.0, EYES), span, measure)
+	var count := tap.bones.size()
+	skeleton.remove_child(tap)
+	tap.free()
+	print("avatars_test: %s the solver's %d bones after the Dynamic Bones against before, over %d frames: %.6f mm apart, axes %.8f apart at most" % [
+		id, count, frames[0], apart[0] * 1000.0, apart[1]])
+	_expect(frames[0] > 0 and apart[0] <= 1e-6 and apart[1] <= 1e-6, "%s: the Dynamic Bones leave the solver's %d bones as it posed them: %.6f mm apart, axes %.8f apart" % [
+		id, count, apart[0] * 1000.0, apart[1]])
+
+
+## Records the global poses of `bones` where it runs among a skeleton's modifiers.
+class PoseTap extends SkeletonModifier3D:
+	var bones: PackedInt32Array = PackedInt32Array()
+	var poses: Array[Transform3D] = []
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		var skeleton := get_skeleton()
+		for i in bones.size():
+			poses[i] = skeleton.get_bone_global_pose(bones[i])
+
+
+## A Dynamic Bone turned off by the avatar's events (set_enabled false, content/avatars/events.gd)
+## or under a GameObject set inactive leaves its bones in their rest pose (OnDisable), and runs
+## again once turned back on.
+func _check_toggles(avatar: Node3D, component: DynamicBone, bones: PackedInt32Array, span: float) -> void:
+	var model: Model = avatar.imported
+	var skeleton: Skeleton3D = avatar.skeleton
+	var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones
+	var index := dynamic_bones._component[dynamic_bones.components.find(component)]
+	var events: Events = avatar.extras.events
+	var switch := func(on: bool) -> Array:
+		return events._compile({"m_PersistentCalls": {"m_Calls": [{"m_Target": {"node": component.owner_index, "component": index},
+			"m_MethodName": "set_enabled", "m_Arguments": {"m_BoolArgument": 1 if on else 0}, "m_CallState": 2}]}}, {}, "test")
+	var off: Array = switch.call(false)
+	var on: Array = switch.call(true)
+	_expect(off.size() == 1 and int(off[0][0]) == Events.Kind.BEHAVIOUR_ENABLED and int(off[0][1]) == index and not bool(off[0][2]),
+		"an EventManager set_enabled on a DynamicBone turns it off and on: %s" % [off])
+	if off.size() != 1 or on.size() != 1 or int(off[0][0]) != Events.Kind.BEHAVIOUR_ENABLED:
+		return
+	var away: Array[float] = [0.0, 0.0, 0.0]
+	var toggle := func(frame: int) -> void:
+		if frame == 100:
+			events._run(off[0])
+		elif frame == 160:
+			events._run(on[0])
+		elif frame == 220:
+			model.set_active(component.owner_index, false)
+		elif frame == 280:
+			model.set_active(component.owner_index, true)
+	var measure := func(frame: int) -> void:
+		var most := 0.0
+		for bone in bones:
+			var pose := skeleton.get_bone_pose(bone)
+			var rest := skeleton.get_bone_rest(bone)
+			most = maxf(most, maxf(pose.origin.distance_to(rest.origin) / maxf(rest.origin.length(), 1e-6),
+				pose.basis.get_rotation_quaternion().angle_to(rest.basis.get_rotation_quaternion())))
+		var slot := 0 if (frame >= 101 and frame < 160) else (1 if frame >= 221 and frame < 280 else 2)
+		if slot < 2 or frame >= 290:
+			away[slot] = maxf(away[slot], most)
+	await _drive_real(avatar, Synthetic.idle(4.0, EYES), span, measure, -1, toggle)
+	print("avatars_test: %s necktie off its rest pose: %.6f turned off by an event, %.6f under an inactive object, %.4f back on" % [
+		TIE, away[0], away[1], away[2]])
+	_expect(away[0] <= 1e-5 and away[1] <= 1e-5, "%s: a Dynamic Bone turned off leaves its bones at rest: %.6f, %.6f" % [TIE, away[0], away[1]])
+	_expect(away[2] > 1e-3, "%s: and moves them again once on: %.4f" % [TIE, away[2]])
+
+
+## The skeleton bone at or above glTF node `node`, which carries it.
+static func _bone_holding(model: Model, skeleton: Skeleton3D, node: int) -> int:
+	var infos: Array = model.sidecar.get("nodes", [])
+	var walk := node
+	while walk >= 0 and walk < infos.size():
+		var b := model.bone(walk)
+		if not b.is_empty() and b[0] == skeleton:
+			return int(b[1])
+		var parent: Variant = (infos[walk] as Dictionary).get("parent")
+		walk = int(parent) if parent != null else -1
+	return 0
+
+
+## After the body starts afresh no joint of `chains` turns further than RESET_MAX from rest: reset
+## at idle where it stands, recentred (reset with the play space turned a quarter about the head and
+## moved a little) and teleported (the head jumping further than avatar.gd JUMP_DISTANCE, turned
+## half round, which resets the body by itself). The particles go with each tree's root, so none is
+## flung from where the body was.
+func _check_reset(avatar: Node3D, chains: Array[PackedInt32Array], span: float, id: String) -> void:
+	var take := Synthetic.idle((RESET_FRAME + RESET_WATCH) / 90.0 + 0.5, EYES)
+	var head := take.pose(RESET_FRAME, Take.HEAD).origin
+	var about_head := Transform3D(Basis.IDENTITY, Vector3(head.x, 0.0, head.z))
+	var recentre := Transform3D(Basis.IDENTITY, Vector3(0.3, 0.0, 0.2)) * about_head \
+		* Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO) * about_head.affine_inverse()
+	var teleport := Transform3D(Basis(Vector3.UP, PI), Vector3(1.5, 0.0, -1.0))
+	var reset := func(frame: int) -> void:
+		if frame == RESET_FRAME:
+			avatar.reset()
+	var cases: Array = [["at idle", reset, Transform3D.IDENTITY], ["recentred", reset, recentre],
+		["teleported", Callable(), teleport]]
+	for case: Array in cases:
+		var worst: Array = [0.0, ""]
+		var measure := func(frame: int) -> void:
+			if frame < RESET_FRAME or frame >= RESET_FRAME + RESET_WATCH:
+				return
+			var found := _worst_joint(avatar.skeleton, chains)
+			if float(found[0]) > float(worst[0]):
+				worst[0] = found[0]
+				worst[1] = "%s at frame %d" % [found[1], frame]
+		await _drive_real(avatar, take, span, measure, RESET_FRAME, case[1], case[2])
+		print("avatars_test: %s reset %s, the most a joint turns from rest: %.1f degrees (%s)" % [id, case[0], float(worst[0]), worst[1]])
+		_expect(float(worst[0]) <= RESET_MAX, "%s: reset %s, no joint turns more than %.0f degrees from rest: %.1f (%s)" % [
+			id, case[0], RESET_MAX, float(worst[0]), worst[1]])
+
+
+## Chocola's skirt: driven through Kenbu's cuts no chain flips up (its tip above its root), each stays
+## near its rest direction carried by the hips yet swings, it starts without a whip, mirrored chains
+## hang alike at idle, and after a reset nothing whips.
+func _check_skirt() -> void:
+	var worn := _wear_real(SKIRT)
+	if worn.is_empty():
+		return
+	var avatar: Node3D = worn[0]
+	var model: Model = worn[1]
+	var skeleton: Skeleton3D = avatar.skeleton
+	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
+	var chains := _chains_named(avatar, "Skirt")
+	_expect(chains.size() >= 10, "%s: the skirt's chains are Dynamic Bones: %d" % [SKIRT, chains.size()])
+	if chains.is_empty():
+		_drop(avatar, model, SKIRT)
+		return
+	var stats: Array[float] = [0.0, 0.0, 0.0, 0.0]
+	var flips: Array[int] = [0, 0]
+	var measure := func(frame: int) -> void:
+		if frame < SETTLE_FRAMES:
+			stats[3] = maxf(stats[3], float(_worst_joint(skeleton, chains)[0]))
+			for chain in chains:
+				var rise := skeleton.global_transform.basis * (skeleton.get_bone_global_pose(chain[1]).origin - skeleton.get_bone_global_pose(chain[0]).origin)
+				flips[1] += 1 if rise.y > 0.0 else 0
+			return
+		var up := false
+		for chain in chains:
+			var turned := _off_rest(skeleton, chain[2], chain[0], chain[1])
+			stats[0] += turned
+			stats[1] += 1.0
+			stats[2] = maxf(stats[2], turned)
+			var along := skeleton.global_transform.basis * (skeleton.get_bone_global_pose(chain[1]).origin - skeleton.get_bone_global_pose(chain[0]).origin)
+			up = up or along.y > 0.0
+		flips[0] += 1 if up else 0
+	await _drive_real(avatar, Synthetic.grid_cuts(EYES), span, measure)
+	var mean := stats[0] / maxf(stats[1], 1.0)
+	_expect(flips[0] == 0, "%s: no skirt chain's tip rises above its root: %d frames" % [SKIRT, flips[0]])
+	_expect(mean <= SKIRT_MEAN and stats[2] <= SKIRT_MAX, "%s: the skirt hangs %.1f degrees off its rest on average, %.1f at most" % [
+		SKIRT, mean, stats[2]])
+	_expect(stats[2] >= MOVES, "%s: the skirt swings in the cuts: %.1f degrees from rest at most, at least %.0f" % [SKIRT, stats[2], MOVES])
+	_expect(stats[3] <= START_MAX and flips[1] == 0, "%s: the skirt starts without a whip: %.1f degrees from rest at most, at most %.0f; tips above their roots %d times" % [
+		SKIRT, stats[3], START_MAX, flips[1]])
+	print("avatars_test: %s skirt off rest: mean %.1f, most %.1f degrees; frames flipped %d; most while starting %.1f" % [
+		SKIRT, mean, stats[2], flips[0], stats[3]])
+	_check_collider_sizes(avatar, SKIRT)
+	await _check_body_kept_out(avatar, span, SKIRT)
+	await _check_mirrored(avatar, chains, span)
+	await _check_reset(avatar, chains, span, SKIRT)
+	_drop(avatar, model, SKIRT)
+
+
+## At idle each skirt chain and its mirror image across the body hang alike: their mean turns from
+## rest differ by at most SKIRT_MIRROR. Chains pair by their roots' rest places mirrored across the
+## body's middle.
+func _check_mirrored(avatar: Node3D, chains: Array[PackedInt32Array], span: float) -> void:
+	var skeleton: Skeleton3D = avatar.skeleton
+	var h: Humanoid = avatar.humanoid
+	var to_model := h.to_model
+	var middle := (to_model * skeleton.get_bone_global_rest(h.hips).origin).dot(h.right)
+	var pairs := PackedInt32Array()
+	for i in chains.size():
+		var at := to_model * skeleton.get_bone_global_rest(chains[i][0]).origin
+		var mirrored := at - h.right * (2.0 * (at.dot(h.right) - middle))
+		var best := -1
+		var nearest := INF
+		for j in chains.size():
+			var other := to_model * skeleton.get_bone_global_rest(chains[j][0]).origin
+			if j != i and other.distance_to(mirrored) < nearest:
+				nearest = other.distance_to(mirrored)
+				best = j
+		pairs.append(best if nearest < 0.01 * at.length() + 0.005 else -1)
+	var sums: Array[float] = []
+	sums.resize(chains.size())
+	sums.fill(0.0)
+	var frames: Array[int] = [0]
+	var measure := func(frame: int) -> void:
+		if frame < SETTLE_FRAMES:
+			return
+		frames[0] += 1
+		for i in chains.size():
+			sums[i] += _off_rest(skeleton, chains[i][2], chains[i][0], chains[i][1])
+	await _drive_real(avatar, Synthetic.idle(5.0, EYES), span, measure)
+	var widest := 0.0
+	var paired := 0
+	for i in chains.size():
+		if pairs[i] < 0:
+			continue
+		paired += 1
+		widest = maxf(widest, absf(sums[i] - sums[pairs[i]]) / maxf(frames[0], 1))
+	print("avatars_test: %s mirrored skirt chains at idle: %d of %d paired, %.2f degrees apart at most" % [SKIRT, paired, chains.size(), widest])
+	_expect(paired >= chains.size() / 2 and widest <= SKIRT_MIRROR, "%s: mirrored skirt chains (%d of %d paired) hang alike at idle, %.1f degrees apart at most" % [
+		SKIRT, paired, chains.size(), widest])
 
 
 # --- Loading, fallback, settings, main.gd --------------------------------------------------------
@@ -485,7 +1220,134 @@ func _check_settings() -> void:
 	settings.avatar_model = "not an md5"
 	settings.save()
 	_expect(Settings.new(path).avatar_model.is_empty(), "a choice that is not an installed model's key reads as Kenbu's own")
+	# Each avatar's height is its own, stepped and within its range; Automatic is not written.
+	var chocola := "ec3bc85b31c1a828358c75cda7cc7cf3"
+	var miku := "454549948a5a1dec658b9f5f94386e12"
+	settings.set_avatar_height(chocola.to_upper(), 0.9731)
+	settings.set_avatar_height(miku, 1.5)
+	settings.set_avatar_height("", 1.02)
+	settings.set_avatar_height("not an md5", 0.95)
+	settings.save()
+	var read := Settings.new(path)
+	_expect(is_equal_approx(read.avatar_height(chocola), 0.975) and is_equal_approx(read.avatar_height(miku), Settings.AVATAR_HEIGHT_MAX)
+		and is_equal_approx(read.avatar_height(""), 1.02) and is_equal_approx(read.avatar_height("0123456789abcdef0123456789abcdef"), 1.0)
+		and read.avatar_heights.size() == 3,
+		"each avatar's height is saved for it: %s" % [read.avatar_heights])
+	read.set_avatar_height(chocola, 1.0)
+	read.save()
+	var file := ConfigFile.new()
+	file.load(path)
+	_expect(not file.has_section_key("avatar_height", chocola) and Settings.new(path).avatar_heights.size() == 2,
+		"Automatic is not kept: %s" % [Settings.new(path).avatar_heights])
+	file.set_value("avatar_height", miku, "tall")
+	file.set_value("avatar_height", "ffff", 0.95)
+	file.set_value("avatar_height", Settings.OWN_AVATAR, 0.5)
+	file.save(path)
+	read = Settings.new(path)
+	_expect(is_equal_approx(read.avatar_height(miku), 1.0) and is_equal_approx(read.avatar_height(""), Settings.AVATAR_HEIGHT_MIN)
+		and read.avatar_heights.size() == 1, "a hand-edited height reads within its range: %s" % [read.avatar_heights])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## Kenbu's own body stands straight at the eye height it is sized for.
+func _check_own_standing() -> void:
+	var avatar := _new_avatar()
+	_expect(avatar.load_model_now(Avatar.DEFAULT_MODEL), "Kenbu's own body loads")
+	_check_standing(avatar, "own", "Kenbu's own")
+	avatar.free()
+
+
+## Miku V3 as the player's reflection in the mirror beside the menu, through avatar/showroom.gd as
+## main.gd shows it: standing upright with the arms hanging she stands straight (the knees as
+## `_check_standing` allows), and her twintails hang behind her head, never over it or in front.
+func _check_mirror() -> void:
+	var content := _work.path_join("mirror_content")
+	var kept := Loader.content_dir
+	Loader.content_dir = content
+	Avatars.refresh()
+	var bundle := ""
+	for f in DirAccess.get_files_at(_store.path_join(TIE)):
+		if f.get_extension() == "avatar":
+			bundle = _store.path_join(TIE).path_join(f)
+	var md5 := String(Loader.install(bundle).get("md5", ""))
+	var room: Showroom = Showroom.new()
+	get_root().add_child(room)
+	room.mirror = true
+	var spot := Vector3(0.6, 0.0, -2.4)
+	room.place(Transform3D(Basis.looking_at(Vector3(-spot.x, 0.0, -spot.z)), spot), Vector3.ZERO)
+	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
+	room.size_for(EYES, span)
+	room.show_avatar(md5)
+	await _until(func() -> bool: return room.is_showing(), 600)
+	_expect(room.is_showing(), "%s shows in the mirror" % TIE)
+	if not room.is_showing():
+		room.free()
+		Loader.content_dir = kept
+		Avatars.refresh()
+		return
+	var avatar: Node3D = room.avatar
+	var h: Humanoid = avatar.humanoid
+	var skeleton: Skeleton3D = avatar.skeleton
+	var model: Model = avatar.imported
+	var tails: Array = []
+	for component: DynamicBone in avatar.extras.dynamic_bones.components:
+		var owner_name := String(model.sidecar.nodes[component.owner_index].get("name", ""))
+		if owner_name.begins_with("Hair1_"):
+			tails.append(component)
+	_expect(tails.size() == 2, "%s: both twintails are Dynamic Bones: %d" % [TIE, tails.size()])
+	var head := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-5.0)), Vector3(0.0, EYES, 0.0))
+	var grips: Array[Transform3D] = []
+	for side in 2:
+		var x := -1.0 if side == 0 else 1.0
+		grips.append(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-70.0)),
+			Vector3(MIRROR_HANG.x * x, EYES + MIRROR_HANG.y * EYES, MIRROR_HANG.z)))
+	var seen := room.reflect(head)
+	var face := Vector3(-seen.basis.z.x, 0.0, -seen.basis.z.z).normalized()
+	var knees: Array[float] = []
+	var knees_again: Array[float] = []
+	var ahead := [-INF]
+	var above := [-INF]
+	var frame := [0]
+	var still_frames := int(MIRROR_SECONDS * 90.0)
+	var again_from := still_frames + int((MIRROR_POINT_SECONDS + MIRROR_LOWER_SECONDS + MIRROR_STAND_AGAIN) * 90.0)
+	var measure := func() -> void:
+		if frame[0] < SETTLE_FRAMES or (frame[0] >= still_frames and frame[0] < again_from):
+			return
+		for side in 2:
+			var knee := skeleton.get_bone_global_pose(h.lower_leg[side]).origin
+			var bend := (skeleton.get_bone_global_pose(h.upper_leg[side]).origin - knee).angle_to(
+				skeleton.get_bone_global_pose(h.foot[side]).origin - knee)
+			(knees if frame[0] < still_frames else knees_again).append(180.0 - rad_to_deg(bend))
+		var head_bone := skeleton.global_transform * skeleton.get_bone_global_pose(h.head).origin
+		for tail: DynamicBone in tails:
+			var tip := tail.particle(tail.particle_count() - 1)
+			ahead[0] = maxf(ahead[0], (tip - head_bone).dot(face))
+			above[0] = maxf(above[0], tip.y - head_bone.y)
+	skeleton.skeleton_updated.connect(measure)
+	for i in again_from + still_frames:
+		frame[0] = i
+		var left := grips[0]
+		var right := grips[1]
+		if i >= still_frames:
+			var t := (i - still_frames) / 90.0
+			var k := smoothstep(MIRROR_POINT_SECONDS, MIRROR_POINT_SECONDS + MIRROR_LOWER_SECONDS, t)
+			left.origin = Vector3(-MIRROR_POINT.x, EYES + MIRROR_POINT.y, MIRROR_POINT.z).lerp(grips[0].origin, k)
+			right.origin = Vector3(MIRROR_POINT.x, EYES + MIRROR_POINT.y, MIRROR_POINT.z).lerp(grips[1].origin, k)
+		room.drive(head, left, right, 1.0 / 90.0)
+		await process_frame
+	skeleton.skeleton_updated.disconnect(measure)
+	var knee := Metrics.percentile(PackedFloat32Array(knees), 50.0)
+	var knee_again := Metrics.percentile(PackedFloat32Array(knees_again), 100.0)
+	print("avatars_test: %s in the mirror, arms hanging: knees %.1f degrees (%.1f at most once lowered from pointing), twintail tips at most %.2f m ahead of and %.2f m above the head bone" % [
+		TIE, knee, knee_again, ahead[0], above[0]])
+	_expect(knee <= STANDING_KNEE, "%s in the mirror stands upright with its knees bent %.1f degrees, at most %.1f" % [TIE, knee, STANDING_KNEE])
+	_expect(knee_again <= STANDING_KNEE, "%s in the mirror stands upright again %.1f s after lowering its arms, knees bent %.1f degrees at most, at most %.1f" % [
+		TIE, MIRROR_STAND_AGAIN, knee_again, STANDING_KNEE])
+	_expect(ahead[0] < 0.0 and above[0] < 0.0, "%s's twintails hang behind its head in the mirror: tips %.2f m ahead, %.2f m above" % [
+		TIE, ahead[0], above[0]])
+	room.free()
+	Loader.content_dir = kept
+	Avatars.refresh()
 
 
 func _check_main() -> void:
@@ -513,8 +1375,18 @@ func _check_main() -> void:
 	page.call(&"_nudge_avatar", 1)
 	_expect(installed.has(settings.avatar_model) and page.avatar_text() == String(Avatars.describe(settings.avatar_model).name) + " by " + String(Avatars.describe(settings.avatar_model).author),
 		"the page picks an installed avatar and names it: %s" % page.avatar_text())
+	# The height row sets the height of the avatar in use, for that avatar alone.
+	settings.can_measure = true
+	page.call(&"_nudge_avatar_height", -1)
+	page.call(&"_nudge_avatar_height", -1)
+	page.call(&"_nudge_avatar_height", -1)
+	var chosen := settings.avatar_model
+	_expect(is_equal_approx(Settings.new(path).avatar_height(chosen), 0.985) and page.avatar_height_text() == "98.5%"
+		and is_equal_approx(settings.avatar_height(""), 1.0),
+		"the page lowers the height of %s alone: %s, %s" % [chosen, page.avatar_height_text(), settings.avatar_heights])
 	page.set_avatar_model("")
 	_expect(settings.avatar_model.is_empty() and page.avatar_text() == "Kenbu's own", "and goes back to Kenbu's own")
+	_expect(page.avatar_height_text() == "Automatic", "where Kenbu's own keeps its height: %s" % page.avatar_height_text())
 	page.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	# main.gd: the Use button's call puts the avatar on between songs, and only then.

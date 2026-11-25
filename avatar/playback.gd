@@ -7,6 +7,7 @@ extends RefCounted
 const Take = preload("res://avatar/take.gd")
 const Metrics = preload("res://avatar/metrics.gd")
 const Solver = preload("res://avatar/solver.gd")
+const Autoplay = preload("res://game/autoplay.gd")
 
 var avatar: Node3D = null
 var take: Take = null
@@ -121,17 +122,23 @@ func _standing_eyes() -> float:
 	if take.eye_height > 0.0 or take.count() == 0:
 		return take.standing_eye_height()
 	var h: Object = avatar.humanoid
-	var joint: Vector3 = Basis(h.right, Vector3.UP, -h.forward).inverse() * (h.rest[h.head].origin - h.eyes)
+	# Where the avatar's solver carries the head bone (avatar/solver.gd `head_for`): rigidly from
+	# the eyes, or by the joint a head nods about with the bone this high above it.
+	var rigid: bool = avatar.body_solver.get(&"_rigid_head")
+	var eyes_rest := Transform3D(Basis(h.right, Vector3.UP, -h.forward), h.eyes)
+	var nod: Vector3 = Autoplay.NOD_JOINT * h.eye_height if not rigid else eyes_rest.affine_inverse() * h.rest[h.head].origin
+	var lift: float = 0.0 if rigid else (h.rest[h.head].origin - eyes_rest * nod).y
+	var standing_head: float = h.rest[h.head].origin.y + h.stance_rise
 	var eyes := take.standing_eye_height()
 	var heights := PackedFloat32Array()
 	heights.resize(take.count())
 	for round in 3:
 		var size: float = eyes / h.eye_height
 		for i in take.count():
-			heights[i] = (take.pose(i, Take.HEAD) * (joint * size)).y
+			heights[i] = (take.pose(i, Take.HEAD) * (nod * size)).y + lift * size
 		var sorted := heights.duplicate()
 		sorted.sort()
-		eyes = sorted[int((sorted.size() - 1) * STANDING_QUANTILE)] * h.eye_height / h.rest[h.head].origin.y
+		eyes = sorted[int((sorted.size() - 1) * STANDING_QUANTILE)] * h.eye_height / standing_head
 	return eyes
 
 

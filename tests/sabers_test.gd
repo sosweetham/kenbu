@@ -6,7 +6,12 @@
 ##   accuracy, walls touched, light events, the last note, a failed level;
 ## - a trail's ribbon: where its cross-sections lie, its width, UVs, colours and length;
 ## - DynamicBone's particles on a chain: hanging under a force at their lengths, held in shape by
-##   elasticity, written back to the transforms, and put back at rest;
+##   elasticity, written back to the transforms, and put back at rest; and on a rig with a branch,
+##   mirrored and uneven scales, every collider shape, end particles, a freeze axis, inertia and
+##   curves, exactly where the saber port put them before its maths became content/dynamic_bone.gd
+##   (shared with avatars), the rigid path (content/dynamic_bone.gd `use_rigid_path`) within 1e-5;
+##   and on that rig scaled evenly, with a second root (m_Roots) that is pinned, the transforms
+##   turned with quaternions (`_apply_fast`) as with Unity's bases, within 1e-5, the particles alike;
 ## - real sabers from the BeatMods mirror (MODELSABER_DIR, default ~/projs/modelsaber; skipped when
 ##   missing): parts, scale, trails (Qosmetics' too), colours, events and filters, placed on blades;
 ## - plays through game/game.gd with a custom saber, which must judge exactly as without one: the
@@ -170,6 +175,8 @@ func _run() -> void:
 	_check_feed()
 	await _check_trail()
 	_check_dynamic_bone()
+	_check_dynamic_bone_core()
+	_check_dynamic_bone_fast()
 	await _check_samples()
 	Engine.time_scale = TIME_SCALE
 	await _check_plays()
@@ -669,6 +676,184 @@ func _check_dynamic_bone() -> void:
 	_expect(springy.particle(2).is_equal_approx(Vector3(2.0, 0.0, 0.0)) and nodes[2].global_position.is_equal_approx(Vector3(2.0, 0.0, 0.0)),
 		"dynamic bone: elasticity 1 holds the rest shape: %s" % springy.particle(2))
 	holder.free()
+
+
+## Where the saber port's particles were after 120 frames of `_check_dynamic_bone_core`'s rig, per
+## variant, before its maths moved to content/dynamic_bone.gd.
+const DYNAMIC_BONE_GOLDEN: Array = [
+	[
+		Vector3(0.3555306, 0.1890011, 0.1500079), Vector3(0.2229360, 0.1865591, -0.1190882), Vector3(0.1085641, 0.1358375, -0.3963000),
+		Vector3(-0.0746048, 0.1491898, -0.7065756), Vector3(-0.0499835, 0.1651428, -0.8844501), Vector3(0.1356094, 0.1263026, -0.5456408),
+		Vector3(0.3554037, -0.0483704, -0.2504671), Vector3(0.4534435, -0.3080918, -0.4019035), Vector3(0.5462486, -0.4221593, -0.4600052),
+	],
+	[
+		Vector3(0.3555306, 0.1890011, 0.1500079), Vector3(0.2138434, 0.2293035, -0.1113356), Vector3(0.0745929, 0.2740878, -0.3779883),
+		Vector3(-0.1795080, 0.2938094, -0.6330252), Vector3(-0.1614919, 0.3175215, -0.7407896), Vector3(0.1467313, 0.3097251, -0.4556159),
+		Vector3(0.3640325, 0.3414291, -0.3455814), Vector3(0.4618638, 0.4221457, -0.6352603), Vector3(0.5107357, 0.4352572, -0.7349580),
+	],
+	[
+		Vector3(0.3555306, 0.1890011, 0.1500079), Vector3(0.2213621, 0.1897520, -0.1183169), Vector3(0.1134935, 0.1449725, -0.3991357),
+		Vector3(-0.1200098, 0.1833460, -0.6711719), Vector3(-0.2058107, 0.2484222, -0.6813366), Vector3(0.1233702, 0.1415170, -0.4897752),
+		Vector3(0.3493939, -0.0551186, -0.2351340), Vector3(0.4691687, -0.2915184, -0.4076713), Vector3(0.5150040, -0.3465040, -0.4699265),
+	],
+]
+
+
+## A rig of 11 transforms: a chain 0 -> 1 -> 2 -> 3 with a branch 1 -> 4 -> 5 (4 mirrored in X, 2
+## scaled unevenly), an excluded child 10 under 2, and four DynamicBoneColliders: a sphere (6), a
+## capsule (7), a tapered capsule (8) and one that holds the particles inside it (9). Variant 0 has
+## m_EndLength in Default mode, 1 m_EndOffset and a freeze axis in Normal mode (60 Hz on 90 Hz
+## frames), 2 AnimatePhysics with a blend weight.
+func _check_dynamic_bone_core() -> void:
+	for variant in 3:
+		for rigid in [false, true]:
+			var holder := Node3D.new()
+			root.add_child(holder)
+			var nodes: Array[Node3D] = []
+			var parents := PackedInt32Array([-1, 0, 1, 2, 1, 4, 0, 0, 0, 0, 2])
+			var places: Array[Vector3] = [Vector3.ZERO, Vector3(0.3, 0, 0), Vector3(0.3, -0.05, 0), Vector3(0.3, 0, 0.02),
+				Vector3(0, -0.3, 0), Vector3(0, -0.3, 0.1), Vector3(0.5, -0.4, 0), Vector3(0.2, -0.5, 0.05),
+				Vector3(0.1, -0.2, -0.1), Vector3.ZERO, Vector3(0.1, 0.1, 0)]
+			var scales := PackedVector3Array()
+			var children: Array[PackedInt32Array] = []
+			children.resize(parents.size())
+			for i in parents.size():
+				var n := Node3D.new()
+				n.position = places[i]
+				var scale := Vector3(-1.0, 1.0, 1.0) if i == 4 else (Vector3(1.2, 0.9, 1.0) if i == 2 else Vector3.ONE)
+				n.basis = Basis(Vector3(0.3, 1, 0.2).normalized(), 0.1 * i) * Basis.from_scale(scale)
+				scales.append(scale)
+				(holder if parents[i] < 0 else nodes[parents[i]]).add_child(n)
+				nodes.append(n)
+				if parents[i] >= 0 and (i < 6 or i == 10):
+					children[parents[i]].append(i)
+			var colliders := [
+				{"class": "DynamicBoneCollider", "node": 6, "fields": {"m_Radius": 0.15}},
+				{"class": "DynamicBoneCollider", "node": 7, "fields": {"m_Radius": 0.1, "m_Height": 0.6, "m_Direction": 0, "m_Center": {"x": 0.02, "y": 0.0, "z": 0.0}}},
+				{"class": "DynamicBoneCollider", "node": 8, "fields": {"m_Radius": 0.05, "m_Radius2": 0.12, "m_Height": 0.5, "m_Direction": 1}},
+				{"class": "DynamicBoneCollider", "node": 9, "fields": {"m_Radius": 1.2, "m_Bound": 1}}]
+			var curve := func(a: float, b: float) -> Dictionary:
+				return {"m_Curve": [{"time": 0.0, "value": a, "inSlope": b - a, "outSlope": b - a}, {"time": 1.0, "value": b, "inSlope": b - a, "outSlope": b - a}]}
+			var fields := {"m_Root": {"node": 0}, "m_UpdateRate": 60.0, "m_Damping": 0.1, "m_Elasticity": 0.05, "m_Stiffness": 0.3,
+				"m_Inert": 0.4, "m_Friction": 0.2, "m_Radius": 0.03, "m_Gravity": {"x": 0.0, "y": -0.002, "z": 0.0},
+				"m_Force": {"x": 0.001, "y": 0.0, "z": 0.0005}, "m_DampingDistrib": curve.call(1.0, 0.4),
+				"m_RadiusDistrib": curve.call(1.0, 2.0), "m_StiffnessDistrib": curve.call(0.5, 1.0), "m_Exclusions": [{"node": 10}],
+				"m_Colliders": [{"node": 6, "component": 0}, {"node": 7, "component": 1}, {"node": 8, "component": 2}, {"node": 9, "component": 3}]}
+			match variant:
+				0:
+					fields["m_EndLength"] = 0.5
+				1:
+					fields["m_UpdateMode"] = 0
+					fields["m_EndOffset"] = {"x": 0.0, "y": -0.1, "z": 0.05}
+					fields["m_FreezeAxis"] = 2
+				2:
+					fields["m_UpdateMode"] = 1
+					fields["m_EndLength"] = 0.3
+					fields["m_BlendWeight"] = 0.6
+			var bone := DynamicBone.new({"class": "DynamicBone", "node": 0, "enabled": true, "fields": fields}, colliders, nodes, {},
+				parents, children, scales)
+			if rigid:
+				bone.use_rigid_path()
+			for f in 120:
+				holder.position = Vector3(sin(f * 0.07) * 0.4, cos(f * 0.05) * 0.2, sin(f * 0.11) * 0.3)
+				holder.basis = Basis(Vector3.UP, f * 0.02) * Basis(Vector3.RIGHT, sin(f * 0.03))
+				bone.step(1.0 / 90.0)
+			var golden := PackedVector3Array(DYNAMIC_BONE_GOLDEN[variant])
+			var worst := 0.0 if bone.particle_count() == golden.size() else INF
+			for k in mini(bone.particle_count(), golden.size()):
+				worst = maxf(worst, bone.particle(k).distance_to(golden[k]))
+			_expect(worst <= 1e-5, "dynamic bone core, variant %d%s: the particles are where the saber port put them, %.7f m off" % [
+				variant, " on the rigid path" if rigid else "", worst])
+			holder.free()
+
+
+## `_check_dynamic_bone_core`'s rig with its scales made even (2 grown by 1.3, the whole rig by 0.8)
+## and one more tree (11 -> 12, m_Roots) on a pinned root, run with the transforms turned through
+## bases and through quaternions: the particles and every transform agree within 1e-5.
+func _check_dynamic_bone_fast() -> void:
+	for variant in 3:
+		var runs: Array = []
+		for fast in [false, true]:
+			var holder := Node3D.new()
+			holder.scale = Vector3.ONE * 0.8
+			root.add_child(holder)
+			var nodes: Array[Node3D] = []
+			var parents := PackedInt32Array([-1, 0, 1, 2, 1, 4, 0, 0, 0, 0, 2, -1, 11])
+			var places: Array[Vector3] = [Vector3.ZERO, Vector3(0.3, 0, 0), Vector3(0.3, -0.05, 0), Vector3(0.3, 0, 0.02),
+				Vector3(0, -0.3, 0), Vector3(0, -0.3, 0.1), Vector3(0.5, -0.4, 0), Vector3(0.2, -0.5, 0.05),
+				Vector3(0.1, -0.2, -0.1), Vector3.ZERO, Vector3(0.1, 0.1, 0), Vector3(-0.2, 0.1, 0), Vector3(0, -0.25, 0.05)]
+			var scales := PackedVector3Array()
+			var children: Array[PackedInt32Array] = []
+			children.resize(parents.size())
+			for i in parents.size():
+				var n := Node3D.new()
+				n.position = places[i]
+				var scale := Vector3.ONE * (1.3 if i == 2 else 1.0)
+				n.basis = Basis(Vector3(0.3, 1, 0.2).normalized(), 0.1 * i) * Basis.from_scale(scale)
+				scales.append(scale)
+				(holder if parents[i] < 0 else nodes[parents[i]]).add_child(n)
+				nodes.append(n)
+				if parents[i] >= 0 and (i < 6 or i >= 10):
+					children[parents[i]].append(i)
+			var colliders := [
+				{"class": "DynamicBoneCollider", "node": 6, "fields": {"m_Radius": 0.15}},
+				{"class": "DynamicBoneCollider", "node": 7, "fields": {"m_Radius": 0.1, "m_Height": 0.6, "m_Direction": 0, "m_Center": {"x": 0.02, "y": 0.0, "z": 0.0}}},
+				{"class": "DynamicBoneCollider", "node": 8, "fields": {"m_Radius": 0.05, "m_Radius2": 0.12, "m_Height": 0.5, "m_Direction": 1}},
+				{"class": "DynamicBoneCollider", "node": 9, "fields": {"m_Radius": 1.2, "m_Bound": 1}}]
+			var fields := {"m_Roots": [{"node": 0}, {"node": 11}], "m_UpdateRate": 60.0, "m_Damping": 0.1, "m_Elasticity": 0.05,
+				"m_Stiffness": 0.3, "m_Inert": 0.4, "m_Friction": 0.2, "m_Radius": 0.03, "m_Gravity": {"x": 0.0, "y": -0.002, "z": 0.0},
+				"m_Force": {"x": 0.001, "y": 0.0, "z": 0.0005}, "m_Exclusions": [{"node": 10}],
+				"m_Colliders": [{"node": 6, "component": 0}, {"node": 7, "component": 1}, {"node": 8, "component": 2}, {"node": 9, "component": 3}]}
+			match variant:
+				0:
+					fields["m_EndLength"] = 0.5
+				1:
+					fields["m_UpdateMode"] = 0
+					fields["m_EndOffset"] = {"x": 0.0, "y": -0.1, "z": 0.05}
+					fields["m_FreezeAxis"] = 2
+				2:
+					fields["m_UpdateMode"] = 1
+					fields["m_EndLength"] = 0.3
+					fields["m_BlendWeight"] = 0.6
+			var bone := DynamicBone.new({"class": "DynamicBone", "node": 0, "enabled": true, "fields": fields}, colliders, nodes, {},
+				parents, children, scales)
+			var pinned := PackedByteArray()
+			pinned.resize(parents.size())
+			pinned[11] = 1
+			bone.pinned = pinned
+			if fast:
+				bone.use_rigid_path()
+			for f in 120:
+				holder.position = Vector3(sin(f * 0.07) * 0.4, cos(f * 0.05) * 0.2, sin(f * 0.11) * 0.3)
+				holder.basis = Basis(Vector3.UP, f * 0.02) * Basis(Vector3.RIGHT, sin(f * 0.03)) * Basis.from_scale(Vector3.ONE * 0.8)
+				nodes[11].basis = Basis(Vector3.FORWARD, sin(f * 0.09) * 0.5)
+				bone.step(1.0 / 90.0)
+			var particles := PackedVector3Array()
+			for k in bone.particle_count():
+				particles.append(bone.particle(k))
+			var placed: Array[Transform3D] = []
+			for n in nodes:
+				placed.append(n.global_transform)
+			var second_root := -1
+			for k in bone.particle_count():
+				if bone.particle_node(k) == 11:
+					second_root = k
+			_expect(second_root >= 0 and bone.particle(second_root).distance_to(nodes[11].global_position) < 1e-5,
+				"dynamic bone core, variant %d: the second m_Roots tree hangs from its own root" % variant)
+			runs.append([bone.get(&"_fast"), particles, placed])
+			holder.free()
+		var worst := 0.0 if (runs[0][1] as PackedVector3Array).size() == (runs[1][1] as PackedVector3Array).size() else INF
+		for k in mini((runs[0][1] as PackedVector3Array).size(), (runs[1][1] as PackedVector3Array).size()):
+			worst = maxf(worst, (runs[0][1][k] as Vector3).distance_to(runs[1][1][k]))
+		var furthest := 0.0
+		for i in (runs[0][2] as Array).size():
+			var a: Transform3D = runs[0][2][i]
+			var b: Transform3D = runs[1][2][i]
+			furthest = maxf(furthest, maxf(a.origin.distance_to(b.origin), maxf((a.basis.x - b.basis.x).length(),
+				maxf((a.basis.y - b.basis.y).length(), (a.basis.z - b.basis.z).length()))))
+		_expect(not bool(runs[0][0]) and bool(runs[1][0]) and worst <= 1e-5 and furthest <= 1e-5,
+			"dynamic bone core, variant %d: turned through quaternions (%s) as through bases (%s), particles %.7f m and transforms %.7f apart" % [
+				variant, runs[1][0], runs[0][0], worst, furthest])
 
 
 func _meshes_under(n: Node) -> Array[MeshInstance3D]:

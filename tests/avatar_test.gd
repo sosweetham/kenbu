@@ -517,8 +517,10 @@ func _check_layers_and_calibration() -> void:
 		bodies += int(not head_part)
 	_expect(heads >= 2 and bodies >= 1, "the default avatar has head and body meshes: %d, %d" % [heads, bodies])
 	avatar.calibrate(1.62, 1.78)
+	# Standing as the solver stands the feet (avatar.gd `stance_rise`).
+	var rise: float = avatar.humanoid.stance_rise * avatar.model.scale.x
 	var eyes: Vector3 = avatar.model.global_transform * avatar.humanoid.eyes
-	_expect(absf(eyes.y - 1.62) < 0.001, "calibrated eyes stand at 1.62 m: %.4f" % eyes.y)
+	_expect(absf(eyes.y + rise - 1.62) < 0.001, "calibrated eyes stand at 1.62 m: %.4f" % (eyes.y + rise))
 	_expect(absf(avatar.model.scale.x - avatar.model.scale.y) < 1e-6 and absf(avatar.model.scale.x - avatar.model.scale.z) < 1e-6,
 		"the avatar is sized as one piece: %s" % avatar.model.scale)
 	# The arms take the player's span: in a T-pose the grips are the span less two hands apart.
@@ -547,7 +549,7 @@ func _check_layers_and_calibration() -> void:
 		_expect(is_equal_approx(avatar.arm_fit, limit) and is_equal_approx(avatar.model.scale.x, plain),
 			"a %.1f m span fits the arms to a person's limit, %.2f of the model's, and leaves the height: arms %.3f, size %.4f against %.4f" % [span, limit, avatar.arm_fit, avatar.model.scale.x, plain])
 	eyes = avatar.model.global_transform * avatar.humanoid.eyes
-	_expect(absf(eyes.y - 1.62) < 0.001, "the eyes still stand at 1.62 m: %.4f" % eyes.y)
+	_expect(absf(eyes.y + rise - 1.62) < 0.001, "the eyes still stand at 1.62 m: %.4f" % (eyes.y + rise))
 	# Driving never resizes: the size is the calibration's until the next one.
 	for i in 300:
 		avatar.drive(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.9, 0.0)),

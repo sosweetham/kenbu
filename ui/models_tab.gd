@@ -10,6 +10,11 @@ extends Control
 
 ## A kind's choice changed; `md5` is "" for Kenbu's own model.
 signal model_selected(kind: String, md5: String)
+## The details panel shows another model, or the same one in another state (`previewed_avatar`).
+signal shown_changed
+## The player picked how the headset shows an avatar beside the menu (ui/settings.gd
+## AVATAR_PREVIEWS).
+signal preview_mode_chosen(mode: String)
 
 const Client = preload("res://content/beatmods.gd")
 const Card = preload("res://ui/models_card.gd")
@@ -28,6 +33,8 @@ const KIND_NOUNS: Dictionary = {
 	"avatar": ["avatar", "avatars"], "platform": ["platform", "platforms"],
 }
 const SORTS: PackedStringArray = ["newest", "name", "author", "smallest", "largest"]
+## `previewed_avatar` when no avatar can be shown.
+const NO_AVATAR: String = "-"
 const SORT_LABELS: PackedStringArray = ["Newest", "Name", "Author", "Smallest", "Largest"]
 ## The tags offered as filters per kind, most telling first (the catalogue's spelling;
 ## ui/models_details.gd's TAG_LABELS names them).
@@ -284,6 +291,24 @@ func own_card() -> Card:
 	return _cards.get(OWN_KEY) as Card
 
 
+## The avatar the details panel shows, to show beside the menu: an installed one's MD5, "" for
+## Kenbu's own, NO_AVATAR on another kind's tab or for an avatar that is not installed.
+func previewed_avatar() -> String:
+	if _kind != "avatar" or _details == null or _details.title().is_empty():
+		return NO_AVATAR
+	match _details.status():
+		Details.Status.OWN, Details.Status.OWN_IN_USE:
+			return ""
+		Details.Status.INSTALLED, Details.Status.IN_USE:
+			return _md5(_details.asset())
+	return NO_AVATAR
+
+
+## Lights `mode` (ui/settings.gd AVATAR_PREVIEWS) on the details panel.
+func set_preview_mode(mode: String) -> void:
+	_details.set_preview_mode(mode)
+
+
 func select_card(picked: Card) -> void:
 	if picked == null:
 		return
@@ -441,7 +466,8 @@ func _rebuild_cards() -> void:
 		child.queue_free()
 	_cards.clear()
 	_built = 0
-	if _installed_view and Client.is_usable(_kind) and _query.is_empty() and tags().is_empty():
+	# Kenbu's own comes first on every view, so going back to it is always one press away.
+	if Client.is_usable(_kind) and _query.is_empty() and tags().is_empty():
 		var words: Dictionary = Details.KIND_TEXT[_kind]
 		var own := Card.new({}, Details.KIND_ICONS[_kind], String(words["own"]), "Made for Kenbu")
 		own.preview().show_emblem(_kind)
@@ -449,7 +475,7 @@ func _rebuild_cards() -> void:
 	_add_cards(PAGE)
 	if not _cards.has(_selected_key):
 		_selected_key = ""
-		if _installed_view and _cards.has(_key_for_md5(_client.selected(_kind))):
+		if _cards.has(_key_for_md5(_client.selected(_kind))):
 			_selected_key = _key_for_md5(_client.selected(_kind))
 		elif not _cards.is_empty():
 			_selected_key = String(_cards.keys()[0])
@@ -582,6 +608,11 @@ func _details_status(asset: Dictionary) -> Array:
 
 
 func _show_details() -> void:
+	_fill_details()
+	shown_changed.emit()
+
+
+func _fill_details() -> void:
 	var picked := _cards.get(_selected_key) as Card
 	if picked == null:
 		_details.show_nothing(_kind)
@@ -637,7 +668,9 @@ func _show_state() -> void:
 	if _hidden_nsfw > 0 and failed.is_empty():
 		_status_note.text = "%s NSFW hidden" % Style.digits(_hidden_nsfw)
 	_status_note.visible = not _status_note.text.is_empty()
-	if not _cards.is_empty():
+	# Kenbu's own card is there on every view; BeatMods' listing still says why it shows nothing.
+	var shown := _cards.size() - (1 if _cards.has(OWN_KEY) and not _installed_view else 0)
+	if shown > 0:
 		_hide_notice()
 		return
 	var nouns: Array = KIND_NOUNS[_kind]
@@ -796,8 +829,15 @@ func _on_import_started(id: int) -> void:
 	_show_transfer(id)
 
 
-func _on_install_finished(id: int, _entry: Dictionary) -> void:
+## A model the player got is the one they want: it goes into use at once (Stop using, or Kenbu's
+## own card, goes back).
+func _on_install_finished(id: int, entry: Dictionary) -> void:
 	_transfers.erase(id)
+	var kind := String(entry.get("kind", ""))
+	var md5 := String(entry.get("md5", ""))
+	if _client != null and Client.is_usable(kind) and not md5.is_empty():
+		_client.select(kind, md5)
+		model_selected.emit(kind, md5)
 	if _installed_view:
 		return
 	_mark_card_states()
@@ -920,6 +960,7 @@ func _build() -> void:
 	_details.use_pressed.connect(use_selected)
 	_details.default_pressed.connect(use_own)
 	_details.delete_pressed.connect(delete_selected)
+	_details.preview_mode_pressed.connect(preview_mode_chosen.emit)
 	_details.open_pressed.connect(_on_open_pressed)
 	_layout.add_child(_details)
 

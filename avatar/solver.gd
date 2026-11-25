@@ -24,6 +24,7 @@ extends SkeletonModifier3D
 
 const Humanoid = preload("res://avatar/humanoid.gd")
 const Settings = preload("res://avatar/settings.gd")
+const Autoplay = preload("res://game/autoplay.gd")
 
 enum Stage { BODY, LIMBS }
 
@@ -53,6 +54,11 @@ const TELEPORT_DISTANCE: float = 1.0
 const MAX_HAND_SPEED: float = 30.0
 const HAND_RETURN_SPEED: float = 4.0
 const GLITCH_HOLD: float = 0.5
+## A head bone this share of the eye height or nearer the joint a person's head nods about is
+## carried rigidly from the eyes (`head_for`): within a centimetre of it a 30 degree nod moves the
+## bone at most 5 mm from where the joint would carry it, a few degrees of knee. Kenbu's own body's
+## is 0.4 mm from it.
+const HEAD_ON_JOINT: float = 0.006
 ## The spine leans at most this far, and the head turns at most this far from the chest.
 const MAX_LEAN: float = deg_to_rad(55.0)
 const MAX_HEAD_TURN: float = deg_to_rad(80.0)
@@ -106,6 +112,18 @@ const NECK_GIVE: float = 0.45
 ## player did not make), metres of the avatar.
 const REACH_RISE_MAX: float = 0.03
 const REACH_DIP_MAX: float = 0.1
+## A hand hanging under its shoulder (`_hung`): within HANG_CONE_EASY of the arm's reach ahead of
+## or behind the joint it is the arm's alone; past HANG_CONE ahead (a low reach in front) the body
+## goes after it as for any other.
+const HANG_CONE_EASY: float = 0.3
+const HANG_CONE: float = 0.5
+## A hand slower than HANG_STILL_SPEED (metres a second) is still; held still it hangs in full
+## after HANG_SETTLE seconds, and the moment it moves faster it is the body's to reach after again.
+## Its speed is how far it leads its own place eased over HANG_SMOOTH seconds, over HANG_SMOOTH: a
+## frame-to-frame speed reads a still controller's few millimetres of jitter at 90 Hz as 0.4 m/s.
+const HANG_STILL_SPEED: float = 0.3
+const HANG_SETTLE: float = 0.5
+const HANG_SMOOTH: float = 0.05
 ## The furthest the upper body leans after the hands, and the furthest the body then shifts for
 ## what is still missing, metres of the avatar. A hand further off than both (lost tracking, a
 ## controller put down) is left behind: the arm points at it, straight.
@@ -116,6 +134,10 @@ const REACH_SHIFT_MAX: float = 0.25
 ## lean takes it over (`carry`), so the trunk never swings back.
 const REACH_BEND_MAX: float = deg_to_rad(25.0)
 const REACH_BEND_ROUNDS: int = 4
+## A carry shorter than this (metres of the avatar) leaves the lean's easing running: the waist's
+## sub-millimetre bends for a hand held at the edge of its reach (`_hung`) would stop it every
+## frame, and a body lowered for a moving hand would take a minute to stand again.
+const CARRY_STOPS_LEAN: float = 0.0005
 ## The clavicle's range about the chest's own axes (shoulder girdle elevation about 40 degrees,
 ## depression 10, protraction 30, retraction 25 in the anatomy texts; a little inside). Lift and
 ## drop are from rest. Forward and back are from where a standing person carries the shoulders,
@@ -345,6 +367,8 @@ var hand_offset: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.
 var guard_turn: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
 ## Per arm: shoulder to wrist over the arm's length.
 var reach: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
+## Per hand (BODY): how far it hangs still (0 to 1, `_hung`); LIMBS reads it.
+var hang: PackedFloat32Array = PackedFloat32Array([1.0, 1.0])
 ## Per arm, in model space: the forearm's direction, elbow to wrist, and the elbow's bend across
 ## the shoulder-wrist line.
 var forearm_dir: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
@@ -365,7 +389,15 @@ var _rest_rot: Array[Quaternion] = []
 var _spine: PackedInt32Array = PackedInt32Array()
 var _spine_share: PackedFloat32Array = PackedFloat32Array()
 var _neck_or_head: int = -1
+## The eyes' rest frame (the headset's: -Z ahead) and its inverse turn, the joint the player's
+## head nods about in the headset's frame and where the head bone is from it at rest (`head_for`).
+var _eyes_rest: Transform3D = Transform3D.IDENTITY
+var _from_eyes_rest: Basis = Basis.IDENTITY
+var _nod: Vector3 = Vector3.ZERO
+var _joint_to_head: Vector3 = Vector3.ZERO
+## The head bone in the eyes' rest frame, and whether it is carried rigidly from the eyes.
 var _head_from_eyes: Transform3D = Transform3D.IDENTITY
+var _rigid_head: bool = true
 var _neck_to_head: Vector3 = Vector3.ZERO
 var _chest_to_top: Vector3 = Vector3.ZERO
 var _spine_length: float = 0.0
@@ -413,6 +445,8 @@ var _reach_roll_speed: float = 0.0
 var _lean_speed: Vector3 = Vector3.ZERO
 var _wrist_previous: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _has_wrist_previous: bool = false
+## Per side: the wrist eased over HANG_SMOOTH (`hang`).
+var _wrist_eased: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _hand_guard: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _glitch_time: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
 var _has_hand_guard: bool = false
@@ -442,6 +476,8 @@ var _com_velocity: Vector3 = Vector3.ZERO
 
 # LIMBS state.
 var _wrist: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+## Per side: the wrist the body's reach goes after (`_hung`).
+var _reach_wrist: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _hand_rot: Array[Quaternion] = [Quaternion.IDENTITY, Quaternion.IDENTITY]
 var _arm_root: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _shoulder_pos: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
@@ -531,6 +567,7 @@ func set_targets(eyes: Transform3D, left_grip: Transform3D, right_grip: Transfor
 func reset() -> void:
 	_started = false
 	_has_wrist_previous = false
+	hang.fill(1.0)
 	_has_hand_guard = false
 	reach_lean = Vector3.ZERO
 	_lean_speed = Vector3.ZERO
@@ -586,8 +623,12 @@ func _measure_rest() -> void:
 	for i in _spine.size():
 		_spine_share[i] = clampf(_rest_pos[_spine[i]].distance_to(_rest_pos[hips]) / span, 0.0, 1.0)
 	_neck_or_head = humanoid.neck if humanoid.neck >= 0 else humanoid.head
-	var eyes := Transform3D(Basis(humanoid.right, Vector3.UP, -humanoid.forward), humanoid.eyes)
-	_head_from_eyes = eyes.affine_inverse() * humanoid.rest[humanoid.head]
+	_eyes_rest = Transform3D(Basis(humanoid.right, Vector3.UP, -humanoid.forward), humanoid.eyes)
+	_from_eyes_rest = _eyes_rest.basis.inverse()
+	_nod = Autoplay.NOD_JOINT * humanoid.eye_height
+	_joint_to_head = humanoid.rest[humanoid.head].origin - _eyes_rest * _nod
+	_head_from_eyes = _eyes_rest.affine_inverse() * humanoid.rest[humanoid.head]
+	_rigid_head = _joint_to_head.length() < HEAD_ON_JOINT * humanoid.eye_height
 	_neck_to_head = _rest_pos[humanoid.head] - _rest_pos[_neck_or_head]
 	_chest_to_top = _rest_pos[_neck_or_head] - _rest_pos[chest]
 	_spine_length = _rest_pos[_neck_or_head].distance_to(_rest_pos[hips])
@@ -703,7 +744,7 @@ func _solve_body(dt: float) -> void:
 		_chest_roll_speed, CHEST_SMOOTH_TIME, INF, dt)
 	_chest_roll = roll_eased.x
 	_chest_roll_speed = roll_eased.y
-	var head_at := (Transform3D(eyes.basis, _body_eyes) * _head_from_eyes).origin
+	var head_at := head_for(Transform3D(eyes.basis, _body_eyes)).origin
 	_follow_reach(Quaternion(Vector3.UP, root_heading + _chest_turn), head_at, dt)
 	var chest_turn := _chest_turn + reach_yaw
 	var chest_roll := _chest_roll + reach_roll
@@ -714,7 +755,7 @@ func _solve_body(dt: float) -> void:
 	var neck_length := _neck_to_head.length()
 	var flat_lean := Vector3(reach_lean.x, 0.0, reach_lean.z)
 	var neck_lean := flat_lean.limit_length(neck_length * NECK_GIVE) if humanoid.neck >= 0 else Vector3.ZERO
-	var head := Transform3D(eyes.basis, _body_eyes + reach_lean - neck_lean) * _head_from_eyes
+	var head := head_for(Transform3D(eyes.basis, _body_eyes + reach_lean - neck_lean))
 	var head_delta := head.basis.get_rotation_quaternion() * _rest_rot[humanoid.head].inverse()
 
 	# The spine hangs from the neck: the hips follow body_pos_stiffness of the neck's offset from
@@ -855,8 +896,15 @@ func _follow_reach(chest_yaw: Quaternion, head_at: Vector3, dt: float) -> void:
 		var ahead := Vector3.ZERO
 		if _has_wrist_previous:
 			ahead = ((wrist - _wrist_previous[side]) / dt * REACH_LOOKAHEAD).limit_length(REACH_LOOKAHEAD_MAX)
+			_wrist_eased[side] = _wrist_eased[side].lerp(wrist, 1.0 - exp(-dt / HANG_SMOOTH))
+			if wrist.distance_to(_wrist_eased[side]) * world_scale > HANG_STILL_SPEED * HANG_SMOOTH:
+				hang[side] = 0.0
+			else:
+				hang[side] = minf(hang[side] + dt / HANG_SETTLE, 1.0)
 			if ahead.dot(wrist - neck) < 0.0:
 				ahead = Vector3.ZERO
+		else:
+			_wrist_eased[side] = wrist
 		_wrist_previous[side] = wrist
 		_reach_goal[side] = wrist + ahead
 	_has_wrist_previous = true
@@ -870,8 +918,14 @@ func _follow_reach(chest_yaw: Quaternion, head_at: Vector3, dt: float) -> void:
 			-REACH_ROLL_MAX, REACH_ROLL_MAX)
 		var turn := Quaternion(fwd, roll) * Quaternion(Vector3.UP, yaw) * chest_yaw
 		for side in 2:
-			var to_hand := _reach_goal[side] - (neck + lean + turn * _neck_to_arm[side])
+			var joint := neck + lean + turn * _neck_to_arm[side]
+			var to_hand := _reach_goal[side] - joint
 			var full := _full_reach(side, to_hand.normalized(), turn)
+			# A hand that hangs is met where it is, not looked ahead along its jitter.
+			var hung := _hung(joint, _wrist_previous[side], full * REACH_LEAN_FROM, fwd, hang[side])
+			if hung == _wrist_previous[side]:
+				hung = _hung(joint, _reach_goal[side], full * REACH_LEAN_FROM, fwd, hang[side])
+			to_hand = hung - joint
 			var over := _past(to_hand.length(), full, REACH_LEAN_FROM)
 			if over > 0.0:
 				var after := to_hand.normalized() * over
@@ -884,7 +938,8 @@ func _follow_reach(chest_yaw: Quaternion, head_at: Vector3, dt: float) -> void:
 	if carry != Vector3.ZERO:
 		reach_lean = (reach_lean + carry).limit_length(REACH_LEAN_MAX)
 		reach_lean.y = clampf(reach_lean.y, -REACH_DIP_MAX, REACH_RISE_MAX)
-		_lean_speed = Vector3.ZERO
+		if carry.length_squared() > CARRY_STOPS_LEAN * CARRY_STOPS_LEAN:
+			_lean_speed = Vector3.ZERO
 		carry = Vector3.ZERO
 	var time := REACH_ATTACK if lean.length_squared() > reach_lean.length_squared() else REACH_RELEASE
 	for axis in 3:
@@ -963,11 +1018,12 @@ func _begin(eyes: Transform3D) -> void:
 	_reach_yaw_speed = 0.0
 	_reach_roll_speed = 0.0
 	_has_wrist_previous = false
+	hang.fill(1.0)
 	_has_hand_guard = false
 	root_heading = _face_heading(eyes.basis)
 	_root_heading_speed = 0.0
 	var root_rot := Quaternion(Vector3.UP, root_heading)
-	var head := eyes * _head_from_eyes
+	var head := head_for(eyes)
 	var neck_base := head.origin - root_rot * _neck_to_head
 	_support = Vector3(neck_base.x, 0.0, neck_base.z) - root_rot * Vector3(_support_to_neck.x, 0.0, _support_to_neck.z)
 	for side in 2:
@@ -994,6 +1050,21 @@ func _stance_heading(side: int) -> float:
 
 ## The face's heading about +Y from the rest facing: the head's right side turned a quarter turn,
 ## plus its forward line, so looking straight down still has a heading (VRIK's face direction).
+## The head bone's pose (model space) under the headset at `eyes`: turned as the headset is from
+## the eyes' rest, and carried by the joint the player's head nods about (game/autoplay.gd
+## NOD_JOINT, of the avatar's standing eye height), its offset from that joint turned with the
+## face's heading only. Carried rigidly from the eyes instead, a head bone away from that joint
+## drops with every look down and the body ducks under it: FB4's is 6 cm ahead of it, and his knees
+## bent 26 degrees at a 20 degree look down (7 carried by the joint, 8 looking level). One within
+## HEAD_ON_JOINT of it is carried rigidly, which keeps the eyes on the headset exactly.
+func head_for(eyes: Transform3D) -> Transform3D:
+	var basis := eyes.basis * _from_eyes_rest * humanoid.rest[humanoid.head].basis
+	if _rigid_head:
+		return eyes * _head_from_eyes
+	var heading := Quaternion(Vector3.UP, _face_heading(eyes.basis))
+	return Transform3D(basis, eyes * _nod + heading * _joint_to_head)
+
+
 func _face_heading(eyes: Basis) -> float:
 	var face := Vector3.UP.cross(eyes.x) - eyes.z
 	face.y = 0.0
@@ -1334,12 +1405,16 @@ static func _short(from_left: Vector3, reach_left: float, from_right: Vector3, r
 func _reach_from_waist(skeleton: Skeleton3D) -> void:
 	var arm_left := (_upper_len[LEFT] + _fore_len[LEFT]) * REACH_LOCK
 	var arm_right := (_upper_len[RIGHT] + _fore_len[RIGHT]) * REACH_LOCK
+	var chest := humanoid.chest()
+	var ahead := (_live(skeleton, chest).basis.get_rotation_quaternion() * _rest_rot[chest].inverse()) * humanoid.forward
+	_reach_wrist[LEFT] = _hung(_arm_root[LEFT], _wrist[LEFT], arm_left, ahead, float(body.hang[LEFT]))
+	_reach_wrist[RIGHT] = _hung(_arm_root[RIGHT], _wrist[RIGHT], arm_right, ahead, float(body.hang[RIGHT]))
 	var waist := humanoid.spine[0]
 	var before := (_arm_root[LEFT] + _arm_root[RIGHT]) * 0.5
 	var waist_pose := _live(skeleton, waist)
 	var bend := Vector3.ZERO
 	for round in REACH_BEND_ROUNDS:
-		var need := _least_shift(_arm_root[LEFT] - _wrist[LEFT], arm_left, _arm_root[RIGHT] - _wrist[RIGHT], arm_right)
+		var need := _least_shift(_arm_root[LEFT] - _reach_wrist[LEFT], arm_left, _arm_root[RIGHT] - _reach_wrist[RIGHT], arm_right)
 		if need == Vector3.ZERO:
 			break
 		var lever := (_arm_root[LEFT] + _arm_root[RIGHT]) * 0.5 - waist_pose.origin
@@ -1348,12 +1423,36 @@ func _reach_from_waist(skeleton: Skeleton3D) -> void:
 		_write(waist, turn * waist_pose.basis.get_rotation_quaternion(), waist_pose.origin)
 		for side in 2:
 			_aim_shoulder(skeleton, side)
-	var rest := _least_shift(_arm_root[LEFT] - _wrist[LEFT], arm_left, _arm_root[RIGHT] - _wrist[RIGHT], arm_right) \
+	var rest := _least_shift(_arm_root[LEFT] - _reach_wrist[LEFT], arm_left, _arm_root[RIGHT] - _reach_wrist[RIGHT], arm_right) \
 		.limit_length(REACH_SHIFT_MAX)
 	if rest.length_squared() > 1e-12:
 		_shift_body(skeleton, rest)
 	reach_shift = (_arm_root[LEFT] + _arm_root[RIGHT]) * 0.5 - before
 	body.carry = reach_shift
+
+
+## Where the body's reach goes after a wrist at `wrist` for an arm that spans `reach` from its joint
+## at `joint`, the body facing `ahead`: a wrist hanging still (`still`, `hang`) out of that reach
+## under the joint, no further ahead of it or behind it than HANG_CONE_EASY of the reach, is taken
+## as raised straight up into it; further ahead the raise eases off to none at HANG_CONE. A hanging
+## arm is met by the arm alone: no lean, bend or shift lowers a standing body for it, and its hand
+## is left as far short of its grip as the arm is. An avatar whose shoulders sit higher under its
+## eyes than its player's cannot hang its hands as low: the squat that held them there bent Miku
+## V3's knees 30 to 50 degrees in the mirror. A hand that moves is the body's again at once, so
+## every swing is held exactly.
+static func _hung(joint: Vector3, wrist: Vector3, reach: float, ahead: Vector3, still: float) -> Vector3:
+	var off := wrist - joint
+	if still <= 0.0 or off.y >= 0.0 or off.length_squared() <= reach * reach:
+		return wrist
+	var flat := Vector2(off.x, off.z).length()
+	if flat >= reach:
+		return wrist
+	var forward := absf(off.dot(Vector3(ahead.x, 0.0, ahead.z).normalized()))
+	var weight := smoothstep(reach * HANG_CONE, reach * HANG_CONE_EASY, forward) * smoothstep(0.0, 1.0, still)
+	if weight <= 0.0:
+		return wrist
+	var raised := joint.y - sqrt(reach * reach - flat * flat)
+	return Vector3(wrist.x, lerpf(wrist.y, raised, weight), wrist.z)
 
 
 ## Moves the hips, and with them everything above, by `shift`.

@@ -6,7 +6,8 @@
 ##
 ## Done: GameObject.SetActive, Renderer.enabled and Renderer.material / sharedMaterial (a material
 ## the avatar holds), through content/model.gd so a renderer draws exactly when Unity would draw
-## it. Logged once each and otherwise left out: everything else, Animator calls (SetTrigger,
+## it; Behaviour.enabled on a DynamicBone or DynamicBoneCollider (content/avatars/dynamic_bones.gd
+## follows it). Logged once each and otherwise left out: everything else, Animator calls (SetTrigger,
 ## Play, Rebind, ...), ParticleSystem and AudioSource calls among them, since Kenbu plays no Unity
 ## animation, particle system or avatar sound.
 ##
@@ -17,17 +18,19 @@ extends RefCounted
 
 const Model = preload("res://content/model.gd")
 
-enum Kind { SET_ACTIVE, RENDERER_ENABLED, MATERIAL, LOG }
+enum Kind { SET_ACTIVE, RENDERER_ENABLED, MATERIAL, BEHAVIOUR_ENABLED, LOG }
 
 ## The EventManager's events Kenbu raises; the others (saber collisions, lights) never fire.
 const RAISED: PackedStringArray = ["OnSlice", "OnComboBreak", "MultiplierUp", "OnComboChanged",
 	"OnLevelStart", "OnLevelFinish", "OnLevelFail", "OnMenuEnter"]
 const FILTER_EVERY: String = "EveryNthComboFilter"
 const FILTER_REACHED: String = "ComboReachedEvent"
+## The Behaviours whose enabled Kenbu follows.
+const BEHAVIOURS: PackedStringArray = ["DynamicBone", "DynamicBoneCollider"]
 
 var model: Model = null
 ## Event name -> calls, each [Kind, target, value]: a node index and a bool, a renderer index and a
-## bool, a renderer index and a Material, or a log line.
+## bool, a renderer index and a Material, a component index and a bool, or a log line.
 var calls: Dictionary = {}
 ## Combo filters: [step or target, is_every, calls].
 var filters: Array = []
@@ -136,6 +139,8 @@ func _run(call: Array) -> void:
 			var instance: MeshInstance3D = model.renderers[int(call[1])].instance
 			if instance != null:
 				instance.set_surface_override_material(0, call[2])
+		Kind.BEHAVIOUR_ENABLED:
+			model.set_behaviour_enabled(int(call[1]), bool(call[2]))
 		Kind.LOG:
 			if not logged.has(call[1]):
 				logged[call[1]] = true
@@ -165,6 +170,8 @@ func _compile(event: Variant, renderer_of: Dictionary, label: String) -> Array:
 			out.append([Kind.SET_ACTIVE, node, on])
 		elif method == "set_enabled" and renderer >= 0:
 			out.append([Kind.RENDERER_ENABLED, renderer, on])
+		elif method == "set_enabled" and component >= 0 and String(model.component(component).get("class", "")) in BEHAVIOURS:
+			out.append([Kind.BEHAVIOUR_ENABLED, component, on])
 		elif method in ["set_material", "set_sharedMaterial"] and renderer >= 0 and _material(arguments) != null:
 			out.append([Kind.MATERIAL, renderer, _material(arguments)])
 		else:

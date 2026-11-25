@@ -110,9 +110,10 @@ func _shoot(id: String) -> void:
 			Vector2i(PANEL.x * i + (PANEL.x - image.get_width()) / 2, (PANEL.y - image.get_height()) / 2))
 	var file := _out.path_join("%s.png" % id)
 	sheet.save_png(file)
-	print("avatars_shot: %s %s, arms %.2f of its own, %d spring bones -> %s" % [id,
+	var dynamic_bones: SkeletonModifier3D = avatar.extras.dynamic_bones
+	print("avatars_shot: %s %s, arms %.2f of its own, %d Dynamic Bone particles -> %s" % [id,
 		model.sidecar.get("descriptor", {}).get("name", ""), avatar.arm_fit,
-		(avatar.extras.spring_plan.get("chains", []) as Array).size(), file])
+		int(dynamic_bones.call(&"particle_count")) if dynamic_bones != null else 0, file])
 	avatar.free()
 	model.release()
 	_drop(dir)

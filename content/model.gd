@@ -13,6 +13,7 @@
 extends RefCounted
 
 const Layers = preload("res://game/layers.gd")
+const NO_NODES: Array = []
 
 ## The folder the model was converted into.
 var dir: String = ""
@@ -51,6 +52,11 @@ var _images: Array = []
 ## weights (Unity's blend shape weights, which Godot's glTF import leaves at 0).
 var _instances: Dictionary = {}
 var _node_weights: Dictionary = {}
+## Counts the `set_active` and `set_behaviour_enabled` calls, so what follows a GameObject's activity
+## or a Behaviour's enabled asks again only after one.
+var active_version: int = 0
+## By component index: Behaviour.enabled as the avatar's events last set it (`behaviour_enabled`).
+var _behaviours_enabled: Dictionary = {}
 ## By glTF node index: GameObject.activeSelf, the child nodes, and the renderers on the node.
 var _active: PackedByteArray = PackedByteArray()
 var _children: Array[PackedInt32Array] = []
@@ -137,9 +143,10 @@ func humanoid_bones() -> Dictionary:
 	return best
 
 
-## GameObject.activeInHierarchy: the node and all its Unity parents active.
+## GameObject.activeInHierarchy: the node and all its Unity parents active. Asked every frame
+## (Dynamic Bones follow their GameObjects), so it makes nothing.
 func active_in_hierarchy(index: int) -> bool:
-	var infos: Array = sidecar.get("nodes", [])
+	var infos: Array = sidecar.get("nodes", NO_NODES)
 	var walk := index
 	while walk >= 0 and walk < _active.size():
 		if _active[walk] == 0:
@@ -155,6 +162,7 @@ func set_active(index: int, active: bool) -> void:
 	if index < 0 or index >= _active.size():
 		return
 	_active[index] = 1 if active else 0
+	active_version += 1
 	_walk.clear()
 	_walk.append(index)
 	while not _walk.is_empty():
@@ -208,6 +216,19 @@ func humanoid_bone_names() -> Dictionary:
 		if not b.is_empty() and b[0] == skeleton:
 			out[human] = skeleton.get_bone_name(int(b[1]))
 	return out
+
+
+## Behaviour.enabled of component `index`: as the events last set it, else as serialized.
+func behaviour_enabled(index: int) -> bool:
+	if _behaviours_enabled.has(index):
+		return _behaviours_enabled[index]
+	return bool(component(index).get("enabled", true))
+
+
+## Behaviour.enabled = `enabled` on component `index` (one Kenbu runs: a Dynamic Bone or collider).
+func set_behaviour_enabled(index: int, enabled: bool) -> void:
+	_behaviours_enabled[index] = enabled
+	active_version += 1
 
 
 ## Renderer.enabled.

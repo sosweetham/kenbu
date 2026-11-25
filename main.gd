@@ -51,6 +51,11 @@ const RECORDER: String = "res://avatar/recorder.gd"
 const ICON: String = "res://assets/icon/icon.png"
 ## Set to 1 in the environment to record the head and hands of the session (avatar/recorder.gd).
 const RECORD_MOTION_ENV: String = "KENBU_RECORD_MOTION"
+## The avatar shown beside the menu in the headset, loaded by path like the avatar.
+const SHOWROOM: String = "res://avatar/showroom.gd"
+## Set to 1 in the environment to show it without a headset (tools that picture the panel in the
+## world).
+const SHOWROOM_ENV: String = "KENBU_SHOWROOM"
 ## Outside a song the avatar is sized again once the player's measured eye height has moved this
 ## far from the one it was sized for.
 const RESIZE_STEP: float = 0.02
@@ -94,6 +99,8 @@ var beatsaver: Node = null
 var spectator: Spectator = null
 ## avatar/avatar.gd, or null when it is not part of this build.
 var avatar: Node3D = null
+## avatar/showroom.gd: the avatar beside the menu in the headset; null without one.
+var showroom: Node3D = null
 var menu_panel: WorldPanel = null
 var results_panel: WorldPanel = null
 var pause_panel: WorldPanel = null
@@ -126,6 +133,8 @@ var _avatar_eyes: float = 0.0
 ## Arm span the avatar was last sized for, and whether it came from the body calibration.
 var _avatar_span: float = 0.0
 var _avatar_calibrated: bool = false
+## The avatar's height against the player's it was last sized with (ui/settings.gd `avatar_height`).
+var _avatar_share: float = 1.0
 ## The calibration was skipped or cancelled in this run, which is not asked twice.
 var _offer_skipped: bool = false
 ## The avatar choice (ui/settings.gd `avatar_model`) last put on; NOT_CHOSEN before the first.
@@ -164,6 +173,8 @@ func _ready() -> void:
 		avatar.connect(&"worn", _on_avatar_worn)
 		settings.saved.connect(_follow_avatar_choice)
 		_follow_avatar_choice()
+	if avatar != null and (rig.is_xr() or OS.get_environment(SHOWROOM_ENV) == "1"):
+		showroom = _make_part(SHOWROOM, "Showroom") as Node3D
 	if OS.get_environment(RECORD_MOTION_ENV) == "1":
 		_recorder = _make_part(RECORDER, "Recorder")
 		_recorder_records = _recorder != null and _recorder.has_method(&"record")
@@ -192,6 +203,8 @@ func _ready() -> void:
 	menu.song_installed.connect(add_song)
 	menu.settings_changed.connect(_on_settings_changed)
 	menu.songs_dir_changed.connect(scan)
+	menu.avatar_preview_changed.connect(_update_showroom)
+	settings.saved.connect(_update_showroom)
 	results.retry.connect(_on_retry)
 	results.back.connect(_on_back)
 	pause_menu.resume.connect(resume)
@@ -224,6 +237,7 @@ func _process(delta: float) -> void:
 			panel.place_in_front(anchor, _panel_distance[panel])
 			panel.show_panel()
 		_unplaced.clear()
+		_update_showroom()
 	_track_stature(delta)
 	_follow_play_frame()
 	_drive_avatar(delta)
@@ -569,6 +583,8 @@ func _on_recentered() -> void:
 	_has_panel_anchor = false
 	if not _in_song():
 		_avatar_eyes = 0.0
+		if showroom != null:
+			showroom.call(&"hide_avatar")
 	elif avatar != null and avatar.has_method(&"reset"):
 		avatar.call(&"reset")
 	for panel in _panels:
@@ -649,6 +665,7 @@ func _show(panel: WorldPanel) -> void:
 			return
 		panel.place_in_front(_panel_place(), _panel_distance[panel])
 	panel.show_panel()
+	_update_showroom()
 
 
 func _panel_place() -> Transform3D:
@@ -680,12 +697,33 @@ func _follow_play_frame() -> void:
 func _hide(panel: WorldPanel) -> void:
 	panel.hide_panel()
 	_unplaced.erase(panel)
+	_update_showroom()
 
 
 func _hide_panels() -> void:
 	for panel in _panels:
 		panel.hide_panel()
 	_unplaced.clear()
+	_update_showroom()
+
+
+## Shows beside the menu the avatar its page asks for (ui/menu.gd `previewed_avatar`), standing or
+## as a mirror as the settings say; hides it on any other page, screen or state.
+func _update_showroom() -> void:
+	if showroom == null:
+		return
+	var md5 := menu.previewed_avatar()
+	if md5 == Menu.NO_PREVIEW or state != State.BROWSE or not menu_panel.is_shown():
+		showroom.call(&"hide_avatar")
+		return
+	showroom.set(&"mirror", settings.avatar_preview == "mirror")
+	var eyes := _player_height()
+	showroom.call(&"size_for", eyes * settings.avatar_height(md5), _player_span(eyes))
+	# Beside the menu panel, turned to where the player stood when the panels were placed.
+	var viewer := _panel_place().origin
+	viewer.y = _play_space().origin.y
+	showroom.call(&"place_beside", menu_panel.global_transform, menu_panel.width, viewer)
+	showroom.call(&"show_avatar", md5)
 
 
 func _set_state(next: State) -> void:
@@ -696,6 +734,7 @@ func _set_state(next: State) -> void:
 	else:
 		music.stop()
 	spectator.set_playing(next == State.PLAYING)
+	_update_showroom()
 	# Avatars change between songs only: one still loading when a song is chosen waits for its end.
 	if next == State.LOADING and avatar != null and bool(avatar.get(&"pending")):
 		avatar.call(&"cancel")
@@ -708,7 +747,8 @@ func _set_state(next: State) -> void:
 func _on_settings_changed() -> void:
 	music.volume = settings.music_volume
 	world.reduce_flashing = settings.reduce_flashing
-	if not _in_song() and (_height_moved() or _span_moved()):
+	if not _in_song() and (_height_moved() or _span_moved()
+			or not is_equal_approx(_worn_share(), _avatar_share)):
 		_avatar_eyes = 0.0
 
 
@@ -803,6 +843,8 @@ func _drive_avatar(delta: float) -> void:
 		_size_avatar()
 	if avatar.has_method(&"drive"):
 		avatar.call(&"drive", head, left, right, delta)
+	if showroom != null:
+		showroom.call(&"drive", head, left, right, delta)
 
 
 ## Sizes the avatar for the player's eye height and arm span, which the recorder keeps with its
@@ -812,11 +854,22 @@ func _size_avatar() -> void:
 	_avatar_eyes = _player_height()
 	_avatar_span = _player_span(_avatar_eyes)
 	_avatar_calibrated = rig.is_xr() and settings.has_body()
+	_avatar_share = _worn_share()
 	if avatar.has_method(&"calibrate"):
-		avatar.call(&"calibrate", _avatar_eyes, _avatar_span)
+		avatar.call(&"calibrate", _avatar_eyes * _avatar_share, _avatar_span)
 	if _recorder != null:
 		_recorder.set(&"eye_height", _avatar_eyes)
 		_recorder.set(&"arm_span", _avatar_span)
+
+
+## The worn avatar's height against the headset player's (ui/settings.gd `avatar_height`): what
+## the body looks up is the avatar actually on (Kenbu's own after a failure). The desktop preview's
+## head is that of the body autoplay planned at the set height, which the avatar stands at.
+func _worn_share() -> float:
+	if avatar == null or not rig.is_xr():
+		return 1.0
+	var dir: Variant = avatar.get(&"imported_dir")
+	return settings.avatar_height((dir as String).get_file() if dir is String else "")
 
 
 func _grip_pose(hand: int, head: Transform3D) -> Transform3D:

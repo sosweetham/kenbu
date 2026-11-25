@@ -6,14 +6,15 @@
 ##   T-pose, an A-pose and any bone axes move alike (avatar/solver.gd);
 ## - the eyes: where CustomAvatars puts the headset, the "Head" object under the avatar's root
 ##   (AvatarPrefab.cs; its height is the avatar's eye height there too), else the midpoint of the
-##   humanoid's eye bones, else a guess from the head bone (humanoid.gd);
+##   humanoid's eye bones, neither when it is the head joint itself, else a guess from the head bone
+##   (humanoid.gd);
 ## - VRIK's settings that are Kenbu's body rules (content/avatars/ik.gd);
 ## - FirstPersonExclusion: what it lists, and Unity's layer 3, is hidden from cameras at the
 ##   player's eyes and seen by the spectator's other views (game/layers.gd); a mesh named as a part
 ##   of the head is too, as on the default body. Kenbu's headset never draws the avatar at all;
 ## - PoseManager's closed hand closes the fingers on the grips (else the solver's own curl);
-## - Dynamic Bones as spring bones (content/avatars/springs.gd), the EventManager's calls and the
-##   tracked objects (content/avatars/worn.gd and events.gd).
+## - Dynamic Bones as Dynamic Bone computes them (content/avatars/dynamic_bones.gd), the
+##   EventManager's calls and the tracked objects (content/avatars/worn.gd and events.gd).
 ## Blend shapes keep the values the avatar was saved with: blinking and lip sync are not done.
 extends RefCounted
 
@@ -22,7 +23,7 @@ const Space = preload("res://content/space.gd")
 const Layers = preload("res://game/layers.gd")
 const Humanoid = preload("res://avatar/humanoid.gd")
 const Ik = preload("res://content/avatars/ik.gd")
-const Springs = preload("res://content/avatars/springs.gd")
+const DynamicBones = preload("res://content/avatars/dynamic_bones.gd")
 const Worn = preload("res://content/avatars/worn.gd")
 
 ## Name words of a mesh that is part of the head (a word of the name begins with one).
@@ -34,6 +35,12 @@ const TRACKED: PackedStringArray = ["Head", "LeftHand", "RightHand"]
 ## from a small or large avatar's head, is not.
 const EYES_NEAR_HEAD: float = 0.9
 const EYES_AHEAD: float = 0.2
+## Nor is one that sits on the head bone itself (Darth Vader's "Head" is at the joint): a person's
+## eyes are about a fifth of the hips-to-head height above and ahead of the joint the head nods
+## about (game/autoplay.gd NOD_JOINT, 0.084 of the eye height, over hips-to-head of some 0.38), so
+## a point within a quarter of that is the joint. Taken for the eyes it sizes the avatar with its
+## head joint at the player's eyes, a tenth of a metre too tall (Vader: 0.973 of that size now).
+const EYES_OFF_HEAD: float = 0.05
 ## The shortest an upper arm, forearm, thigh or shin may be, as a share of the hips-to-head length:
 ## a person's are about half of it, a duck's arms a quarter; a Kirby's (a twenty-fifth) would have
 ## to grow twentyfold to hold the sabers, and its legs cannot stand it.
@@ -79,12 +86,14 @@ static func put_on(avatar: Node3D, model: Model, dir: String) -> String:
 	var closed := closed_hand(model, skeleton, bones)
 	if not closed.is_empty():
 		avatar.set_closed_hand(closed)
-	var plan := Springs.plan(model, skeleton, posed_bones(skeleton, bones))
-	var sim := Springs.build(plan, skeleton)
-	if sim != null:
-		avatar.add_modifier(sim)
+	var dynamic_bones: DynamicBones = DynamicBones.new()
+	if dynamic_bones.setup(model, skeleton, posed_bones(skeleton, bones), avatar.body_solver):
+		avatar.add_modifier(dynamic_bones)
+	else:
+		dynamic_bones.free()
+		dynamic_bones = null
 	var worn: Worn = Worn.new()
-	worn.setup(model, sim, plan, tracked_objects(model))
+	worn.setup(model, dynamic_bones, tracked_objects(model))
 	avatar.extras = worn
 	avatar.add_child(worn)
 	worn.resize(avatar.model.scale.x)
@@ -101,22 +110,22 @@ static func eyes_of(model: Model, skeleton: Skeleton3D, bones: Dictionary) -> Ve
 	var head := to_model * skeleton.get_bone_global_rest(skeleton.find_bone(bones["Head"])).origin
 	var hips := to_model * skeleton.get_bone_global_rest(skeleton.find_bone(bones["Hips"])).origin
 	var torso := maxf(head.y - hips.y, 0.05)
-	var found := Vector3.INF
+	var candidates: Array[Vector3] = []
 	var tracked := tracked_node(model, "Head")
 	if tracked >= 0:
-		var at := model.transform_of(tracked).origin
-		if at.distance_to(head) < torso * EYES_NEAR_HEAD and at.y > hips.y:
-			found = at
-	if found == Vector3.INF and bones.has("LeftEye") and bones.has("RightEye"):
+		candidates.append(model.transform_of(tracked).origin)
+	if bones.has("LeftEye") and bones.has("RightEye"):
 		var left := to_model * skeleton.get_bone_global_rest(skeleton.find_bone(bones["LeftEye"])).origin
 		var right := to_model * skeleton.get_bone_global_rest(skeleton.find_bone(bones["RightEye"])).origin
-		var middle := (left + right) * 0.5
-		if middle.distance_to(head) < torso * EYES_NEAR_HEAD and middle.y > hips.y:
-			found = middle
-	if found == Vector3.INF:
-		return found
-	# Unity's avatars face +Z, which glTF keeps.
-	return Vector3(head.x, found.y, head.z + clampf(found.z - head.z, 0.0, torso * EYES_AHEAD))
+		candidates.append((left + right) * 0.5)
+	for at in candidates:
+		if at.distance_to(head) >= torso * EYES_NEAR_HEAD or at.y <= hips.y:
+			continue
+		# Unity's avatars face +Z, which glTF keeps.
+		var eyes := Vector3(head.x, at.y, head.z + clampf(at.z - head.z, 0.0, torso * EYES_AHEAD))
+		if eyes.distance_to(head) >= torso * EYES_OFF_HEAD:
+			return eyes
+	return Vector3.INF
 
 
 ## Makes the skeleton's rest rigid: every bone a rotation and an offset, and the skeleton's frame

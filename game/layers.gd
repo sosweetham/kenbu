@@ -29,8 +29,11 @@ const THIRD_PERSON_ONLY: int = 1 << 11
 const FIRST_PERSON_ONLY: int = 1 << 12
 const HEADSET_ONLY: int = 1 << 13
 const SPECTATOR_ONLY: int = 1 << 14
+## The avatar shown beside the menu panel (avatar/showroom.gd): a figure the player looks at, not
+## their own body, so every camera draws it.
+const PREVIEW: int = 1 << 15
 
-const ALL: int = (1 << 15) - 1
+const ALL: int = (1 << 16) - 1
 
 ## The player never sees their own avatar: a body that trails the real one by any amount is worse
 ## than none.

@@ -272,7 +272,7 @@ func _check_masks() -> void:
 	var named: Array[int] = [Layers.WORLD, Layers.NOTES, Layers.WALLS, Layers.WALL_FRAMES,
 		Layers.DEBRIS, Layers.CUT_FX, Layers.BLADES, Layers.HUD, Layers.MENUS, Layers.PLATFORM,
 		Layers.AVATAR, Layers.THIRD_PERSON_ONLY, Layers.FIRST_PERSON_ONLY, Layers.HEADSET_ONLY,
-		Layers.SPECTATOR_ONLY]
+		Layers.SPECTATOR_ONLY, Layers.PREVIEW]
 	var union := 0
 	var distinct := true
 	for layer in named:
@@ -287,7 +287,7 @@ func _check_masks() -> void:
 		| Layers.WALL_FRAMES) == 0, "the headset never draws the avatar or spectator-only things")
 	_expect(_has_all(headset, [Layers.WORLD, Layers.NOTES, Layers.WALLS, Layers.DEBRIS,
 		Layers.CUT_FX, Layers.BLADES, Layers.HUD, Layers.MENUS, Layers.PLATFORM,
-		Layers.FIRST_PERSON_ONLY, Layers.HEADSET_ONLY]), "the headset draws everything else")
+		Layers.FIRST_PERSON_ONLY, Layers.HEADSET_ONLY, Layers.PREVIEW]), "the headset draws everything else")
 
 	var W := Layers.Walls
 	var third := Layers.spectator_mask(false, true, true, true, W.VISIBLE)

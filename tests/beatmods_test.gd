@@ -1657,15 +1657,18 @@ func _check_tab() -> void:
 	var picks: Array = []
 	tab.model_selected.connect(func(kind: String, md5: String) -> void: picks.append([kind, md5]))
 	tab.setup(_client)
-	await _wait(func() -> bool: return tab.cards().size() == 6)
-	_expect(tab.kind() == "saber" and tab.cards().size() == 6 and tab.status_text() == "6 sabers"
+	await _wait(func() -> bool: return _listed(tab).size() == 6)
+	# Kenbu's own comes first on the listing too, picked while it is the one in use.
+	_expect(tab.kind() == "saber" and _listed(tab).size() == 6 and tab.status_text() == "6 sabers"
+		and tab.cards().size() == 7 and tab.cards()[0] == tab.own_card() and tab.own_card().is_selected()
 		and tab.notice_text().is_empty() and tab.banner_text().is_empty(),
 		"the page opens on %d cards, status %s" % [tab.cards().size(), tab.status_text()])
-	var first := tab.cards()[0] if not tab.cards().is_empty() else null
+	var first: Card = _listed(tab)[0] if not _listed(tab).is_empty() else null
 	if first == null:
 		_fail("the page has no cards to check")
 		tab.queue_free()
 		return
+	tab.select_card(first)
 	_expect(first.title() == "iSF-HoloPoint" and first.byline() == "iSmellFood" and first.is_selected()
 		and first.badge_text().is_empty(), "the first card is %s by %s" % [first.title(), first.byline()])
 	var details := tab.details()
@@ -1680,7 +1683,7 @@ func _check_tab() -> void:
 	_expect(first.preview().has_picture() and details.preview().has_picture(), "the first card's preview did not arrive")
 	_check_sizes(tab, "the saber listing")
 
-	var third := tab.cards()[2]
+	var third: Card = _listed(tab)[2]
 	third.pressed.emit()
 	_expect(third.is_selected() and not first.is_selected() and details.title() == "T7-Lumenyl CC",
 		"pressing a card did not select it")
@@ -1706,10 +1709,11 @@ func _check_tab() -> void:
 	tab.set_query("")
 
 	tab.set_sort("name")
-	_expect(tab.sort() == "name" and tab.cards()[0].title() == "iSF-HoloPoint" and tab.cards()[5].title() == "T7-Lumenyl CC",
-		"by name the first and last cards are %s and %s" % [tab.cards()[0].title(), tab.cards()[5].title()])
+	_expect(tab.sort() == "name" and _listed(tab)[0].title() == "iSF-HoloPoint" and _listed(tab)[5].title() == "T7-Lumenyl CC"
+		and tab.cards()[0] == tab.own_card(),
+		"by name the first and last cards are %s and %s" % [_listed(tab)[0].title(), _listed(tab)[5].title()])
 	tab.set_sort("largest")
-	_expect(tab.cards()[0].title() == "T7-Lumenyl CC", "by size the first card is %s" % tab.cards()[0].title())
+	_expect(_listed(tab)[0].title() == "T7-Lumenyl CC", "by size the first card is %s" % _listed(tab)[0].title())
 	tab.set_sort("newest")
 	tab.show_filters(true)
 	tab.set_tag("DynamicBones", true)
@@ -1720,13 +1724,13 @@ func _check_tab() -> void:
 	_check_sizes(tab, "the filters")
 	tab.set_tag("Particles", false)
 	tab.set_open_only(true)
-	_expect(tab.cards().size() == 6, "all six sabers have open licences, %d show" % tab.cards().size())
+	_expect(_listed(tab).size() == 6, "all six sabers have open licences, %d show" % _listed(tab).size())
 	tab.set_open_only(false)
 	tab.show_filters(false)
 
 	tab.show_kind("wall")
 	await _wait(func() -> bool: return tab.notice_text() == "BeatMods has no walls yet")
-	_expect(tab.notice_text() == "BeatMods has no walls yet" and tab.cards().is_empty() and tab.banner_text().is_empty(),
+	_expect(tab.notice_text() == "BeatMods has no walls yet" and _listed(tab).is_empty() and tab.banner_text().is_empty(),
 		"the walls page shows %s" % tab.notice_text())
 	tab.show_installed(true)
 	_expect(tab.is_installed_view() and tab.cards().size() == 1 and tab.own_card() != null
@@ -1736,20 +1740,37 @@ func _check_tab() -> void:
 	tab.show_installed(false)
 
 	tab.show_kind("avatar")
-	await _wait(func() -> bool: return tab.cards().size() == 3)
+	await _wait(func() -> bool: return _listed(tab).size() == 3)
+	tab.select_card(_listed(tab)[0])
 	_expect(tab.banner_text().is_empty() and tab.status_text() == "3 avatars"
 		and details.licence_line() == "No licence given", "the avatars page shows %s, %s" % [tab.banner_text(), tab.status_text()])
 	_check_sizes(tab, "the avatars page")
 	tab.show_installed(true)
 	_expect(tab.own_card() != null and tab.own_card().title() == "Kenbu's avatar" and tab.own_card().badge_text() == "In use",
 		"no installed avatars offers Kenbu's own, in use: %s" % tab.notice_text())
+	# The headset shows the avatar picked here beside the menu (avatar/showroom.gd).
+	tab.select_card(tab.own_card())
+	_expect(tab.previewed_avatar() == "" and not details.offers_preview_mode(),
+		"Kenbu's own avatar is previewed as %s, offering Standing and Mirror on the desktop: %s"
+		% [tab.previewed_avatar(), details.offers_preview_mode()])
+	var modes: Array[String] = []
+	tab.preview_mode_chosen.connect(func(mode: String) -> void: modes.append(mode))
+	tab.set_xr(true)
+	_expect(details.offers_preview_mode(), "the headset is not offered Standing and Mirror for an avatar")
+	(details.find_child("Mirror", true, false) as Button).pressed.emit()
+	_expect(modes == ["mirror"] and details.preview_mode() == "mirror", "Mirror chose %s" % [modes])
+	tab.set_preview_mode("standing")
+	_expect(details.preview_mode() == "standing", "the page did not show the saved choice")
+	tab.set_xr(false)
 	tab.show_installed(false)
+	tab.select_card(tab.cards()[1])
+	_expect(tab.previewed_avatar() == Tab.NO_AVATAR, "an avatar that is not installed is previewed")
 	tab.show_kind("platform")
 	await _wait(func() -> bool: return tab.cards().size() == 3)
 	_expect(tab.banner_text().contains("platforms") and tab.cards()[0].title() == "Mirror Tunnel (Rainy)", "the platforms page is wrong")
 
 	tab.show_kind("note")
-	await _wait(func() -> bool: return tab.cards().size() == 8)
+	await _wait(func() -> bool: return _listed(tab).size() == 8)
 	_expect(tab.status_text() == "8 note sets", "the notes page says %s" % tab.status_text())
 	if _can_import:
 		await _check_tab_install(tab, picks)
@@ -1803,16 +1824,21 @@ func _check_tab_install(tab: Tab, picks: Array) -> void:
 		await process_frame
 	await process_frame
 	_expect(_client.is_installed(asset), "the note set did not install through the page: %s" % details.notice())
-	_expect(shown.state == Card.State.INSTALLED and shown.badge_text() == "Installed"
-		and details.status() == Details.Status.INSTALLED and details.action_text() == "Use these notes"
-		and details.pill_text() == "Installed", "after installing the card says %s and the details %s" % [shown.badge_text(), details.action_text()])
+	# A model the player got goes into use at once.
+	var md5 := String(asset["file_hash"])
+	_expect(shown.state == Card.State.IN_USE and shown.badge_text() == "In use" and _client.selected("note") == md5
+		and details.status() == Details.Status.IN_USE and details.action_text() == "Stop using"
+		and details.pill_text() == "In use" and picks.back() == ["note", md5],
+		"after installing the card says %s and the details %s" % [shown.badge_text(), details.action_text()])
 	_expect(details.author_line().begins_with("by "),
 		"the details do not show the author in the file: %s" % details.author_line())
 	_expect(details.author_line() == "by " + shown.byline(),
 		"the card says %s while the details say %s" % [shown.byline(), details.author_line()])
 
+	details.button("own").pressed.emit()
+	_expect(_client.selected("note") == "" and details.action_text() == "Use these notes",
+		"Stop using did not go back to Kenbu's own: %s" % details.action_text())
 	details.button("use").pressed.emit()
-	var md5 := String(asset["file_hash"])
 	_expect(_client.selected("note") == md5 and shown.badge_text() == "In use" and details.status() == Details.Status.IN_USE
 		and details.action_text() == "Stop using" and details.pill_text() == "In use" and picks.back() == ["note", md5],
 		"after Use the card says %s, the details %s" % [shown.badge_text(), details.action_text()])
@@ -1832,6 +1858,13 @@ func _check_tab_install(tab: Tab, picks: Array) -> void:
 	details.button("own").pressed.emit()
 	_expect(_client.selected("note") == "", "Stop using did not go back to Kenbu's own")
 
+	_expect(details.button("delete").visible and details.button("delete").text == "Delete",
+		"an installed model's delete button says %s" % details.button("delete").text)
+	_expect(not details.offers_preview_mode() and tab.previewed_avatar() == Tab.NO_AVATAR,
+		"a note set offers a place beside the menu")
+	tab.set_xr(true)
+	_expect(not details.offers_preview_mode(), "notes offer Standing and Mirror in the headset")
+	tab.set_xr(false)
 	details.button("delete").pressed.emit()
 	_expect(details.action_text() == "Delete" and details.notice().begins_with("Delete FNF Note Bloqs")
 		and _client.is_installed(asset), "the first press on delete does not ask first")
@@ -1845,6 +1878,11 @@ func _check_tab_install(tab: Tab, picks: Array) -> void:
 	await process_frame
 	var back := tab.card_of(asset)
 	_expect(back != null and back.badge_text().is_empty(), "a deleted model still shows as installed")
+
+
+## The page's cards for BeatMods' models, without Kenbu's own.
+func _listed(tab: Tab) -> Array:
+	return tab.cards().filter(func(made: Card) -> bool: return not made.asset.is_empty())
 
 
 func _drop_tab(tab: Tab) -> void:
@@ -1875,8 +1913,8 @@ func _check_menu_and_settings() -> void:
 		menu.queue_free()
 		_client = null
 		return
-	await _wait(func() -> bool: return tab.cards().size() == 6)
-	_expect(tab.cards().size() == 6, "the menu's models page shows %d cards" % tab.cards().size())
+	await _wait(func() -> bool: return _listed(tab).size() == 6)
+	_expect(_listed(tab).size() == 6, "the menu's models page shows %d cards (%d in all, %s, %s)" % [_listed(tab).size(), tab.cards().size(), tab.kind(), tab.notice_text()])
 	_check_sizes(menu, "the menu's models page")
 	menu.show_models("note", true)
 	_expect(tab.kind() == "note" and tab.is_installed_view(), "show_models did not open the installed notes")

@@ -51,7 +51,11 @@ var forward: Vector3 = Vector3.FORWARD
 var right: Vector3 = Vector3.RIGHT
 ## Midpoint between the eyes at rest.
 var eyes: Vector3 = Vector3.ZERO
+## The eyes' height when the body stands as avatar/solver.gd stands it: `eyes.y` raised by
+## `stance_rise` (avatar/avatar.gd `stance_rise`), which a rest pose with the feet wider or closer
+## than the solver's stance leaves out.
 var eye_height: float = 0.0
+var stance_rise: float = 0.0
 ## Fingertip to fingertip with the arms out straight to the sides, measured along the bones.
 var arm_span: float = 0.0
 ## Per side: the grip pose a closed hand holds (OpenXR's grip: -Z through the fist from the little
@@ -202,7 +206,7 @@ func measure(skeleton: Skeleton3D, skeleton_to_model: Transform3D) -> void:
 	forward = Vector3.UP.cross(right).normalized()
 	if eyes == Vector3.ZERO:
 		eyes = _guess_eyes()
-	eye_height = eyes.y
+	eye_height = eyes.y + stance_rise
 	arm_span = 0.0
 	for side in SIDES:
 		_measure_hand(side)
@@ -215,7 +219,7 @@ func measure(skeleton: Skeleton3D, skeleton_to_model: Transform3D) -> void:
 ## Overrides the guessed eyes, from the eye meshes' rest bounds or an avatar's head reference.
 func set_eyes(at: Vector3) -> void:
 	eyes = at
-	eye_height = at.y
+	eye_height = at.y + stance_rise
 
 
 func _pos(bone: int) -> Vector3:

@@ -1,7 +1,8 @@
 ## The details panel of the models page (ui/models_tab.gd): the picked model's preview at full
 ## size, its name, author, licence, size, date, tags and description, and the one thing to do with
-## it next: get it, watch it arrive, use it, stop using it or delete it. The page tells it what to
-## show; it only reports presses.
+## it next: get it, watch it arrive, use it, stop using it or delete it. An avatar shown in the
+## headset also offers how the menu shows it beside the panel (avatar/showroom.gd). The page tells
+## it what to show; it only reports presses.
 extends PanelContainer
 
 signal get_pressed
@@ -10,6 +11,8 @@ signal use_pressed
 signal default_pressed
 signal delete_pressed
 signal open_pressed
+## Standing or mirror (ui/settings.gd AVATAR_PREVIEWS) for the avatar beside the menu.
+signal preview_mode_pressed(mode: String)
 
 const Client = preload("res://content/beatmods.gd")
 const Style = preload("res://ui/style.gd")
@@ -73,6 +76,7 @@ var _asset: Dictionary = {}
 var _status: Status = Status.AVAILABLE
 var _confirming: bool = false
 var _desktop_links: bool = true
+var _preview_mode: String = "standing"
 
 var _empty: Control
 var _body: Control
@@ -104,6 +108,8 @@ var _delete: Button
 var _open: Button
 var _confirm: Button
 var _cancel: Button
+var _preview_modes: HBoxContainer
+var _preview_buttons: Dictionary = {}
 
 
 func _init() -> void:
@@ -201,6 +207,9 @@ func set_status(status: Status, fraction: float = 0.0, message: String = "") -> 
 	_pill_text.text = "In use" if in_use else "Installed"
 	_pill_text.add_theme_color_override("font_color", pill_tint)
 	_delete.visible = installed and not _confirming
+	# The headset shows an avatar beside the menu; the desktop window has no room for it.
+	_preview_modes.visible = _kind == "avatar" and not _desktop_links and not _confirming and (
+		installed or status == Status.OWN or status == Status.OWN_IN_USE) and status != Status.SOON
 	_confirm.visible = _confirming
 	_cancel.visible = _confirming
 	_open.visible = _desktop_links and not _asset.is_empty() and not _confirming \
@@ -307,6 +316,23 @@ func button(which: String) -> Button:
 
 
 ## In the headset there is no browser to open a model's page in, so the link is hidden.
+## Lights the button of `mode`, one of ui/settings.gd AVATAR_PREVIEWS.
+func set_preview_mode(mode: String) -> void:
+	_preview_mode = mode
+	for key: String in _preview_buttons:
+		(_preview_buttons[key] as Button).theme_type_variation = (
+			&"TabButtonSelected" if key == mode else &"TabButton")
+
+
+func preview_mode() -> String:
+	return _preview_mode
+
+
+## Whether the standing-or-mirror choice is offered.
+func offers_preview_mode() -> bool:
+	return _preview_modes.visible
+
+
 func set_desktop_links(on: bool) -> void:
 	_desktop_links = on
 	if _body.visible:
@@ -485,6 +511,7 @@ func _build() -> void:
 	_notice.custom_minimum_size.x = WIDTH - 40.0
 	_notice.visible = false
 	body.add_child(_notice)
+	body.add_child(_build_preview_modes())
 	body.add_child(_build_actions())
 
 
@@ -558,14 +585,46 @@ func _build_actions() -> Control:
 	_cancel.pressed.connect(_on_cancel_pressed)
 	row.add_child(_cancel)
 
-	_delete = Style.tool_button("trash", "Delete this model", &"GlassButton")
-	_delete.custom_minimum_size = Vector2(64, 64)
+	# Its own row under the action, so the action keeps its whole label in the narrow panel.
+	_delete = Style.action_button("trash", "Delete", &"GlassButton", 24)
+	_delete.tooltip_text = "Delete this model from this Mac"
+	_delete.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_delete.custom_minimum_size.y = 56
 	_delete.pressed.connect(_on_delete_pressed)
-	row.add_child(_delete)
 	# The panel has a fixed width: a long label is cut rather than pushing the page aside.
 	for wide: Button in [_get, _use, _own, _confirm]:
 		wide.clip_text = true
-	return row
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	stack.add_child(row)
+	stack.add_child(_delete)
+	return stack
+
+
+## "In the headset", then one button per way of showing the avatar beside the menu.
+func _build_preview_modes() -> Control:
+	_preview_modes = HBoxContainer.new()
+	_preview_modes.name = "PreviewModes"
+	_preview_modes.add_theme_constant_override("separation", 8)
+	_preview_modes.visible = false
+	var caption := Style.label("In the headset", &"Muted")
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_preview_modes.add_child(caption)
+	for mode: String in ["standing", "mirror"]:
+		var button := Style.button("Standing" if mode == "standing" else "Mirror", &"TabButton")
+		button.name = mode.capitalize()
+		button.custom_minimum_size = Vector2(118, 56)
+		button.pressed.connect(_on_preview_mode.bind(mode))
+		_preview_modes.add_child(button)
+		_preview_buttons[mode] = button
+	set_preview_mode(_preview_mode)
+	return _preview_modes
+
+
+func _on_preview_mode(mode: String) -> void:
+	set_preview_mode(mode)
+	preview_mode_pressed.emit(mode)
 
 
 ## A fade over the last lines of the text when more of it lies below: the scroll bar is hidden,

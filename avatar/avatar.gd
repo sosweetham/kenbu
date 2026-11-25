@@ -51,6 +51,10 @@ const ARM_FIT_RANGE: float = 0.1
 ## fingertip per hand) land within FIT_SHARE of the grips its fitted arms hold apart.
 const PERSON_GRIPS_PER_HEIGHT: float = 0.92
 const FIT_SHARE: float = 0.1
+## Model metres (the model at a person's size): a stance that moves the hips less than this from
+## their rest height leaves the rest height, as it bends a near-straight knee by 3 degrees at
+## most. Kenbu's own body stands its feet 7 cm wider than it is modelled, 0.7 mm lower.
+const STANCE_RISE_MIN: float = 0.002
 ## The middle of the wrist's range of deviation (avatar/metrics.gd WRIST_DEVIATION), radians.
 const HELD_DEVIATION: float = deg_to_rad(-10.0)
 ## How far the chest turns towards the hands before any reach (solver.gd `_hands_turn`), radians.
@@ -84,8 +88,8 @@ var imported: Model = null
 var imported_dir: String = ""
 ## Why the last `set_model` refused its scene; "" when it took it.
 var refused: String = ""
-## What an imported avatar adds to the body (content/avatars/worn.gd): its tracked objects, spring
-## bones and event calls. Null for the default.
+## What an imported avatar adds to the body (content/avatars/worn.gd): its tracked objects, Dynamic
+## Bones and event calls. Null for the default.
 var extras: Node = null
 
 var _last_eyes: Vector3 = Vector3.INF
@@ -274,6 +278,8 @@ func set_model(scene: Node3D, bone_map: Dictionary = {}, avatar_settings: Settin
 	humanoid = h
 	settings = avatar_settings if avatar_settings != null else Settings.defaults()
 	settings.sanitise()
+	h.stance_rise = stance_rise(h, settings.foot_distance)
+	h.eye_height = h.eyes.y + h.stance_rise
 	_arm_bones.clear()
 	_arm_rest.clear()
 	_arm_length = arms.x
@@ -316,6 +322,29 @@ func calibrate(eye_height_: float, arm_span_: float) -> void:
 	if extras != null:
 		extras.call(&"resize", size)
 	reset()
+
+
+## How much higher the hips, and so the eyes, stand when the solver stands the feet `foot_distance`
+## apart (avatar/solver.gd `_foot_side`) than in `h`'s rest pose, model metres. Each leg keeps its
+## rest length and bend (a digitigrade leg stays bent); the leg with the least room sets the
+## height. Master Chief is modelled with his ankles 45 cm apart and stood 25 cm apart: sized by his
+## rest eyes he stood 9 mm too low, knees bent 20 degrees. A rise under STANCE_RISE_MIN is none.
+static func stance_rise(h: Humanoid, foot_distance: float) -> float:
+	var support := Vector3.ZERO
+	for side in 2:
+		var ankle := h.rest[h.foot[side]].origin
+		support += Vector3(ankle.x, 0.0, ankle.z) * 0.5
+	var rise := INF
+	for side in 2:
+		var hip := h.rest[h.upper_leg[side]].origin
+		var knee := h.rest[h.lower_leg[side]].origin
+		var ankle := h.rest[h.foot[side]].origin
+		var leg := hip.distance_to(ankle)
+		var ahead := (Vector3(ankle.x, 0.0, ankle.z) - support).dot(h.forward)
+		var stood := support + h.right * foot_distance * (0.5 if side == Humanoid.RIGHT else -0.5) + h.forward * ahead
+		var apart := Vector2(hip.x - stood.x, hip.z - stood.z).length()
+		rise = minf(rise, sqrt(maxf(leg * leg - apart * apart, 0.0)) - (hip.y - ankle.y))
+	return rise if absf(rise) >= STANCE_RISE_MIN else 0.0
 
 
 ## How long the arms must be, against the model's own, for the avatar scaled by `size` to hold its
@@ -547,6 +576,11 @@ func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, d
 	if _last_eyes != Vector3.INF and _last_eyes.distance_to(eyes) > JUMP_DISTANCE:
 		reset()
 	_last_eyes = eyes
+	# Until the body has targets the skeleton updates in its rest pose, which the torso guard takes
+	# as the pose it limits turns from: the first solved pose would turn the body from there at
+	# TORSO_TURN_LIMIT, half a turn when the player faces away from where the model faces at rest.
+	if not body_solver.has_targets and guard != null:
+		guard.reset()
 	var to_model := model_global().affine_inverse()
 	body_solver.set_targets(_into(to_model, head), _into(to_model, left_grip), _into(to_model, right_grip), delta)
 	if extras != null:
@@ -571,8 +605,8 @@ func reset() -> void:
 		extras.call(&"reset")
 
 
-## Runs `modifier` in the skeleton's update after the solver's own (an imported avatar's spring
-## bones), until the next model is set.
+## Runs `modifier` in the skeleton's update after the solver's own (an imported avatar's Dynamic
+## Bones), until the next model is set.
 func add_modifier(modifier: SkeletonModifier3D) -> void:
 	skeleton.add_child(modifier)
 
@@ -627,9 +661,7 @@ func held_grip(side: int) -> Transform3D:
 
 ## The head bone's global position the eyes `head` ask for, and where the head bone is now.
 func head_wanted(head: Transform3D) -> Vector3:
-	var eyes := _into(model_global().affine_inverse(), head)
-	var eyes_rest := Transform3D(Basis(humanoid.right, Vector3.UP, -humanoid.forward), humanoid.eyes)
-	return model_global() * (eyes * (eyes_rest.affine_inverse() * humanoid.rest[humanoid.head])).origin
+	return model_global() * body_solver.head_for(_into(model_global().affine_inverse(), head)).origin
 
 
 func _build_modifiers() -> void:
