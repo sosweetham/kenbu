@@ -20,6 +20,9 @@ models and effects are Kenbu's own.
 
 Layout, the scene flow, the map model and the timing model live in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Keep that detail there, not in this file.
+The reasons behind the design (decisions, invariants, licences, known issues) are notes in
+`.sloppy/`, served by the `sloppy` MCP server in `.mcp.json`: read them before answering why
+something is so or changing how it behaves.
 
 | Path      | What                                                             |
 | --------- | ---------------------------------------------------------------- |

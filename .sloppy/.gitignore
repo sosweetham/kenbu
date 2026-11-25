@@ -1,0 +1,19 @@
+*.key
+*.key.pub
+*.picture
+identities.json
+identity.json
+vaults.json
+credentials.json
+git.json
+sloppy-identity*
+/.sloppy/bin.json
+/.sloppy/bin/
+/.sloppy/paired.json
+/attached/
+/.sloppy/office/
+# Headset screenshots that show BeatMods avatars (third-party work): kept out of the repository
+# per CONTRIBUTING.md, "Content stays out of the repository".
+/media/01M86369GPV4BQKHXTWWX9N4P3.jpg
+/media/01M86369R9EKYVJ51M9RFXC057.jpg
+/media/01M86369E1FQ2SF1FRG4KQ472M.jpg
