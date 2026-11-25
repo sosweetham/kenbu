@@ -17,7 +17,7 @@ design rests on are summarised where they matter and cited inline in the code.
 | `xr/` | `rig.gd` (the headset's viewport or a desktop head, controllers, focus), `panel.gd` (a Control in the world, with a laser pointer), `stature.gd` and `tpose.gd` (the player's eye height and arm span) |
 | `spectator/` | The Mac window's camera: views, smoothing (`spring.gd`) |
 | `avatar/` | The player's body: the solver, sizing, recorded motion and its metrics |
-| `content/` | BeatMods models: the client (`beatmods.gd`), importing and loading (`loader.gd`, `model.gd`), materials (`materials.gd`, `shaders.gd`, `translated/`), and what each mod does with a model (`sabers/`, `notes/`, `walls/`) |
+| `content/` | BeatMods models: the client (`beatmods.gd`), importing and loading (`loader.gd`, `model.gd`), materials (`materials.gd`, `shaders.gd`, `translated/`), Dynamic Bone (`dynamic_bone.gd`), and what each mod does with a model (`sabers/`, `notes/`, `walls/`, `avatars/`) |
 | `assets/` | `music/` (menu music, credited in its `CREDITS.md`), `ui/` (the Outfit font and its licence) |
 | `addons/lucide/icons/` | Lucide icon SVGs and their ISC licence, read at runtime by `ui/icons.gd`; data only, no plugin code |
 | `tests/` | Headless checks run by `scripts/test.sh` |
@@ -645,18 +645,23 @@ Control scenes sized for a 1600×1000 canvas, used directly on the desktop and i
 `xr/panel.gd` in VR. The Mac window is resizable and scales its 2D content with it
 (`canvas_items` stretch, `expand` aspect) while 3D renders at the window's resolution; F11 or
 Control-Command-F (and the window's green button) toggle fullscreen, for recording gameplay.
-- `menu.gd`: a top bar switching four pages (`PAGES`: songs, BeatSaver, settings, credits;
+- `menu.gd`: a top bar switching five pages (`PAGES`: songs, BeatSaver, models, settings, credits;
   `show_page`). The songs page: the song list (cover, title, artist, mapper; search; sort by title,
   artist, mapper, BPM, length or date added) and the selected song's details: the cover as a hero
   and as a blurred backdrop, an accent colour taken from the cover (`ui/art.gd`, on a worker) that
   tints the page, contributors with their icons, custom characteristic labels and icons,
-  characteristic and difficulty pickers, the full stats, requirement badges, the best score, Play.
+  characteristic and difficulty pickers, the full stats, requirement badges, the best score, Play,
+  and Delete, which asks "Move … to the Trash?" in place of Play before it emits
+  `song_delete_requested(song)`; `main.gd` `delete_song` moves the folder to the macOS Trash
+  (`OS.move_to_trash`, only a folder inside the songs folder), drops it with `remove_song` (the
+  next song in the list is selected) and has the BeatSaver client reread what is installed.
   Titles step down through `TITLE_SIZES` to fit one line; Japanese, Chinese and Korean text falls
   back to system fonts that have the glyphs; the details scroll without a visible bar. Previews the
   song from its preview start. API: `set_songs(songs)`, `add_song(song)` (replaces one with the same
   id and keeps the selection), `set_music(music)`, `set_beatsaver(client, songs_dir)` (called again
-  after every scan), `set_xr(xr)`; signals `play_requested(song, difficulty)`, `song_installed(folder)`,
-  `settings_changed`, `songs_dir_changed`.
+  after every scan), `set_xr(xr)`, `remove_song(song)`, `previewed_avatar()`; signals
+  `play_requested(song, difficulty)`, `song_installed(folder)`, `settings_changed`,
+  `songs_dir_changed`, `song_delete_requested(song)`, `avatar_preview_changed`.
 - `results.gd`: `func show_result(song, difficulty, result: Dictionary, best: Dictionary) -> void`;
   `signal retry`, `signal back`.
 - `pause.gd`: `signal resume`, `signal restart`, `signal quit`.
@@ -1214,6 +1219,10 @@ instance with the events it reads.
   a "Game sounds" card says the judgement sounds are Kenbu's own, synthesised in the game.
 - Settings add `reduce_flashing` (default false) and `music_volume` (0..1, default 0.6);
   `settings.game_options(xr)` passes `reduce_flashing` to the game.
+- `avatar_heights` (`[avatar_height]`, avatar MD5 or `own` -> 0.9..1.1, only those off 1 written;
+  `avatar_height(md5)`, `set_avatar_height(md5, share)` step and clamp it): how tall each avatar
+  stands against the headset player (see Avatar, sizing). A hand-edited value that is no number
+  reads as Automatic, one out of range is clamped, a key that is no MD5 is dropped.
 
 ## BeatSaver browser (`maps/beatsaver.gd`, `ui/`)
 
@@ -1287,13 +1296,16 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   builds Kenbu materials from the sidecar (`content/materials.gd`, shader families in
   `content/shaders.gd`; a ColorMask 0 pass never draws; community shaders without source are
   approximated from their properties and marked so) and applies the node weights GLTFDocument
-  ignores. `content/space.gd` turns a model into Kenbu's space.
+  ignores. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
+  Dynamic Bone's maths, shared by sabers and avatars.
 - `content/model.gd` (the result): `root`, `extra_roots` (prefabs components reference, kept
   hidden under `prefabs`), lookups by glTF node index and Unity id, `component(i)`,
   `components_named(suffix)`, `humanoid_bones()` / `humanoid_skeleton()` /
   `humanoid_bone_names()`, `apply_layers(base)` (Unity layers 3 and 6 become third-person-only
   and first-person-only). A renderer draws exactly when Unity draws it: `set_active(i, bool)` is
-  GameObject.SetActive, `set_renderer_enabled`, `active_in_hierarchy(i)`, `draws(i)`. A renderer
+  GameObject.SetActive, `set_renderer_enabled`, `active_in_hierarchy(i)`, `draws(i)`;
+  `set_behaviour_enabled(i, bool)` / `behaviour_enabled(i)` keep a Dynamic Bone's or collider's
+  Behaviour.enabled as the events set it. A renderer
   that does not draw has its mesh taken off and no Node3D is hidden, because Godot hangs a
   Skeleton3D (with other GameObjects' skinned meshes) under its root bone's parent. Code that
   toggles content uses these, never `Node3D.visible`.
@@ -1348,8 +1360,9 @@ unless one is picked, and Kenbu's blades stay the default.
 - `feed.gd`: the events of a play (level start and end, slices per saber, combo and multiplier,
   accuracy, combo breaks, wall contact, fail, the legacy light events) from `game.gd`'s `judged`
   signal, `score()` and `beatmap()`: each judgement in its order, its slice on the blade that cut.
-- `dynamic_bone.gd`: Dynamic Bone 1.3 as the mod's embedded DLL computes it, stepped on the song
-  clock for parts on a blade.
+- `dynamic_bone.gd`: a DynamicBone component on a converted model's nodes and Skeleton3D bones as
+  Godot keeps them; the maths is `content/dynamic_bone.gd`, Dynamic Bone 1.3 as the mod's embedded
+  DLL computes it (shared with avatars). Stepped on the song clock for parts on a blade.
 - `shader_ports.gd`: hand ports of the trail shaders, BeatSaber/Uber and BeatSaber/Standard, each
   taking only the shader version it was written from (`VERSIONS`, by declared properties); any
   other version is translated. `register()` is the one list of every hand port, the note and wall
@@ -1412,7 +1425,12 @@ unless one is picked, and Kenbu's blades stay the default.
   a frame the range cut is left out), cached as WebP. Downloads are checked against the
   listing's MD5, kept in `user://beatmods/files/` and converted by `Loader.install`.
 - `ui/models_tab.gd` (the menu's Models page): a tab per kind, Installed, search, tag filters,
-  sorts, a grid of cards and a details panel with Get, Use, Stop using and Delete. Using a model
+  sorts, a grid of cards and a details panel with Get, Use, Stop using and Delete (a labelled
+  button of its own row, which asks before it deletes). On the Avatars tab in the headset the
+  panel also offers Standing or Mirror for the avatar shown beside the menu (see Avatar). Kenbu's
+  own model is the first card on every view (Installed and BeatMods' listing alike), so going back
+  to it is one press away, as is Kenbu's own on the settings page's model rows; a model the player
+  gets goes into use as soon as it is installed. Using a model
   writes `saber_model`, `note_model` or `wall_model` in `ui/settings.gd` (section `[models]`,
   with `note_size`, `notes_headset_only` and `wall_frame`); `Settings.game_options` hands the
   play `saber_dir`, `note_dir` and `wall_dir`. Avatars and platforms install but cannot be used
@@ -1429,9 +1447,10 @@ unless one is picked, and Kenbu's blades stay the default.
   render scale, on CanvasLayer -1; process priority 100, running while paused).
 - `game/layers.gd` names every visual layer, one bit each: world, notes, walls, wall frames (an
   outline-only child of each wall, for See-through), debris, cut effects, blades, HUD, menus,
-  platform, avatar, third-person-only, first-person-only, headset-only, spectator-only.
+  platform, avatar, third-person-only, first-person-only, headset-only, spectator-only, preview
+  (the avatar beside the menu, drawn by every camera).
   `spectator_mask(first_person, avatar, blades, hud, walls)`, `from_unity(layer, base)`,
-  `apply(node, layer)`. The headset's camera (`HEADSET_MASK`) never draws the avatar at all; the
+  `apply(node, layer)`. The headset's camera (`HEADSET_MASK`) never draws the player's avatar; the
   spectator's first-person view draws the body but not its head (third-person-only).
 - Views: smoothed first person, Over the shoulder (eye (1.35, 1.9, 2.0) looking at
   (-0.2, 1.2, -3)), Behind (eye (0, 2.6, 2.4) looking at (0, 0.9, -6)), Side, Follow (head
@@ -1479,6 +1498,90 @@ The rules below are what the code does about the avatar's requirements, and `tes
   The node itself is the avatar's floor: `main.gd` puts it on the rig's play space every frame, so
   the feet stay planted while a map carries the player, and the check that starts the body afresh
   when the head jumps compares heads in that space (a ride is no jump; a recentre is).
+- The avatar beside the menu (`avatar/showroom.gd`, headset only; `KENBU_SHOWROOM=1` shows it
+  without one): the player never sees their own body, so while the menu shows the Avatars tab or
+  the settings page a second `avatar.gd` stands on a disc to the right of the menu panel
+  (`place_beside`), wearing the avatar that page picks (`menu.gd` `previewed_avatar`: the details
+  panel's installed avatar or Kenbu's own, or the settings' choice; choosing to wear it is still
+  Use or the settings' picker). Its parts go on `Layers.PREVIEW`, which every camera draws, less
+  what Unity kept for the wearer's own eyes. Standing (`ui/settings.gd` `avatar_preview`): it
+  faces the player, hands at rest, turning once in 24 s. Mirror: it is driven by the player's head
+  and grips reflected in the plane halfway between where the player stood when the panels were
+  placed and its spot (`reflect_in`: the axes reflected, then left and right swapped so frames
+  stay right-handed), the left grip driving its right hand. It is sized as the player wears it
+  (their eye height times that avatar's height setting, at once when it changes), hidden
+  (and not processed) on every other page, screen and state, and kept loaded to show again at once.
+  `tools/showroom_shot.gd` pictures both ways.
+- An imported avatar's Dynamic Bones (`content/avatars/dynamic_bones.gd`, a SkeletonModifier3D
+  after the solver's) run as Dynamic Bone computes them (`content/dynamic_bone.gd`, the maths the
+  sabers use), one per DynamicBone component, run while it is enabled and active, with every
+  setting the author gave: Normal
+  mode at 60 Hz steps on some of Kenbu's 90 Hz frames and carries the particles along on the
+  others, Inert, the Stiffness cap, end particles, exclusions, the freeze axis and the curves along
+  each tree; no m_Root moves nothing. Each tree is the model's Unity hierarchy with the glTF's own
+  node scales and local transforms (model.gltf), so an armature imported at 100x keeps its colliders
+  and forces at the author's size. The bones the solver poses are its own: a tree is cut above them
+  and its root, when it is one, is never turned. The colliders are shared and prepared once a frame;
+  a node scaled evenly takes Unity's rotation and lossyScale straight off its world basis. For the
+  1.5 ms budget (solver and Dynamic Bones): a component whose transforms are all scaled evenly turns
+  them with quaternions and writes bone rotations and positions straight to the skeleton
+  (`_apply_fast`); only the roots are reset before a step, as the skeleton puts its bones back after
+  every update; a particle tries a collider only when it reaches into the collider's bounding
+  sphere; and a component's activity is asked again only after a SetActive or set_enabled. The
+  particles are the same as the plain path's within 1e-5 m. A component follows its own enabled
+  and its GameObject's activity (the EventManager's set_enabled and SetActive,
+  `content/avatars/events.gd`), and a collider its enabled: turned on, a component's particles
+  start on its transforms (OnEnable); turned off, its bones go back to rest (OnDisable). They start
+  so on the first frame the solver poses the body too, where a skirt whose rest shape its leg
+  colliders overlap is pushed out and springs back to its flare within about a quarter second, as
+  in Unity; when the body is reset (a recentre, a teleport, a new size) each tree's particles are
+  carried with its root instead, so they do not pop out again. Nothing keeps joints out of
+  colliders after the step: a skirt's top flares where its author's rest shape overlaps the hips.
+  On top of Dynamic Bone, the body is kept out of the chains' segments (`content/avatars/body_shape.gd`,
+  `content/dynamic_bone.gd` `guard`): Dynamic Bone collides only each particle's point with its
+  author's colliders, so the bone between two particles, and the mesh around it, cut through a leg;
+  and authors size particles far thinner than their strands. Chocola's colliders convert correctly
+  (her leg capsules lie along her thighs and shins within 6 degrees and 2 cm, the thighs' 8.8 cm
+  radius against the mesh's 8.9 at the 90th percentile; the Bow's null m_Root and two null collider
+  references are null in the bundle itself), and her twintail particles (4.6 cm) touched those
+  colliders by at most 0.5 cm, but her twintails' mesh reaches 10 to 13 cm from their bones, and
+  skinned it sank up to 5.6 cm into her thighs' median skin. From the skinned meshes, once when
+  worn: a capsule for each thigh and shin (its axis moved onto the middle of the vertices the bone
+  carries, its radius 0.9 of their median distance, inside the skin), one between the hip joints with
+  the thighs' radius (the hips' own vertices take in a skirt's top), and each bone's mesh reach (the
+  90th percentile of its vertices' distances from it). A component is kept out of each capsule its
+  rest shape, each segment as wide as its bones' mesh (never thinner than its particles), is clear
+  of: a necktie lying on the hips or breasts in the chest are left to their author's colliders, and
+  so is every chain that hangs from the pelvis and whose author already keeps it off the hips or
+  legs (skirts, kimono panels, tails so made: their panels are wide sheets a segment as wide as its
+  mesh would stand off the legs, and testing their many chains every step cost Miku v4 0.6 ms). On
+  the last step of a frame that steps, a segment that cuts into such a capsule is turned about its
+  parent until it clears (its far end too, where it is the wider), its length kept and the particle
+  kept out of its author's colliders again; a segment whose root is itself in the capsule (a sleeve
+  on a forearm against the hip) is left. Frames that only carry the particles (SkipUpdateParticles)
+  are guarded too: carried with a fast turn, Miku V3's twintails, hanging free behind her, sank 2
+  cm into her hips between steps. Where nothing cuts in, the particles are Dynamic Bone's to the bit, and sabers
+  have no guards. The guards cost at most about 0.15 ms a frame (Miku v4). On Chocola through the cuts, turns and ducks the
+  skinned twintails now sink at most 0.7 cm into her thighs' median skin (3.6 cm on a few frames of
+  a fast turn), against 4.1 to 5.2 cm without.
+  A collider sits where the prefab puts it, root offset and all (CustomAvatars instantiates the
+  prefab with its root's local position kept, AvatarSpawner.cs, and measures the eyes globally for
+  such roots, AvatarPrefab.cs `GetEyeHeight`). An author's collider that holds a component's rest
+  shape deeper than a segment (some particle further inside it than its segment to its parent is
+  long, `content/dynamic_bone.gd` `swallowing_colliders`) is left out for that component when it is
+  worn (`dynamic_bones.gd` `_leave_out_swallowing`): Dynamic Bone would throw the chain out of it
+  on the first step, wherever its surface leaves room. Miku V3's 'hair sphere cap' is a capsule of
+  1 m radius under a root raised 1.17 m; its axis lies across her shins and its top at her
+  shoulders, and her twintails rest up to 0.9 m inside it. Kept, it threw them up over her
+  shoulders on the first frames (tips 2.6 m high), and they settled lying on its top, over her
+  shoulders and in front of her face; left out, they hang behind her, kept off her legs and hips by
+  her other colliders and the body guards. `tests/avatars_test.gd`
+  drives Miku V3 and Chocola on real frames, stepping the skeleton 1/90 s a frame: the tie within
+  2 cm of its rest gap to the chest on 95% of frames, the skirt never flipped, both swinging in the
+  cuts and starting without a whip, nothing past 30 degrees after a reset in place, recentred or
+  teleported, no Dynamic Bone segment (as wide as its mesh) more than 1.5 cm into the legs' or hips'
+  skin standing, cutting, turning or ducking (Chocola's twintails went 5 to 8.5 cm in without), the solver's bones untouched, a component turned off by an event or an inactive
+  object at rest, and every collider its authored size in metres against model.gltf's own scales.
 - Who drives it (`main.gd`, process priority 50: after the game at 0 has placed the blades,
   before the spectator at 100): every frame, with poses that are never smoothed. In the headset
   the head is the headset and the grips are the controllers' grip poses, the same the blades are
@@ -1490,7 +1593,8 @@ The rules below are what the code does about the avatar's requirements, and `tes
   body. The avatar is hidden until the headset is tracked.
 - Bones are rigid. `avatar/solver.gd` (two SkeletonModifier3D nodes, BODY then LIMBS, with a
   LimitAngularVelocityModifier3D torso guard between them and a BoneTwistDisperser3D for the
-  forearms after) never changes a bone's length, and each hand holds its grip of the same frame
+  forearms after; the guard is reset when the body takes its first targets, since until then the
+  skeleton updates in its rest pose, which would be the pose the guard turns the body from) never changes a bone's length, and each hand holds its grip of the same frame
   exactly: the hand takes the grip's full rotation through the fixed hand-in-controller offset,
   so the blade's angle to the forearm is the wrist's (flexion, deviation) and the forearm's
   twist, and the elbow is placed to suit the hand, by costs (wrist and twist strain that level
@@ -1503,20 +1607,78 @@ The rules below are what the code does about the avatar's requirements, and `tes
   released over 1 s), carrying the hips; once the weight leaves the feet they step (a squared
   sine lift, landing where the weight will be, alternating, a held stance after stepping out,
   never sliding once planted). What reach is still missing in a frame is made up at once by
-  bending from the waist (at most 25 degrees, which the next frame's lean takes over) and, past
+  bending from the waist (at most 25 degrees, which the next frame's lean takes over, stopping its
+  easing; under half a millimetre, as for a hand held at the edge of its reach, it does not) and, past
   that, by moving the whole body (at most 0.25 m): the hands stay on the blades, and the head
   leaves the headset only by the lean, the bend and that shift. A grip further off than all of
   them (lost tracking, a controller put down) is left behind, the arm pointing at it. A body of
-  its player's size seldom needs any of this.
+  its player's size seldom needs any of this. A hand hanging still out of reach under its
+  shoulder is the arm's alone (`solver.gd` `_hung`): held under 0.3 m/s it eases in over 0.5 s
+  (the speed is how far the wrist leads its own place eased over 50 ms, so a still controller's
+  few millimetres of frame-to-frame jitter never reads as motion, and a still hand's reach is not
+  looked ahead along its jitter), and while it is no further ahead of or behind the joint than
+  0.3 of the arm's reach the body's reach takes the wrist as raised straight up into it (easing off to none at 0.5, so a low reach
+  in front is followed as before); nothing lowers a standing body for it, and its hand is left as
+  far short of its grip as the arm is. The moment the hand moves faster it is the body's to reach
+  after again, so a swing is held exactly (Goku's arms are too short for the grid's low cuts
+  across his body, which the body still dips for). An avatar whose shoulders
+  sit higher under its eyes than its player's cannot hang its hands as low as they do: Miku V3's
+  shoulder joints are 16 cm under her eyes at a person's 1.64 m eye height, a person's 24, so a
+  player standing upright with the controllers at their sides saw her squat in the mirror, her
+  knees bent 30 to 50 degrees and her head 8 to 12 cm under theirs; she now stands straight with
+  her hands some 6 cm above the grips (a straight arm's reach, 0.8 of the eye height under the
+  eyes).
 - Glitches are not followed: the body goes after guarded copies of the head (4 m/s) and of each
   hand (30 m/s; a grip that jumps is held where it was until it is back or 0.5 s have passed).
 - Ducks: the hips descend with the head, a planted ankle bends at most 38 degrees (deeper
   squats move the hips back and the trunk forward), knees never point inward of the hip-ankle
   line, the pelvis keeps its own turn when the chest bends.
 - Sizing, at set moments only (tracking start, song start, between songs on a recenter or a
-  changed height or calibration; never during a song): the whole model is scaled so its
-  standing eye height is the player's, then the upper arms and forearms (their rest offsets)
-  are set to the player's arm span. A span is fingertip to fingertip: the grips apart plus, per
+  changed height, calibration or avatar height; never during a song): the whole model is scaled so
+  its standing eye height is the player's, then the upper arms and forearms (their rest offsets)
+  are set to the player's arm span. The standing eye height is the eyes' height in the rest pose
+  raised by what the solver's stance changes (`avatar.gd` `stance_rise`, kept as
+  `humanoid.gd` `stance_rise`): the feet stand `foot_distance` apart, each leg keeps its rest
+  length and bend, and the leg with the least room sets the hips' height; under 2 mm (of the model
+  at a person's size) it is left out (Kenbu's own body: 0.7 mm). Master Chief's ankles are
+  modelled 45 cm apart and stood 25 cm apart: sized by his rest eyes he stood 9 mm low with his
+  knees bent 20 degrees (11 now). The eyes are the
+  avatar's "Head" object, else its eye bones (`content/avatars/wear.gd` `eyes_of`), but neither
+  when it lies within a twentieth of the hips-to-head height of the head bone: that is the joint
+  the head nods about, not the eyes (Darth Vader's "Head"; taken for the eyes it sized him with
+  his head joint at the player's eyes, about 10 cm too tall), and the eyes are then guessed.
+- The head bone under the headset (`solver.gd` `head_for`, which `avatar.gd` `head_wanted` and
+  the metrics' head error use too): turned as the headset is, and carried by the joint the
+  player's head nods about (`game/autoplay.gd` NOD_JOINT, of the avatar's standing eye height),
+  its rest offset from that joint turned with the face's heading only. At a level gaze that is the
+  rigid eyes-to-head offset; looking down, an avatar whose head bone is not where a person's nod
+  joint is no longer drops its head and ducks under it: FB4's head bone is 6 cm ahead of that
+  joint, and carried rigidly from the eyes his knees bent 26 degrees at a 20 degree look down (7
+  now), Darth Vader's 18 at the idle's 5 degrees. A head bone within 0.006 of the eye height (1 cm)
+  of that joint is carried rigidly, which keeps the eyes exactly on the headset; Kenbu's own is
+  0.4 mm from it. `playback.gd` finds a take's standing height by the same carriage.
+- What a crouch at rest is: with the eyes estimated right (Chocola and Miku V3: the "Head" object
+  and the eye bones agree within 2 mm, the soles within 5 mm of the floor, the head joint within
+  3 mm of its rest height under the headset), a body stands with its knees about 8 degrees from
+  straight at the eye height it is sized for, and a straight leg is so near its length that every
+  centimetre the headset sits under that height bends the knees a lot: 1 cm 16, 2 cm 24, 3 cm 30,
+  5 cm 38 degrees (both avatars, at the player's calibrated 1.664 m). A player who stands a little
+  lower than they calibrated (a T-pose is taken standing tall) sees their avatar crouch. The
+  avatar height setting is the way to match it (`ui/settings.gd` `avatar_height`, per avatar
+  by its MD5, `own` for Kenbu's own): the share of the player's eye height the avatar's standing
+  eyes are sized to, 90% to 110% in steps of 0.5% (about 8 mm), 100% Automatic. `main.gd` sizes
+  the worn avatar for the player's eye height times it, in the headset only (the desktop
+  preview's head is that of autoplay's body, planned at the set height), and resizes between songs
+  when it changes; the note grid keeps the player's height. The settings page's Avatar height row
+  (headset only, under Avatar model) sets it for the avatar chosen there, and the avatar beside
+  the menu (`showroom.gd` `size_for`) takes it at once: standing, it stands at its new height;
+  as a mirror, the player sees the crouch go as they step it down. `tests/avatars_test.gd`
+  holds every avatar it wears, and Kenbu's own, to knees within 12 degrees standing (or 5 past
+  its own rest bend), shows the setting standing Chocola and Miku V3 straight for a head 3 cm
+  low, and shows Miku V3 in the mirror (`showroom.gd`, as main.gd drives it) for a player standing
+  upright with the controllers hanging at their sides: knees within 12 degrees, again within 12
+  every frame from 3 s after they lower their arms from pointing at the menu, and both twintail
+  tips behind and under her head bone on every frame. A span is fingertip to fingertip: the grips apart plus, per
   hand, 0.068 of standing height (`xr/stature.gd` `GRIP_TO_FINGERTIP_PER_HEIGHT`, used by the
   guided measure, the passive estimate and the avatar alike, so the palms land on the grips).
   The arm fit is bounded by a person's proportions: from a tenth under the shorter of the
@@ -1554,7 +1716,7 @@ The rules below are what the code does about the avatar's requirements, and `tes
 - Recorded motion: `avatar/take.gd` (head and grips per frame, with eye height, arm span and
   blade angle), `avatar/recorder.gd` (`KENBU_RECORD_MOTION=1`: `main.gd` adds it and calls
   `record(head, left, right, delta)` with the poses it drives the avatar with, and gives it the
-  eye height and arm span it last sized the avatar for; written to `user://motion/`),
+  player's eye height and arm span the avatar was last sized from; written to `user://motion/`),
   `avatar/bsor.gd` (BeatLeader replays; third-party data, local only, never committed),
   `avatar/synthetic.gd` (Kenbu's own takes, the HUMAN autoplay over all 12 grid places among
   them).
@@ -1617,12 +1779,6 @@ Kenbu's own takes, and left for later:
   leave the blades.
 - The avatar has not been seen on a real player in the headset: every XR check so far used
   OpenLoop's fake headset, whose controllers stand still.
-- BeatMods avatars' spring bones hardly move: on Ooka Miko (3936) none of the 29 chains turns more
-  than 0.06 degrees against the bone it hangs from while the body turns 90 degrees in 0.4 s,
-  though the `SpringBoneSimulator3D` runs after the solver's modifiers and each joint takes its
-  own settings. `tests/avatars_test.gd` prints it as a KNOWN check, outside its gate. Not traced
-  yet: the Dynamic Bone settings as `content/avatars/springs.gd` converts them, or the simulator
-  under `avatar/playback.gd`'s manual stepping (in play it advances on the idle frame).
 - With "Show avatar" off, a first-person desktop view still draws the parts of a BeatMods avatar
   made for first person only (Unity's first-person layer, `Layers.FIRST_PERSON_ONLY`, which
   imported sabers share); third-person views hide the whole avatar.
