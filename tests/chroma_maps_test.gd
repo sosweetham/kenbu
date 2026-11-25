@@ -1254,9 +1254,9 @@ func _check_library(songs_dir: String) -> void:
 				chroma += 1
 			_check_counts(song, d, beatmap)
 			_check_spot_values(song, d, beatmap)
-	_expect_eq("library: difficulties", difficulties, 424)
-	# 95 files: 11fa3's Easy and Normal share one.
-	_expect_eq("library: difficulties with Chroma read", chroma, 96)
+	_expect_eq("library: difficulties", difficulties, 430)
+	# 98 files: 11fa3's Easy and Normal share one.
+	_expect_eq("library: difficulties with Chroma read", chroma, 99)
 	print("chroma_maps_test: %d difficulties, %d with Chroma data" % [difficulties, chroma])
 
 
