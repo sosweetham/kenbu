@@ -250,7 +250,8 @@ Song time comes from the audio hardware clock, never from summed frame deltas:
 clamped so it never decreases between frames (Godot "Sync the gameplay with audio and music").
 Facts measured on this Mac with Godot 4.7.2 that shape it:
 - `AudioServer.get_output_latency()` is always 0 on macOS, so speaker, Bluetooth and OpenLoop
-  video latency are uncompensated: the settings carry a user calibration offset.
+  video latency are uncompensated: the settings carry a user calibration offset. How late the
+  player's motion reaches the judging over a stream is swing grace's (see Swing grace).
 - `AudioStreamPlayer.seek()` does nothing while paused; resume a seek with `play(t)`.
 - Pausing the tree pauses the music unless the player keeps processing.
 - `playing` reads false while paused.
@@ -279,7 +280,7 @@ towards the player at the note jump speed (NJS, m/s). Its depth is
 `space.depth_at(object_time, now, njs)` = `HIT_Z - (object_time - now) * njs`: it reaches the hit
 plane `space.HIT_Z` (0.9 m in front of the player) exactly at its time, which is when a player
 cuts it, and keeps going past the player. A note not cut by its time + 0.15 s is a miss
-(the game's `kMissedTimeOffset`). Kenbu may add its own appear effect; the depth law above is
+(the game's `kMissedTimeOffset`), later by the play's swing grace. Kenbu may add its own appear effect; the depth law above is
 what keeps cuts in time with the music.
 
 Test values (timing research §10): 120 BPM, NJS 16, offset -0.5 → HJD 1.5 beats, reaction time
@@ -420,7 +421,8 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
   the grip poses, 0 when absent; see Space), `hit_volume: float` (0..1, the judgement sounds;
   `Sfx.DEFAULT_VOLUME` 0.8 when absent), `reduce_flashing: bool` (the world's lights and the arcs'
   flow), `ride: int` (one of `game/heck/frames.gd` `Ride`, `FULL` when absent), `turn_lanes: bool`
-  and `ride_fade: bool` (see Rotation and the play frame).
+  and `ride_fade: bool` (see Rotation and the play frame), `swing_grace: float` (seconds, see Swing
+  grace; 0 when absent or negative, at most `Cutter.MAX_GRACE`, never under autoplay).
 - `func play_frame() -> Transform3D`, `func lane_frame() -> Transform3D`, `func lane_yaw() -> float`:
   where the map has the player, that frame turned to the lanes, and the turn alone (world space,
   radians about up); identity and 0 in a map that neither moves the player nor turns its lanes.
@@ -457,6 +459,35 @@ Rules (Kenbu's own; the numbers and `max_score` live in `game/rules.gd`, which b
   together (60/s, 120/s while grinding), white-hot cooling to a colour between the two blades, from
   one fixed 160-shard MultiMesh whose flight runs on the GPU from song time; fewer and softer
   under `reduce_flashing`.
+
+### Swing grace (`game/cutter.gd` `grace`, `xr/stream_latency.gd`)
+
+Streamed to a headset, the picture the player cuts at is older than the poses the blades get. OpenXR
+hands the game poses predicted for the frame's display time, but over OpenLoop they are extrapolated
+from a tracking sample tens of milliseconds older than that moment, so a swing timed to what the
+player saw reaches the cutter late; at NJS 18, 56 ms is a metre of flight, enough for the note's
+good-cut box to be past the blade's base. Measured on a Quest 3 over USB networking at 90 Hz:
+frame start to encoded about 28 ms, decode 10 to 11 ms, frames shown about 24 ms after the 40 ms
+OpenLoop then predicted, tracking samples about 11 ms old on arrival and stamped about 19 ms ahead.
+OpenLoop now learns its display latency from the headset (its docs, "Time") and keeps how far its
+poses can lag the picture, `pose_lag_ms` (about 56 ms there), in a latency file.
+
+The cutter takes `grace` seconds (0..`MAX_GRACE`, 0.15 s, the miss window): a swing that misses a
+note or link where it is may cut it as it stood up to `grace` earlier. After the object itself, copies
+of it taken back along its flight by up to `grace` (at most `GRACE_SPACING`, 0.25 m, apart; a framed
+object's pose moved back along its flight axis at its speed) are tested, first hit wins, for good cuts
+only: a swing that would be a bad cut, and every bomb, are judged where the object is, so grace never
+costs the player. The cut scores as usual and its pieces fly from where the object is drawn. A real
+note or link is missed `MISS_SECONDS + grace` after its time, and the play runs that much longer after
+its last object. The head is inside a wall only while it is inside both the wall and its copy `grace`
+earlier, so inside the whole way between. With `grace` 0, judging is exactly as without it.
+
+The settings' "Swing grace" (`swing_grace_ms`) is Automatic by default or 0 to 150 ms by hand.
+Automatic is resolved at each song's start by `main.gd` through `rig.input_lag()`: 0 on the desktop
+and on any runtime but OpenLoop (`XRRuntimeName`; a runtime that renders where it tracks predicts
+poses for when they are seen); on OpenLoop, the latency file's `pose_lag_ms` when it is a version 1
+`openloop-latency` file written in the last 5 s (`OPENLOOP_LATENCY`, else `~/Library/Application
+Support/OpenLoop/latency.json`), at most 0.15 s, else the 56 ms measured above.
 
 ### Turned, moved and fake objects: judging and autoplay (`game/cutter.gd`, `game/autoplay.gd`, `game/autoplay_frames.gd`)
 
@@ -637,6 +668,9 @@ Control-Command-F (and the window's green button) toggle fullscreen, for recordi
   (for the stream's video delay in the headset), a negative one later (for wireless audio).
   `blade_angle` (degrees, default 20, -30 to 80 on the settings page in 1° steps) turns the blades
   lower than the grip poses (see Space), for the player to tune in the headset.
+  `swing_grace_ms` (`SWING_GRACE_AUTO` -1 for Automatic, the default, else 0 to 150; the settings
+  page's "Swing grace" stepper `SwingGrace` goes Automatic, 0, then 10 ms steps) is passed as
+  `swing_grace` in seconds, negative for Automatic, which `main.gd` resolves (see Swing grace).
 - `settings_screen.gd`, `credits.gd`: the settings and credits pages. Under Sound the settings page
   has a "Hit sounds" slider (`HitVolume`, `set_hit_volume(value)`, 5% steps, "Off" at 0) beside the
   menu music's; a change applies from the next play.
@@ -708,7 +742,8 @@ movie (`tools/chroma_movie.gd` serves the same purpose for Chroma).
   `set_play_frame(frame)` (puts the play space at a world transform for a map that moves or turns
   the player; head, hands, the player's measure and a recentre work inside it and are untouched),
   `grip(hand)`, `aim(hand)`, `controller(hand)`, `has_tracking(hand)`, `refresh_rate()`,
-  `xr_viewport()`, `haptic(hand, amplitude, seconds)`; signals `focus_lost`, `focus_gained`,
+  `xr_viewport()`, `haptic(hand, amplitude, seconds)`, `input_lag()` (seconds of Automatic swing
+  grace, see Swing grace; it reads a file, so between songs only); signals `focus_lost`, `focus_gained`,
   `menu_pressed`, `recentered`. `refresh_rate()` falls back to the period xrWaitFrame reports when the runtime
   has no XR_FB_display_refresh_rate (OpenLoop: 90 Hz). Recentres with
   `XRServer.center_on_hmd(RESET_BUT_KEEP_TILT, true)` on `pose_recentered` (Stage reference
@@ -827,6 +862,11 @@ Kenbu's own look; nothing is taken from any other game:
   the blade angle, the environment hooks and `reduce_flashing`; that `judged` reports each cut,
   bomb and miss with its blade; and the same map's perfect run from turned lanes, and as a Noodle
   map with a fake note (never counted) and an uninteractable one (missed).
+- `grace_test.gd`: swing grace: late swings through a note's old place cut it within the grace
+  and not beyond it, plain and in a turned lane, scoring as on time; bad cuts and bombs get none;
+  misses wait for it; the head meets a wall only once inside it and its earlier copy; the game's
+  option, cap, autoplay and end of play; Automatic from OpenLoop's latency file (fresh, stale,
+  broken, foreign, capped) and its fallbacks; and the setting's save.
 - `noodle_cut_test.gd`: judging and autoplay with turned, moved and fake objects: notes turned 90 degrees by
   `worldRotation` and by a lane and one rolled by `localRotation` (good from the arrow side, bad against it,
   the turned boxes' sides and front), a scaled note's boxes and accuracy (in metres, evenly scaled or not), a

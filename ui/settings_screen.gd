@@ -23,6 +23,7 @@ const Looks = preload("res://game/looks.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
 
 const LATENCY_STEP_MS: float = 5.0
+const SWING_GRACE_STEP_MS: float = 10.0
 const LATENCY_LIMIT_MS: float = 500.0
 const HEIGHT_STEP: float = 0.01
 const HEIGHT_MIN: float = 1.0
@@ -62,6 +63,7 @@ const AVATAR_OWN: String = "Kenbu's own"
 
 var _settings: Settings = null
 var _latency: Label
+var _swing_grace: Label
 var _height: Label
 ## The height `_height` shows, in centimetres.
 var _height_shown: int = -1
@@ -115,6 +117,10 @@ func _ready() -> void:
 	_latency = _stepper(column, "timer", "Timing offset",
 		"Moves the notes against the music. Lower it if you hear the beat after you cut, as "
 		+ "with wireless headphones; raise it if you hear it before.", "Latency", _nudge_latency)
+	_swing_grace = _stepper(column, "hourglass", "Swing grace",
+		"How late after what you see a swing still cuts. Automatic gives a streamed headset its "
+		+ "measured delay and a wired one none; raise it if you miss notes you cut in time.",
+		"SwingGrace", _nudge_swing_grace)
 	_build_height(column)
 	_blade_angle = _stepper(column, "angle", "Blade angle",
 		"How far the blades point below the line through your fist. Raise it if they feel "
@@ -263,6 +269,15 @@ func set_latency_ms(value: float) -> void:
 	_commit()
 
 
+## Sets the swing grace in milliseconds; negative is Automatic.
+func set_swing_grace_ms(value: float) -> void:
+	if _settings == null:
+		return
+	_settings.swing_grace_ms = Settings.SWING_GRACE_AUTO if value < 0.0 \
+		else clampf(value, 0.0, Settings.SWING_GRACE_MAX_MS)
+	_commit()
+
+
 ## Sets the manual height and makes it the one in use.
 func set_player_height(metres: float) -> void:
 	if _settings == null:
@@ -368,6 +383,8 @@ func _refresh() -> void:
 		return
 	var ms := roundi(_settings.latency_offset_ms)
 	_latency.text = "%s%d ms" % ["+" if ms > 0 else "", ms]
+	var grace := _settings.swing_grace_ms
+	_swing_grace.text = "Automatic" if grace < 0.0 else "%d ms" % roundi(grace)
 	_show_height()
 	_height.modulate.a = 0.6 if _settings.player_height_mode == "auto" else 1.0
 	_height_about.text = _about_height()
@@ -445,6 +462,17 @@ func _on_model_reset(kind: String) -> void:
 
 func _nudge_latency(steps: int) -> void:
 	set_latency_ms(snappedf(_settings.latency_offset_ms + steps * LATENCY_STEP_MS, LATENCY_STEP_MS))
+
+
+## Automatic comes before 0 ms.
+func _nudge_swing_grace(steps: int) -> void:
+	var grace := _settings.swing_grace_ms
+	if grace < 0.0:
+		if steps > 0:
+			set_swing_grace_ms(0.0)
+		return
+	var next := snappedf(grace + steps * SWING_GRACE_STEP_MS, SWING_GRACE_STEP_MS)
+	set_swing_grace_ms(Settings.SWING_GRACE_AUTO if next < 0.0 else next)
 
 
 func _nudge_height(steps: int) -> void:

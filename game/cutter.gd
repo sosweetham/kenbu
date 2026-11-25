@@ -24,6 +24,14 @@
 ## uninteractable is touched; a real note the player cannot touch is still missed
 ## (NoodleExtensions FakeNotePatches.cs, MiscFakePatches.cs, GameNoteCutNoodlifier.cs, NoteLinker.cs,
 ## github.com/Aeroluna/Heck at 3bbcaf67, MIT).
+##
+## Swing grace (`grace`): over a streamed headset the picture the player cuts at is older than the
+## poses the blades get, by up to the stream's measured lag (xr/rig.gd `input_lag`). A swing that
+## misses an object where it is may then cut it as it stood up to `grace` earlier: rewound copies
+## of it, spaced at most GRACE_SPACING apart along its flight, are tested after it, for good cuts
+## only. Bad cuts and bombs are judged where objects are, misses wait `grace` longer, and the head
+## is inside a wall only while it is inside both the wall and its copy `grace` earlier. A framed
+## object's copy is its pose taken back along its flight. Without grace nothing changes.
 extends RefCounted
 
 const Rules = preload("res://game/rules.gd")
@@ -74,6 +82,11 @@ const BOMB_PLANES: PackedFloat32Array = [0.0, 0.5, -0.5]
 const BLADE_SLACK: float = 0.02
 const HEAD_RADIUS: float = 0.1
 const HIT_CAPACITY: int = 64
+## The most swing grace a play may give (s): the game's own miss window.
+const MAX_GRACE: float = 0.15
+## Rewound copies are at most this far apart along their flight (m), a quarter of the good-cut
+## box's depth, so together they leave no gap.
+const GRACE_SPACING: float = 0.25
 ## A good cut leaves a haptic copy of the object's good-cut box (GOOD_DOT across, GOOD_BACK to
 ## GOOD_FRONT deep) flying on down its path for GHOST_SECONDS, until it is past the player. A blade
 ## inside one buzzes its controller (game/game.gd), so a slice is felt for as long as the blade is in
@@ -87,6 +100,8 @@ const FLAT: float = 1e-4
 
 ## What a judgement was, as `judged` reports it.
 enum Judgement { GOOD, BAD, MISS, BOMB }
+## What testing one copy of an object came to (`_cut_at`).
+enum Cut { DONE, WANTED }
 
 ## Hears every judgement as judged(object id, Judgement, hand) once the score has taken it, in the
 ## order the score takes them; `hand` is the blade that cut, -1 for a miss. game/game.gd sends it on
@@ -106,6 +121,10 @@ var _haptic: Callable
 var _clash: Clash = null
 ## Hears every judgement as play(kind, where, song time); null judges in silence.
 var sfx: Sfx = null
+## Seconds of swing grace, 0..MAX_GRACE (see the header); 0 under autoplay.
+var grace: float = 0.0
+## How far back in song time the object under test is taken (a rewound copy), 0 for itself.
+var _rewind: float = 0.0
 ## The map's track animation, when a real note or link may have its path time held by a track
 ## (`time`): its miss waits for that time (`_clock`). Null otherwise.
 var _timing: ObjectAnimation = null
@@ -262,7 +281,8 @@ func update(t0: float, t1: float) -> void:
 ## walls and walls whose `interactable` is under 1 never touch it (FakePatchesManager.BoundsNullCheck,
 ## ManagedActiveObstacleTracker.cs); a framed wall is tested in its own frame, its box from its
 ## front face's bottom centre (heckdocs objects.md: "The origin for walls is the front bottom
-## center"), the head's reach scaled with it.
+## center"), the head's reach scaled with it. With swing grace the head must be inside the wall both
+## where it is and as it stood `grace` earlier, and so all the way between.
 func head_in_wall(head: Vector3, t: float) -> bool:
 	for i in _spawner.active_count:
 		var id := _spawner.active[i]
@@ -270,26 +290,30 @@ func head_in_wall(head: Vector3, t: float) -> bool:
 			continue
 		if _spawner.flags[id] & (Spawner.FAKE | Spawner.UNINTERACTABLE) != 0:
 			continue
-		if _spawner.flags[id] & Spawner.FRAMED != 0:
-			if _head_in_framed_wall(id, head):
-				return true
-			continue
-		var front := _spawner.depth(id, t)
-		var half := _spawner.sizes[id].abs() * 0.5
-		var length := _spawner.sizes[id].z
-		var c := _spawner.centres[id]
-		var nearest := Vector3(
-			clampf(head.x, c.x - half.x, c.x + half.x),
-			clampf(head.y, c.y - half.y, c.y + half.y),
-			clampf(head.z, minf(front - length, front), maxf(front - length, front)))
-		if head.distance_squared_to(nearest) <= HEAD_RADIUS * HEAD_RADIUS:
+		if _head_in(id, head, t, 0.0) and (grace <= 0.0 or _head_in(id, head, t, grace)):
 			return true
 	return false
 
 
-func _head_in_framed_wall(id: int, head: Vector3) -> bool:
+## Whether `head` is inside wall `id` as it stood `rewind` seconds before song time `t`.
+func _head_in(id: int, head: Vector3, t: float, rewind: float) -> bool:
+	if _spawner.flags[id] & Spawner.FRAMED != 0:
+		return _head_in_framed_wall(id, head, rewind)
+	var front := _spawner.depth(id, t - rewind)
+	var half := _spawner.sizes[id].abs() * 0.5
+	var length := _spawner.sizes[id].z
+	var c := _spawner.centres[id]
+	var nearest := Vector3(
+		clampf(head.x, c.x - half.x, c.x + half.x),
+		clampf(head.y, c.y - half.y, c.y + half.y),
+		clampf(head.z, minf(front - length, front), maxf(front - length, front)))
+	return head.distance_squared_to(nearest) <= HEAD_RADIUS * HEAD_RADIUS
+
+
+func _head_in_framed_wall(id: int, head: Vector3, rewind: float) -> bool:
 	var pose := Transform3D(
 		Basis(_spawner.pose_x[id], _spawner.pose_y[id], _spawner.pose_z[id]), _spawner.pose_origin[id])
+	pose.origin -= _spawner.flight_axis(id) * (_spawner.speeds[id] * rewind)
 	if not _solid(pose.basis):
 		return false
 	var local := pose.affine_inverse() * head
@@ -421,12 +445,13 @@ func _touchable(id: int) -> bool:
 ## a test.
 func _within_reach(id: int, ta: float, tb: float) -> bool:
 	if _spawner.flags[id] & Spawner.FRAMED == 0:
-		return _spawner.depth(id, tb) + GOOD_FRONT >= -REACH_Z and ta <= _spawner.times[id] + Spawner.MISS_SECONDS
-	if _clock(id, ta) > _spawner.times[id] + Spawner.MISS_SECONDS:
+		return _spawner.depth(id, tb) + GOOD_FRONT >= -REACH_Z \
+			and ta <= _spawner.times[id] + Spawner.MISS_SECONDS + grace
+	if _clock(id, ta) > _spawner.times[id] + Spawner.MISS_SECONDS + grace:
 		return false
 	var origin := _spawner.pose_origin[id]
 	var scale := Basis(_spawner.pose_x[id], _spawner.pose_y[id], _spawner.pose_z[id]).get_scale().abs()
-	var reach := REACH_Z * maxf(scale.x, maxf(scale.y, scale.z))
+	var reach := REACH_Z * maxf(scale.x, maxf(scale.y, scale.z)) + grace * absf(_spawner.speeds[id])
 	var nearest := Geometry3D.get_closest_point_to_segment(origin, _blade_base_b, _blade_tip_b)
 	return origin.distance_squared_to(nearest) <= reach * reach
 
@@ -445,14 +470,29 @@ func _clock(id: int, t: float) -> float:
 
 
 ## Records a hit when the blade, posed by `_blade_base_a`.. `_blade_tip_b` over [ta, tb], cuts object
-## `id`.
+## `id`, or with swing grace one of its rewound copies.
 func _try_cut(id: int, hand: int, ta: float, tb: float) -> void:
+	_rewind = 0.0
+	if grace <= 0.0 or _spawner.kinds[id] == Spawner.Kind.BOMB:
+		_cut_at(id, hand, ta, tb)
+		return
+	var copies := maxi(ceili(grace * absf(_spawner.speeds[id]) / GRACE_SPACING), 1)
+	for k in copies + 1:
+		_rewind = grace * float(k) / float(copies)
+		if _cut_at(id, hand, ta, tb) != Cut.WANTED:
+			break
+	_rewind = 0.0
+
+
+## Tests object `id`, taken back by `_rewind`, as `_try_cut`; WANTED when the swing would have been a
+## good cut but missed it, so a rewound copy may still be tried.
+func _cut_at(id: int, hand: int, ta: float, tb: float) -> Cut:
 	var c := Vector3.ZERO
 	var za := 0.0
 	var zb := 0.0
 	if _spawner.flags[id] & Spawner.FRAMED != 0:
 		if not _enter_frame(id, ta, tb):
-			return
+			return Cut.DONE
 	else:
 		_base_a = _blade_base_a
 		_tip_a = _blade_tip_a
@@ -462,45 +502,53 @@ func _try_cut(id: int, hand: int, ta: float, tb: float) -> void:
 		_face_scale = Vector2.ONE
 		_slack = BLADE_SLACK
 		c = _spawner.centres[id]
-		za = _spawner.depth(id, ta)
-		zb = _spawner.depth(id, tb)
-		_hit_origin = Vector3(c.x, c.y, zb)
+		za = _spawner.depth(id, ta - _rewind)
+		zb = _spawner.depth(id, tb - _rewind)
+		# The pieces fly from where the object is drawn, whichever copy was cut.
+		_hit_origin = Vector3(c.x, c.y, _spawner.depth(id, tb))
 		_hit_basis = Basis.IDENTITY
 		_hit_velocity = Vector3.ZERO
 	var kind := _spawner.kinds[id]
 	if kind == Spawner.Kind.BOMB:
 		_try_bomb(id, hand, c, za, zb, tb)
-		return
+		return Cut.DONE
 	var wanted := _spawner.cut_vectors[id]
 	var good_box := LINK_GOOD
 	var bad_box := LINK_BAD
 	if kind == Spawner.Kind.NOTE:
 		good_box = GOOD_DOT if wanted == Vector2.ZERO else GOOD_ARROW
 		bad_box = Vector2(BAD_SIZE, BAD_SIZE)
+	# A framed copy taken back along a flight that crosses its face lies elsewhere on it; a plain one
+	# only further down its lane.
+	var plain := _spawner.flags[id] & Spawner.FRAMED == 0
 	if not _sweep_near(c, good_box.length() * 0.5):
-		return
+		return Cut.DONE if plain else Cut.WANTED
 	_bound_depth()
-	if za + GOOD_BACK > _near_z or zb + GOOD_FRONT < _far_z:
-		return
+	if zb + GOOD_FRONT < _far_z:
+		# Short of the blade: a plain copy further back down its lane is too.
+		return Cut.DONE if plain else Cut.WANTED
+	if za + GOOD_BACK > _near_z:
+		return Cut.WANTED
 	var first := 0
 	while first < PLANES.size() and not _crosses_plane(c, za, zb, PLANES[first]):
 		first += 1
 	if first == PLANES.size():
-		return
+		return Cut.WANTED
 	_aim()
 	var saber_ok := _one_saber or _spawner.colors[id] == hand
 	var speed_ok := _tip_velocity.length() >= Rules.MIN_CUT_SPEED
 	var direction_ok := wanted == Vector2.ZERO or _cut_direction.dot(wanted) >= _min_dot
 	var good := saber_ok and speed_ok and direction_ok
-	if not good and _bad_ignored(id, saber_ok, speed_ok, direction_ok):
-		return
+	if not good and (_rewind > 0.0 or _bad_ignored(id, saber_ok, speed_ok, direction_ok)):
+		return Cut.DONE
 	var half := (good_box if good else bad_box) * 0.5
 	for i in range(first, PLANES.size() if good else BAD_PLANES):
 		if i > first and not _crosses_plane(c, za, zb, PLANES[i]):
 			continue
 		if _touches_box(_spawner.rolls[id], half):
 			_record(id, hand, good, tb)
-			return
+			return Cut.DONE
+	return Cut.WANTED if good else Cut.DONE
 
 
 ## A cut that fails a check the map switched off for this note is no cut at all, whatever else it
@@ -535,6 +583,11 @@ func _enter_frame(id: int, ta: float, tb: float) -> bool:
 	var pose_b := _pose_at(id, _fraction(tb))
 	if not _solid(pose_a.basis) or not _solid(pose_b.basis):
 		return false
+	_hit_origin = pose_b.origin
+	if _rewind > 0.0:
+		var back := _spawner.flight_axis(id) * (_spawner.speeds[id] * _rewind)
+		pose_a.origin -= back
+		pose_b.origin -= back
 	var to_a := pose_a.affine_inverse()
 	var to_b := pose_b.affine_inverse()
 	_base_a = to_a * _blade_base_a
@@ -547,7 +600,6 @@ func _enter_frame(id: int, ta: float, tb: float) -> bool:
 	var scale := pose_b.basis.get_scale().abs()
 	_face_scale = Vector2(scale.x, scale.y)
 	_slack = BLADE_SLACK / scale.z
-	_hit_origin = pose_b.origin
 	_hit_basis = pose_b.basis
 	_hit_velocity = _spawner.flight_axis(id) * _spawner.speeds[id]
 	return true
@@ -918,8 +970,8 @@ func _swap_hits(a: int, b: int) -> void:
 	_hit_time[b] = time
 
 
-## Real notes and links still uncut Spawner.MISS_SECONDS after their time are missed, by the time
-## their motion is at (`_clock`); fakes never are.
+## Real notes and links still uncut Spawner.MISS_SECONDS (and the swing grace) after their time are
+## missed, by the time their motion is at (`_clock`); fakes never are.
 func _judge_misses(t: float) -> void:
 	for i in _spawner.active_count:
 		var id := _spawner.active[i]
@@ -930,7 +982,7 @@ func _judge_misses(t: float) -> void:
 			continue
 		if _spawner.flags[id] & Spawner.FAKE != 0:
 			continue
-		if _clock(id, t) > _spawner.times[id] + Spawner.MISS_SECONDS:
+		if _clock(id, t) > _spawner.times[id] + Spawner.MISS_SECONDS + grace:
 			_spawner.states[id] = Spawner.State.MISSED
 			_score.miss()
 			_report(id, Judgement.MISS, -1)

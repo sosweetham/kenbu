@@ -342,6 +342,8 @@ func _on_load_done() -> void:
 func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
 	_hide(notice_panel)
 	_options = settings.game_options(rig.is_xr())
+	if float(_options["swing_grace"]) < 0.0:
+		_options["swing_grace"] = rig.input_lag()
 	# The grid and the avatar take the same height here and keep it for the song.
 	if avatar != null:
 		_size_avatar()

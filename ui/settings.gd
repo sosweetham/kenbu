@@ -31,6 +31,8 @@ const SPECTATOR_MSAA: PackedInt32Array = [0, 2, 4]
 const SPECTATOR_RATES: PackedStringArray = ["auto", "full", "half"]
 ## How the headset player follows a map that moves them, in the order of game/heck/frames.gd Ride.
 const RIDES: PackedStringArray = ["full", "without_turns", "off"]
+const SWING_GRACE_AUTO: float = -1.0
+const SWING_GRACE_MAX_MS: float = 150.0
 const SPECTATOR_FOV_MIN: float = 50.0
 const SPECTATOR_FOV_MAX: float = 110.0
 const SPECTATOR_SCALE_MIN: float = 0.5
@@ -44,6 +46,10 @@ const BODY_ARM_SPAN_MAX: float = 2.7
 var songs_dir: String = OS.get_environment("HOME") + "/projs/bs-levels"
 ## Calibration added to the song clock, in milliseconds (see game/clock.gd).
 var latency_offset_ms: float = 0.0
+## How late after what the player saw a swing may still cut, in milliseconds (game/cutter.gd
+## `grace`), up to SWING_GRACE_MAX_MS; SWING_GRACE_AUTO takes the headset stream's measured lag
+## (xr/rig.gd `input_lag`), none without one.
+var swing_grace_ms: float = SWING_GRACE_AUTO
 ## One of PLAYER_HEIGHT_MODES.
 var player_height_mode: String = "auto"
 ## Eye height in metres; the note grid and the avatar follow it. The desktop preview's height
@@ -145,6 +151,8 @@ func load() -> Error:
 	songs_dir = _string(file.get_value("library", "songs_dir", songs_dir), songs_dir)
 	latency_offset_ms = _number(file.get_value("play", "latency_offset_ms", latency_offset_ms),
 		latency_offset_ms)
+	swing_grace_ms = _number(file.get_value("play", "swing_grace_ms", swing_grace_ms), swing_grace_ms)
+	swing_grace_ms = SWING_GRACE_AUTO if swing_grace_ms < 0.0 else minf(swing_grace_ms, SWING_GRACE_MAX_MS)
 	player_height_mode = _choice(file.get_value("play", "player_height_mode", player_height_mode),
 		PLAYER_HEIGHT_MODES, player_height_mode)
 	player_height = _number(file.get_value("play", "player_height", player_height), player_height)
@@ -212,6 +220,7 @@ func save() -> Error:
 	var file := ConfigFile.new()
 	file.set_value("library", "songs_dir", songs_dir)
 	file.set_value("play", "latency_offset_ms", latency_offset_ms)
+	file.set_value("play", "swing_grace_ms", swing_grace_ms)
 	file.set_value("play", "player_height_mode", player_height_mode)
 	file.set_value("play", "player_height", player_height)
 	file.set_value("body", "eye_height", body_eye_height)
@@ -273,12 +282,14 @@ func clear_body() -> void:
 
 
 ## The `options` game.gd's start() takes. Autoplay applies only without a headset, the comfort
-## settings only with one.
+## settings only with one. `swing_grace` is negative for Automatic, which the caller resolves with
+## the rig (xr/rig.gd `input_lag`).
 func game_options(xr: bool) -> Dictionary:
 	return {
 		"autoplay": autoplay_desktop and not xr,
 		"no_fail": no_fail,
 		"latency_offset": latency_offset_ms / 1000.0,
+		"swing_grace": swing_grace_ms / 1000.0,
 		"player_height": player_height,
 		"blade_angle": blade_angle,
 		"reduce_flashing": reduce_flashing,

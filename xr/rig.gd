@@ -7,6 +7,7 @@
 extends Node3D
 
 const Layers = preload("res://game/layers.gd")
+const StreamLatency = preload("res://xr/stream_latency.gd")
 
 ## OpenXR reported the session VISIBLE: a system or OpenLoop menu took input focus.
 signal focus_lost
@@ -99,6 +100,16 @@ func refresh_rate() -> float:
 		return hz
 	var period := _api.get_next_frame_time() - _api.get_predicted_display_time()
 	return 1.0e9 / float(period) if period > 0 else 0.0
+
+
+## Seconds the player's poses can be behind the picture they react to: a streaming runtime's
+## measured lag (xr/stream_latency.gd), 0 on the desktop and on a runtime that renders where it
+## tracks. Reads a file: call it between songs, never per frame.
+func input_lag() -> float:
+	if _xr == null:
+		return 0.0
+	var runtime := String(_xr.get_system_info().get("XRRuntimeName", ""))
+	return StreamLatency.lag(runtime, StreamLatency.read(), Time.get_unix_time_from_system())
 
 
 ## The viewport that renders to the headset; null on the desktop.

@@ -98,8 +98,10 @@ var _world: Node = null
 ## below the grip poses they follow, 0 when absent; blade.gd `grip_offset`), hit_volume (0..1, the
 ## judgement sounds; sfx.gd's default when absent), ride (one of game/heck/frames.gd Ride: how the
 ## player follows a map that moves them; FULL when absent), turn_lanes (bool: the rig turns with
-## rotated lanes, so the player need not), ride_fade (bool: darken the headset on fast rides). The
-## blades are handed them all (`saber_dir`).
+## rotated lanes, so the player need not), ride_fade (bool: darken the headset on fast rides),
+## swing_grace (seconds a swing may come after what the player saw, up to Cutter.MAX_GRACE; 0 when
+## absent or negative, and always under autoplay; game/cutter.gd). The blades are handed them all
+## (`saber_dir`).
 func start(
 	song: Song, difficulty: Difficulty, beatmap: Beatmap, audio: AudioStream, rig: Node3D,
 	options: Dictionary,
@@ -167,6 +169,8 @@ func start(
 	_cutter = Cutter.new()
 	_cutter.setup(_spawner, _blades, _score, _debris, _autoplay, one_saber, _haptic, beatmap)
 	_cutter.judged = judged.emit
+	if _autoplay == null:
+		_cutter.grace = clampf(float(options.get("swing_grace", 0.0)), 0.0, Cutter.MAX_GRACE)
 	var sfx := Sfx.new()
 	add_child(sfx)
 	sfx.volume = float(options.get("hit_volume", Sfx.DEFAULT_VOLUME))
@@ -183,13 +187,14 @@ func start(
 
 	var last := _spawner.last_time()
 	_end_time = _length
+	var judged_by := Spawner.MISS_SECONDS + _cutter.grace + SETTLE
 	if last > -INF:
-		_end_time = maxf(_length, last + Spawner.MISS_SECONDS + SETTLE)
+		_end_time = maxf(_length, last + judged_by)
 	# Objects placed after the music has ended are left unplayed instead of waited for in silence:
 	# BeatSaver's upload validator only accepts beats up to the song's length (beatsaver-common-mp
 	# mapValidation2.kt), and maps older than it carry stray notes up to minutes past the end.
 	if _length > 0.0:
-		_end_time = minf(_end_time, _length + Spawner.MISS_SECONDS + SETTLE)
+		_end_time = minf(_end_time, _length + judged_by)
 	_start_time = clampf(_spawner.first_spawn() - LEAD_IN, -LONGEST_LEAD_IN, 0.0)
 	_phase = Phase.READY
 	if is_inside_tree():

@@ -65,7 +65,8 @@ to run wherever Godot and OpenXR run.
 - Cuts judged by direction and speed against hit boxes of the sizes community maps are made for;
   scoring with combo and multiplier, energy, and a no-fail option.
 - Song time taken from the audio clock, with a latency setting for wireless audio or a streamed
-  headset.
+  headset, and swing grace: over a streamed headset a swing timed to what you saw still cuts, by
+  the stream's measured delay (OpenLoop's) or a delay you set.
 - Hit, miss and bomb sounds synthesised in the game; nothing is sampled.
 - Kenbu's own world, a night runway under an eclipsed moon, lit by each map's light show and
   moving with the music. Maps without lighting get an automatic show. A reduce-flashing setting

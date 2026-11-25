@@ -596,14 +596,24 @@ func _check_pages(songs: Array[Song]) -> void:
 	menu.songs_dir_changed.connect(func() -> void: heard.append("folder"))
 	_click(screen.find_child("LatencyMore", true, false))
 	_click(screen.find_child("LatencyMore", true, false))
+	# Automatic, then 0 ms, then one step of 10 ms.
+	_click(screen.find_child("SwingGraceMore", true, false))
+	_click(screen.find_child("SwingGraceMore", true, false))
 	_click(screen.find_child("HeightLess", true, false))
 	_click(screen.find_child("BladeAngleMore", true, false))
-	_click(screen.find_child("reduce_flashing", true, false))
 	_click(screen.find_child("no_fail", true, false))
+	# Below the fold of the page's 1000 px: scrolled to first, as a player would.
+	var flashing := screen.find_child("reduce_flashing", true, false) as Control
+	var page := screen.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	page.ensure_control_visible(flashing)
+	await _frames(2)
+	_click(flashing)
 	await process_frame
 	screen.set_music_volume(0.2)
 	var saved := Settings.new(SETTINGS_PATH)
 	_expect(is_equal_approx(saved.latency_offset_ms, 10.0), "two steps up gave %s ms" % saved.latency_offset_ms)
+	_expect(is_equal_approx(saved.swing_grace_ms, 10.0),
+		"two steps up from Automatic gave a swing grace of %s ms" % saved.swing_grace_ms)
 	_expect(is_equal_approx(saved.player_height, 1.64), "one step down gave %s m" % saved.player_height)
 	_expect(is_equal_approx(saved.blade_angle, 21.0), "one step up gave a %s degree blade angle" % saved.blade_angle)
 	_expect(saved.reduce_flashing and saved.no_fail, "the switches were not saved")
