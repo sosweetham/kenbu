@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Kenbu's emblem as ui/models_preview.gd draws it: two crossed blades in Style.EMBER and
+       Style.TIDE, each over two wider strokes at 12% for its glow, a Style.TEXT centre, on
+       Style.SURFACE fading to Style.BG. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#131833"/>
+      <stop offset="1" stop-color="#0b0e1a"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+  <g stroke-linecap="round">
+    <line x1="252" y1="772" x2="772" y2="252" stroke="#ff6b35" stroke-opacity="0.12" stroke-width="300"/>
+    <line x1="252" y1="252" x2="772" y2="772" stroke="#2ec4ff" stroke-opacity="0.12" stroke-width="300"/>
+    <line x1="252" y1="772" x2="772" y2="252" stroke="#ff6b35" stroke-opacity="0.12" stroke-width="180"/>
+    <line x1="252" y1="252" x2="772" y2="772" stroke="#2ec4ff" stroke-opacity="0.12" stroke-width="180"/>
+    <line x1="252" y1="772" x2="772" y2="252" stroke="#ff6b35" stroke-width="64"/>
+    <line x1="252" y1="252" x2="772" y2="772" stroke="#2ec4ff" stroke-width="64"/>
+  </g>
+  <circle cx="512" cy="512" r="70" fill="#eef0ff"/>
+</svg>

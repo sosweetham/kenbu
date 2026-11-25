@@ -45,6 +45,10 @@ const BEATSAVER_CLIENT: String = "res://maps/beatsaver.gd"
 ## The player's body and the pose recorder, loaded by path for the same reason.
 const AVATAR: String = "res://avatar/avatar.gd"
 const RECORDER: String = "res://avatar/recorder.gd"
+## Kenbu's icon (assets/icon/icon.svg is its source). macOS takes the .icns from the project's
+## application/config/macos_native_icon at start; elsewhere the window gets this at run time, read
+## from its file like every other asset, so nothing needs the editor's import step.
+const ICON: String = "res://assets/icon/icon.png"
 ## Set to 1 in the environment to record the head and hands of the session (avatar/recorder.gd).
 const RECORD_MOTION_ENV: String = "KENBU_RECORD_MOTION"
 ## Outside a song the avatar is sized again once the player's measured eye height has moved this
@@ -138,6 +142,10 @@ func _ready() -> void:
 	# After the game (0) has placed its blades, which the avatar's hands hold, and before the
 	# spectator (100) looks at the result.
 	process_priority = 50
+	if FileAccess.file_exists(ICON):
+		var icon := Image.load_from_file(ICON)
+		if icon != null:
+			DisplayServer.set_icon(icon)
 	settings = Settings.new(settings_path)
 	rig = Rig.new()
 	add_child(rig)
