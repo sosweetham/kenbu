@@ -101,6 +101,8 @@ var spectator: Spectator = null
 var avatar: Node3D = null
 ## avatar/showroom.gd: the avatar beside the menu in the headset; null without one.
 var showroom: Node3D = null
+## Moves a folder (absolute path) to the Trash and returns an Error; tests put their own in.
+var trash: Callable = Callable(OS, &"move_to_trash")
 var menu_panel: WorldPanel = null
 var results_panel: WorldPanel = null
 var pause_panel: WorldPanel = null
@@ -203,6 +205,7 @@ func _ready() -> void:
 	menu.song_installed.connect(add_song)
 	menu.settings_changed.connect(_on_settings_changed)
 	menu.songs_dir_changed.connect(scan)
+	menu.song_delete_requested.connect(delete_song)
 	menu.avatar_preview_changed.connect(_update_showroom)
 	settings.saved.connect(_update_showroom)
 	results.retry.connect(_on_retry)
@@ -302,6 +305,28 @@ func add_song(folder: String) -> void:
 			break
 	songs.append(song)
 	menu.add_song(song)
+
+
+## Moves `song`'s folder to the Trash and leaves it out of the library (the menu's Delete). Only a
+## folder inside the songs folder is ever moved; one that cannot be says why.
+func delete_song(song: Song) -> void:
+	if song == null or state != State.BROWSE or _scan_task != -1:
+		return
+	var folder := ProjectSettings.globalize_path(song.folder).simplify_path()
+	var library := ProjectSettings.globalize_path(_songs_dir).simplify_path()
+	if library.is_empty() or not folder.begins_with(library + "/"):
+		_show_notice("%s is not in the songs folder, so Kenbu leaves it where it is." % song.title,
+			false, "OK")
+		return
+	menu.stop_preview()
+	var err: Error = trash.call(folder)
+	if err != OK:
+		_show_notice("Could not move %s to the Trash: %s." % [song.title, error_string(err)], false, "OK")
+		return
+	songs.erase(song)
+	menu.remove_song(song)
+	if beatsaver != null and beatsaver.has_method(&"refresh_installed"):
+		beatsaver.call(&"refresh_installed")
 
 
 ## Loads a difficulty's beatmap and audio on a worker thread, then plays it.

@@ -2,7 +2,8 @@
 ## settings and credits. The songs page is a searchable, sortable list beside the selected song's
 ## details: its cover as a hero and as a soft backdrop, an accent colour taken from the cover, its
 ## contributors, characteristic and difficulty pickers, the difficulty's full stats, mod badges,
-## notes, the local best and Play. Covers, stats and the preview audio load on WorkerThreadPool
+## notes, the local best, Play, and Delete, which moves the song's folder to the Trash once the
+## player confirms (main.gd does it). Covers, stats and the preview audio load on WorkerThreadPool
 ## and are cached. The same Control fills the desktop window or a panel in VR, where the
 ## thumbstick scrolls with mouse-wheel events, so nothing depends on hover or a keyboard (search
 ## is a desktop extra).
@@ -14,6 +15,8 @@ signal song_installed(folder: String)
 ## A setting changed and was saved (a new songs folder also emits songs_dir_changed).
 signal settings_changed
 signal songs_dir_changed
+## The player confirmed moving `song`'s folder to the Trash.
+signal song_delete_requested(song: Song)
 ## Which avatar the headset should show beside the menu changed (`previewed_avatar`).
 signal avatar_preview_changed
 
@@ -211,6 +214,10 @@ var _notes: VBoxContainer
 var _notes_list: VBoxContainer
 var _best: Label
 var _play: Button
+var _delete_song: Button
+var _delete_confirm: HBoxContainer
+var _delete_question: Label
+var _confirming_delete: bool = false
 var _preview: AudioStreamPlayer
 var _preview_timer: Timer
 var _preview_tween: Tween
@@ -339,6 +346,72 @@ func previewed_avatar() -> String:
 	return NO_PREVIEW
 
 
+## Leaves the library without `song` (main.gd moved its folder to the Trash); the next song in
+## the list is selected in its place.
+func remove_song(song: Song) -> void:
+	if song == null:
+		return
+	var next: Song = null
+	var at := _shown.find(song)
+	if at >= 0 and _shown.size() > 1:
+		next = _shown[at + 1] if at + 1 < _shown.size() else _shown[at - 1]
+	for i in _songs.size():
+		if _songs[i].id() == song.id():
+			_songs.remove_at(i)
+			break
+	_rows.erase(song.id())
+	_thumbs.erase(song.id())
+	_cancel_delete()
+	if _song != null and _song.id() == song.id():
+		stop_preview()
+		_song = null
+	if not is_node_ready():
+		return
+	_populate()
+	if next != null and _song == null:
+		select_song(next)
+
+
+## Asks whether to move the selected song to the Trash, in place of Play.
+func ask_delete() -> void:
+	if _song == null:
+		return
+	_confirming_delete = true
+	_delete_question.text = "Move %s to the Trash?" % _song.title
+	_show_delete_state()
+
+
+## The Trash button the confirmation offers.
+func confirm_delete() -> void:
+	if not _confirming_delete or _song == null:
+		return
+	var song := _song
+	_cancel_delete()
+	song_delete_requested.emit(song)
+
+
+func is_confirming_delete() -> bool:
+	return _confirming_delete
+
+
+func _cancel_delete() -> void:
+	_confirming_delete = false
+	if _delete_confirm != null:
+		_show_delete_state()
+
+
+func _show_delete_state() -> void:
+	_delete_confirm.visible = _confirming_delete
+	_play.visible = not _confirming_delete
+	_delete_song.visible = not _confirming_delete and _song != null
+	(_best.get_parent() as Control).visible = not _confirming_delete
+	if _confirming_delete:
+		_best_medal.visible = false
+		_best_combo.visible = false
+	else:
+		_show_best()
+
+
 func _on_settings_saved() -> void:
 	_show_preview_mode()
 	if _page == "settings":
@@ -408,6 +481,8 @@ func select_song(song: Song) -> void:
 	if song == null:
 		return
 	var changed := _song == null or song.id() != _song.id()
+	if changed and _confirming_delete:
+		_cancel_delete()
 	if _song != null and _rows.has(_song.id()):
 		(_rows[_song.id()] as SongRow).set_selected(false)
 	_song = song
@@ -644,6 +719,7 @@ func _show_song() -> void:
 	_build_characteristic_tabs(names)
 	_build_difficulty_buttons()
 	_set_difficulty(_pick_difficulty(_difficulty_choices))
+	_delete_song.visible = not _confirming_delete
 
 
 func _show_nothing() -> void:
@@ -672,6 +748,7 @@ func _show_nothing() -> void:
 	_notes.visible = false
 	_show_best()
 	_play.disabled = true
+	_delete_song.visible = false
 	stop_preview()
 
 
@@ -923,6 +1000,8 @@ func _note(text: String, tint: Color, icon: String) -> Control:
 
 
 func _show_best() -> void:
+	if _confirming_delete:
+		return
 	var best := Scores.best(_song, _difficulty) if _song != null and _difficulty != null else {}
 	_best_medal.visible = not best.is_empty()
 	_best_combo.visible = bool(best.get("full_combo", false))
@@ -1989,8 +2068,47 @@ func _build_play_bar() -> Control:
 		_play_styles.append(style)
 	_play.disabled = true
 	_play.pressed.connect(play)
+	_delete_song = Style.tool_button("trash", "Move this song to the Trash", &"GlassButton")
+	_delete_song.name = "DeleteSong"
+	_delete_song.custom_minimum_size = Vector2(84, 84)
+	_delete_song.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_delete_song.visible = false
+	_delete_song.pressed.connect(ask_delete)
+	bar.add_child(_delete_song)
 	bar.add_child(_play)
+	bar.add_child(_build_delete_confirm())
 	return bar
+
+
+## "Move … to the Trash?" with the Trash and Keep buttons, in place of Play while asking.
+func _build_delete_confirm() -> HBoxContainer:
+	_delete_confirm = HBoxContainer.new()
+	_delete_confirm.name = "DeleteConfirm"
+	_delete_confirm.add_theme_constant_override("separation", 14)
+	_delete_confirm.visible = false
+	_delete_question = Style.label("", &"Strong")
+	_delete_question.custom_minimum_size.x = 360
+	_delete_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_delete_question.max_lines_visible = 2
+	_delete_question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_delete_confirm.add_child(_delete_question)
+	var trash := Style.action_button("trash", "Move to Trash", &"PrimaryButton", 28)
+	trash.name = "DeleteSongConfirm"
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		(trash.get_theme_stylebox(state) as StyleBoxFlat).bg_color = (
+			Style.CORE.lightened(0.12) if state == "hover" else Style.CORE)
+	for item: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color",
+			"font_hover_pressed_color"]:
+		trash.add_theme_color_override(item, Style.TEXT)
+	trash.custom_minimum_size = Vector2(260, 84)
+	trash.pressed.connect(confirm_delete)
+	_delete_confirm.add_child(trash)
+	var keep := Style.button("Keep", &"GlassButton")
+	keep.name = "DeleteSongKeep"
+	keep.custom_minimum_size = Vector2(130, 84)
+	keep.pressed.connect(_cancel_delete)
+	_delete_confirm.add_child(keep)
+	return _delete_confirm
 
 
 func _scroller() -> ScrollContainer:

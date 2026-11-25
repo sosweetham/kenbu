@@ -1,6 +1,7 @@
 ## Headless check of main.gd's scene flow: the library scan, menu music, play, pause from the menu
 ## button and from Escape, headset focus, restart, results with retry and back, a downloaded song
-## joining the library, quit, and an empty songs folder. Runs with
+## joining the library, the avatar shown beside the menu on the settings page (as in the headset,
+## KENBU_SHOWROOM), a song moved to the Trash (a stand-in Trash), quit, and an empty songs folder. Runs with
 ## --xr-mode off, so the rig is the desktop one; game.finished is emitted with a made-up result.
 ## Settings and scores go to scratch files in user://, removed afterwards.
 ##   godot --headless --xr-mode off --path . --script res://tests/flow_test.gd
@@ -40,6 +41,8 @@ var _song: Song = null
 var _difficulty: Difficulty = null
 var _old_game: Node = null
 var _old_game_id: int = 0
+## Folders the stand-in Trash was handed.
+var _trashed: PackedStringArray = PackedStringArray()
 
 
 func _initialize() -> void:
@@ -72,6 +75,7 @@ func _initialize() -> void:
 		["pause with Escape", _pause_with_escape],
 		["quit from the pause screen", _quit_from_pause_screen],
 		["freed games", _check_games_freed],
+		["a deleted song goes to the Trash and leaves the library", _delete_song],
 		["an empty songs folder opens the menu", _scan_empty_folder],
 	]
 	_step_started_ms = Time.get_ticks_msec()
@@ -173,6 +177,33 @@ func _check_showroom() -> bool:
 	_main.settings.save()
 	_main.menu.show_page("songs")
 	_expect(not showroom.visible, "the avatar beside the menu stays on the songs page")
+	return true
+
+
+## Delete asks first; Move to Trash hands the folder to the Trash, and the song leaves the library
+## and the list with another one selected. A folder outside the songs folder is never moved.
+func _delete_song() -> bool:
+	_main.trash = func(folder: String) -> Error:
+		_trashed.append(folder)
+		return OK
+	var song := _main.menu.selected_song()
+	var count := _main.songs.size()
+	_main.menu.ask_delete()
+	_expect(_main.menu.is_confirming_delete() and _trashed.is_empty(), "Delete did not ask first")
+	_main.menu.confirm_delete()
+	_expect(_trashed.size() == 1 and _trashed[0] == ProjectSettings.globalize_path(song.folder).simplify_path(),
+		"the Trash was handed %s for %s" % [_trashed, song.folder])
+	_expect(_main.songs.size() == count - 1 and not _main.songs.has(song)
+		and not _main.menu.shown_songs().has(song), "the deleted song is still in the library")
+	_expect(_main.menu.selected_song() != null and _main.menu.selected_song() != song,
+		"no other song is selected after the delete")
+	var stray := Song.new()
+	stray.title = "Stray"
+	stray.folder = OS.get_user_data_dir().path_join("not_a_song")
+	_main.delete_song(stray)
+	_expect(_trashed.size() == 1 and _main.notice_panel.is_shown(),
+		"a folder outside the songs folder was handed to the Trash")
+	_main.notice.action_pressed.emit()
 	return true
 
 
