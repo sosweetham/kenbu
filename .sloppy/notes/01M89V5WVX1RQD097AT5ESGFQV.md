@@ -8,7 +8,7 @@ tags:
   - xr
 title: "Kenbu's scene states: main.gd's State machine, and game.gd's Phase inside it"
 created: 2026-11-25T17:13:44.574Z
-updated: 2026-11-26T03:40:49.360Z
+updated: 2026-11-26T04:53:06.027Z
 ---
 
 <!-- block 01M89V5WVYP4ZAYP2XMTKWJEK7 -->
@@ -23,11 +23,11 @@ updated: 2026-11-26T03:40:49.360Z
   "title": "main.gd's State: through a song",
   "nodes": [
     {"id":"nzwa22mrdm9","type":"text","x":272,"y":0,"width":200,"height":80,"text":"Start: build, then scan","shape":"terminal","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nx3cbb91c2g","type":"text","x":272,"y":120,"width":200,"height":72,"text":"BROWSE: the song list","shape":"ellipse"},
-    {"id":"n7aymxeg11w","type":"text","x":272,"y":232,"width":200,"height":72,"text":"LOADING: map and audio","shape":"ellipse"},
-    {"id":"nyqv3921v6y","type":"text","x":272,"y":344,"width":200,"height":72,"text":"PLAYING","shape":"ellipse"},
-    {"id":"nmfjvnmg39j","type":"text","x":544,"y":344,"width":200,"height":72,"text":"RESULTS","shape":"ellipse"},
-    {"id":"n8yb9xtx3r8","type":"text","x":272,"y":456,"width":200,"height":72,"text":"PAUSED","shape":"ellipse"}
+    {"id":"nx3cbb91c2g","type":"text","x":272,"y":120,"width":200,"height":96,"text":"BROWSE: the song list","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q","seen":"240d68bc0c5e4e64"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DQVHTZN18Z2TDEMTZFV","seen":"5d30f3d5058d4856"}]},
+    {"id":"n7aymxeg11w","type":"text","x":272,"y":256,"width":200,"height":96,"text":"LOADING: map and audio","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P","seen":"ac6870d357271b2e"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DT62EQW0C4SFXMA075F","seen":"1d2f542fa76e5e04"}]},
+    {"id":"nyqv3921v6y","type":"text","x":272,"y":392,"width":200,"height":72,"text":"PLAYING","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
+    {"id":"nmfjvnmg39j","type":"text","x":544,"y":392,"width":200,"height":72,"text":"RESULTS","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKCDHQ7Y9F11YY7AHTVB","seen":"466e22a0d1327b36"}]},
+    {"id":"n8yb9xtx3r8","type":"text","x":272,"y":504,"width":200,"height":72,"text":"PAUSED","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]}
   ],
   "edges": [
     {"id":"n6mkkb9ga5q","fromNode":"n7aymxeg11w","fromSide":"bottom","toNode":"nyqv3921v6y","toSide":"top","toEnd":"arrow","label":"loaded"},
@@ -50,10 +50,10 @@ updated: 2026-11-26T03:40:49.360Z
   "id": "01M8AWXKZC5VV4M4219ESMVKDE",
   "title": "main.gd's State: leaving PAUSED and RESULTS",
   "nodes": [
-    {"id":"nmfhdxbse8t","type":"text","x":224,"y":0,"width":200,"height":72,"text":"BROWSE","shape":"ellipse"},
-    {"id":"nktym72rgc1","type":"text","x":0,"y":112,"width":200,"height":72,"text":"PAUSED","shape":"ellipse"},
-    {"id":"ntkjpdrn7ca","type":"text","x":448,"y":112,"width":200,"height":72,"text":"RESULTS","shape":"ellipse"},
-    {"id":"n14wy22c1t2","type":"text","x":224,"y":224,"width":200,"height":72,"text":"LOADING","shape":"ellipse"}
+    {"id":"nmfhdxbse8t","type":"text","x":224,"y":0,"width":200,"height":72,"text":"BROWSE","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q","seen":"240d68bc0c5e4e64"}]},
+    {"id":"nktym72rgc1","type":"text","x":0,"y":112,"width":200,"height":72,"text":"PAUSED","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
+    {"id":"ntkjpdrn7ca","type":"text","x":448,"y":112,"width":200,"height":72,"text":"RESULTS","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKCDHQ7Y9F11YY7AHTVB","seen":"466e22a0d1327b36"}]},
+    {"id":"n14wy22c1t2","type":"text","x":224,"y":224,"width":200,"height":72,"text":"LOADING","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P","seen":"ac6870d357271b2e"}]}
   ],
   "edges": [
     {"id":"nnyhnzfzznv","fromNode":"ntkjpdrn7ca","fromSide":"bottom","toNode":"n14wy22c1t2","toSide":"right","toEnd":"arrow","label":"retry"},
@@ -75,10 +75,10 @@ updated: 2026-11-26T03:40:49.360Z
   "title": "game.gd's Phase",
   "nodes": [
     {"id":"nwh26yn8g20","type":"text","x":0,"y":0,"width":200,"height":64,"text":"game.gd: one play","shape":"terminal","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
-    {"id":"n52jbtm5eh0","type":"text","x":0,"y":104,"width":200,"height":72,"text":"IDLE","shape":"ellipse"},
-    {"id":"n294kcrrdch","type":"text","x":0,"y":216,"width":200,"height":72,"text":"READY","shape":"ellipse"},
-    {"id":"n141r9bpvmf","type":"text","x":0,"y":328,"width":200,"height":72,"text":"PLAYING: runs _process","shape":"ellipse"},
-    {"id":"n8zcnmye1b9","type":"text","x":0,"y":440,"width":200,"height":72,"text":"DONE","shape":"ellipse"}
+    {"id":"n52jbtm5eh0","type":"text","x":0,"y":104,"width":200,"height":72,"text":"IDLE","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
+    {"id":"n294kcrrdch","type":"text","x":0,"y":216,"width":200,"height":72,"text":"READY","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
+    {"id":"n141r9bpvmf","type":"text","x":0,"y":328,"width":200,"height":96,"text":"PLAYING: runs _process","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M89V5WPBXQMRNB8G6Z1HKPCR","seen":"878968e25251faad"}]},
+    {"id":"n8zcnmye1b9","type":"text","x":0,"y":464,"width":200,"height":72,"text":"DONE","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]}
   ],
   "edges": [
     {"id":"n56pws05fnp","fromNode":"n141r9bpvmf","fromSide":"bottom","toNode":"n8zcnmye1b9","toSide":"top","toEnd":"arrow","label":"energy out, or the end"},
