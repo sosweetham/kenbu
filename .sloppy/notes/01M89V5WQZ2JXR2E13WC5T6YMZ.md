@@ -8,7 +8,7 @@ tags:
   - ui
 title: "Flow: a song, from the menu's Play to the saved score"
 created: 2026-11-25T17:13:44.447Z
-updated: 2026-11-26T03:40:49.358Z
+updated: 2026-11-26T04:02:10.859Z
 ---
 
 <!-- block 01M89V5WR0GJFZM5870AX6Q7KT -->
@@ -107,9 +107,9 @@ updated: 2026-11-26T03:40:49.358Z
 5. **Start.** [main.gd#\_start\_game](code:main.gd#L389-L415) reads `game_options`, sets an Automatic swing grace from `rig.input_lag()`, sizes the avatar, and calls `Game.new().start(...)`.
 6. **game.start.** [game/game.gd#start](code:game/game.gd#L105-L201) sets up the spawner ([game/spawner.gd#setup](code:game/spawner.gd#L258-L352)), the blades, the cutter and the clock; `_begin` ([game/game.gd#L322-L330](code:game/game.gd#L322-L330)) starts the clock.
 7. **Each frame.** [game/game.gd#\_process](code:game/game.gd#L277-L319): `t = clock.now()`, then `spawner.spawn_due(t)` ([game/spawner.gd#L390-L407](code:game/spawner.gd#L390-L407)) sets due objects FLYING.
-8. **Place and sweep.** `spawner.place(t)` ([game/spawner.gd#L419-L470](code:game/spawner.gd#L419-L470)), then `cutter.update(before, t)` ([game/cutter.gd#L254-L277](code:game/cutter.gd#L254-L277)) in sub-steps of at most 1/120 s.
-9. **Try the cut.** `_sweep` ([game/cutter.gd#L393-L401](code:game/cutter.gd#L393-L401)) → `_try_cut` ([L474-L484](code:game/cutter.gd#L474-L484)) → `_cut_at` ([L489-L551](code:game/cutter.gd#L489-L551)): the saber's colour, a tip speed of at least 1.5 m/s, and a direction within the arrow's angle.
-10. **How it lands.** All three right inside the good-cut box: `_apply_hits` ([game/cutter.gd#L824-L872](code:game/cutter.gd#L824-L872)) → `Rules.cut_score` → `score.good` ([game/score.gd#L34-L40](code:game/score.gd#L34-L40)). Otherwise, inside the smaller box: `score.bad_cut` ([game/score.gd#L50-L54](code:game/score.gd#L50-L54)). A note not cut by its time + 0.15 s + grace is missed: `_judge_misses` ([game/cutter.gd#L975-L993](code:game/cutter.gd#L975-L993)) → `score.miss`.
+8. **Place and sweep.** `spawner.place(t)` ([game/spawner.gd#L419-L470](code:game/spawner.gd#L419-L470)), then `cutter.update(before, t)` ([game/cutter.gd#L260-L283](code:game/cutter.gd#L260-L283)) in sub-steps of at most 1/120 s.
+9. **Try the cut.** `_sweep` ([game/cutter.gd#L399-L407](code:game/cutter.gd#L399-L407)) → `_try_cut` ([L480-L490](code:game/cutter.gd#L480-L490)) → `_cut_at` ([L495-L557](code:game/cutter.gd#L495-L557)): the saber's colour, a tip speed of at least 1.5 m/s, and a direction within the arrow's angle.
+10. **How it lands.** All three right inside the good-cut box: `_apply_hits` ([game/cutter.gd#L834-L883](code:game/cutter.gd#L834-L883)) → `Rules.cut_score` → `score.good` ([game/score.gd#L34-L40](code:game/score.gd#L34-L40)). Otherwise, inside the smaller box: `score.bad_cut` ([game/score.gd#L50-L54](code:game/score.gd#L50-L54)). A note not cut by its time + 0.15 s + grace is missed: `_judge_misses` ([game/cutter.gd#L989-L1007](code:game/cutter.gd#L989-L1007)) → `score.miss`.
 11. **Finish.** When energy is at zero or `t ≥ end_time` ([game/game.gd#L318](code:game/game.gd#L318-L318)), `_finish` ([game/game.gd#L333-L338](code:game/game.gd#L333-L338)) stops the clock and emits `finished(score.result)` ([game/score.gd#L77-L94](code:game/score.gd#L77-L94)).
 12. **Results.** [main.gd#\_on\_finished](code:main.gd#L542-L556) calls `Scores.record`, sets RESULTS and shows the results panel.
 13. **Saved.** [ui/scores.gd#record](code:ui/scores.gd#L23-L35) keeps the score only when it counts and beats the best.
