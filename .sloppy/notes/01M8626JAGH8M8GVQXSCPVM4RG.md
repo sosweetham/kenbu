@@ -9,7 +9,7 @@ tags:
   - timing
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: preload each other
     direction: both
 title: "game/: one play, from the audio clock to the judged cut"
 created: 2026-11-24T05:59:28.848Z
@@ -35,13 +35,13 @@ north: [[did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JA6BKE4
 
 Across folders, from the `preload`s and file reads between their components\:
 
-- used by [avatar/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAD7C9S5CY7BRMXXXEK): `avatar/avatar.gd` → `game/autoplay.gd`, `avatar/avatar.gd` → `game/layers.gd`, `avatar/solver.gd` → `game/autoplay.gd`, `avatar:motion` → `game/autoplay.gd` and 3 more
-- used by [Chroma, Heck and Noodle Extensions](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863554X92FN22N8HNM10881): `game/chroma` → `game/layers.gd`, `game/chroma` → `game/looks.gd`
-- used by [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `content/avatars` → `game/layers.gd`, `content/loader.gd` → `game/layers.gd`, `content/sabers` → `game/cutter.gd`, `content/sabers` → `game/layers.gd` and 2 more
-- uses [Chroma, Heck and Noodle Extensions](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863554X92FN22N8HNM10881): `game/arcs.gd` → `game/chroma`, `game/arcs.gd` → `game/heck`, `game/autoplay.gd` → `game/heck`, `game/cutter.gd` → `game/heck` and 6 more
-- uses [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `game/blade.gd` → `content/loader.gd`, `game/blade.gd` → `content/sabers`, `game/looks.gd` → `content/notes`, `game/spawner.gd` → `content/loader.gd` and 1 more
-- uses [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `game/arcs.gd` → `maps/points.gd`, `game/arcs.gd` → `maps:model`, `game/autoplay.gd` → `maps:model`, `game/cutter.gd` → `maps:model` and 8 more
-- used by [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `maps/chroma.gd` → `game/looks.gd`, `maps/loader.gd` → `game/space.gd`, `maps/stats.gd` → `game/rules.gd`, `maps/stats.gd` → `game/space.gd`
-- used by [spectator/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAKTBN34G6N13YVX1TZ): `spectator` → `game/layers.gd`
-- used by [ui/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPSXXHBVSTSRRKHBKM): `ui/menu.gd` → `game/looks.gd`, `ui/menu.gd` → `game/rules.gd`, `ui/settings.gd` → `game/looks.gd`
-- used by [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `xr/panel.gd` → `game/layers.gd`, `xr/rig.gd` → `game/layers.gd`
+- preloaded by [avatar/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAD7C9S5CY7BRMXXXEK): `avatar/avatar.gd` → `game/autoplay.gd`, `avatar/avatar.gd` → `game/layers.gd`, `avatar/solver.gd` → `game/autoplay.gd`, `avatar:motion` → `game/autoplay.gd` and 3 more
+- preloaded by [Chroma, Heck and Noodle Extensions](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863554X92FN22N8HNM10881): `game/chroma` → `game/layers.gd`, `game/chroma` → `game/looks.gd`
+- preloaded by [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `content/avatars` → `game/layers.gd`, `content/loader.gd` → `game/layers.gd`, `content/sabers` → `game/cutter.gd`, `content/sabers` → `game/layers.gd` and 2 more
+- preloads [Chroma, Heck and Noodle Extensions](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863554X92FN22N8HNM10881): `game/arcs.gd` → `game/chroma`, `game/arcs.gd` → `game/heck`, `game/autoplay.gd` → `game/heck`, `game/cutter.gd` → `game/heck` and 6 more
+- preloads [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `game/blade.gd` → `content/loader.gd`, `game/blade.gd` → `content/sabers`, `game/looks.gd` → `content/notes`, `game/spawner.gd` → `content/loader.gd` and 1 more
+- preloads [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `game/arcs.gd` → `maps/points.gd`, `game/arcs.gd` → `maps:model`, `game/autoplay.gd` → `maps:model`, `game/cutter.gd` → `maps:model` and 8 more
+- preloaded by [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `maps/chroma.gd` → `game/looks.gd`, `maps/loader.gd` → `game/space.gd`, `maps/stats.gd` → `game/rules.gd`, `maps/stats.gd` → `game/space.gd`
+- preloaded by [spectator/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAKTBN34G6N13YVX1TZ): `spectator` → `game/layers.gd`
+- preloaded by [ui/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPSXXHBVSTSRRKHBKM): `ui/menu.gd` → `game/looks.gd`, `ui/menu.gd` → `game/rules.gd`, `ui/settings.gd` → `game/looks.gd`
+- preloaded by [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `xr/panel.gd` → `game/layers.gd`, `xr/rig.gd` → `game/layers.gd`

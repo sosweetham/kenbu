@@ -10,10 +10,10 @@ links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC
-    label: uses
+    label: runs
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863556RQHNXKYYNFA57QGJ2
-    label: uses
+    label: runs through
     direction: to
 title: "scripts/: how Kenbu is run on the desktop and in VR, tested and built"
 created: 2026-11-24T05:59:28.850Z
@@ -37,5 +37,5 @@ north: [[did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JA6BKE4
 
 ## What it talks to
 
-- uses [OpenLoop](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863556RQHNXKYYNFA57QGJ2) — Kenbu's headset path on a Mac: OpenXR runtime and openloopd. `scripts/run-vr.sh:10` `exec "$openloop/scripts/run.sh" --release godot --path "$root" "$@"`
-- uses **main.gd** — Builds the menu, the rig and the play, and runs browse -> load -> play -> results with pause and headset focus. `project.godot:14` `run/main_scene=res://main.tscn`; `scripts/run-desktop.sh:3` § scripts/run-desktop.sh \[godot args...\]
+- runs through [OpenLoop](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863556RQHNXKYYNFA57QGJ2) — Kenbu's headset path on a Mac: OpenXR runtime and openloopd. `scripts/run-vr.sh:10` `exec "$openloop/scripts/run.sh" --release godot --path "$root" "$@"`
+- runs **main.gd** — Builds the menu, the rig and the play, and runs browse -> load -> play -> results with pause and headset focus. `project.godot:14` `run/main_scene=res://main.tscn`; `scripts/run-desktop.sh:3` § scripts/run-desktop.sh \[godot args...\]

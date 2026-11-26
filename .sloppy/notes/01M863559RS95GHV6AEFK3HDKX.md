@@ -7,21 +7,16 @@ tags:
   - decision
   - licensing
   - pipeline
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355N2M5YT8ZZ04NF7J8DV
-    label: reads and writes
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
+    label: runs, reads and writes
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86356492FJ2DHVBRV8G3X4Y
-    label: uses
+    label: runs
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355P36936EWGPB1E23VQ4
-    label: uses
-    direction: both
+    label: calls
+    direction: to
 title: "Kenbu reads BeatMods' Unity bundles itself and converts them on the player's machine; it never redistributes them"
 created: 2026-11-24T06:16:11.320Z
 updated: 2026-11-25T09:26:55.801Z
@@ -52,17 +47,7 @@ Installed content lives in `user://content/<type>/<md5>/`, keyed by the file's M
 ## What it talks to
 
 - reads and writes [the converted content folder, user://content](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355N2M5YT8ZZ04NF7J8DV) — A converted model: model.gltf, textures, sidecar.json, shaders.json. `content/loader.gd:31` `static var content_dir: String = user://content`; `content/loader.gd:116` `push_error("not a kenbu-import folder (format %d): %s" % [SIDECAR_FORMAT, dir])`
-- uses [content/materials.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355P36936EWGPB1E23VQ4) — Kenbu materials rebuilt from the sidecar: hand ports, SDK families, translated programs, marked guesses. `content/loader.gd:13` preloads `res://content/materials.gd`; `content/loader.gd:15` preloads `res://content/translated/translated.gd`
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `content/model.gd:15` preloads `res://game/layers.gd`
-- uses [tools/kenbu-import](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355N2M5YT8ZZ04NF7J8DV) — Converts BeatMods Unity bundles to glTF plus a sidecar.json. `content/loader.gd:17` `const IMPORTER: String = res://tools/bin/kenbu-import`; `content/loader.gd:367` `var started := OS.execute_with_pipe(tool, args, false)`
-- uses [tools/kenbu-shader](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86356492FJ2DHVBRV8G3X4Y) — Translates the models' Direct3D 11 bytecode into Godot shaders with a shaders.json index. `content/loader.gd:338` `return {"ok": false, "error": "kenbu-shader is not built (tools/kenbu-shader/build.sh)"}`
-- used by **avatar/avatar.gd**. `avatar/avatar.gd:21` preloads `res://content/loader.gd`; `avatar/avatar.gd:22` preloads `res://content/model.gd`
-- used by **content/avatars**. `content/avatars/avatars.gd:15` preloads `res://content/loader.gd`; `content/avatars/dynamic_bones.gd:25` preloads `res://content/model.gd`
-- used by **content/beatmods.gd**. `content/beatmods.gd:35` preloads `res://content/loader.gd`
-- used by **content/dynamic\_bone.gd**. `content/dynamic_bone.gd:30` preloads `res://content/space.gd`
-- used by [content/materials.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355P36936EWGPB1E23VQ4). `content/materials.gd:19` preloads `res://content/space.gd`
-- used by **content/notes**. `content/notes/note_set.gd:31` preloads `res://content/loader.gd`; `content/notes/note_set.gd:33` preloads `res://content/model.gd`
-- used by **content/sabers**. `content/sabers/asset.gd:20` preloads `res://content/model.gd`; `content/sabers/asset.gd:23` preloads `res://content/space.gd`
-- used by **game/blade.gd**. `game/blade.gd:18` preloads `res://content/space.gd`
-- used by **game/spawner.gd**. `game/wall_view.gd:9` preloads `res://content/space.gd`
-- used by **ui/settings.gd**. `ui/settings.gd:18` preloads `res://content/loader.gd`
+- calls [content/materials.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355P36936EWGPB1E23VQ4) — the materials rebuilt from the sidecar. `content/loader.gd:171` `Materials.build(entry, model.textures, infos)`
+- runs [tools/kenbu-import](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355N2M5YT8ZZ04NF7J8DV) — Converts BeatMods Unity bundles to glTF plus a sidecar.json. `content/loader.gd:17` `const IMPORTER: String = res://tools/bin/kenbu-import`; `content/loader.gd:367` `var started := OS.execute_with_pipe(tool, args, false)`
+- runs [tools/kenbu-shader](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86356492FJ2DHVBRV8G3X4Y) — Translates the models' Direct3D 11 bytecode into Godot shaders with a shaders.json index. `content/loader.gd:338` `return {"ok": false, "error": "kenbu-shader is not built (tools/kenbu-shader/build.sh)"}`
+- called by **content/beatmods.gd**. `content/beatmods.gd:220` `Loader.stop_conversions()`

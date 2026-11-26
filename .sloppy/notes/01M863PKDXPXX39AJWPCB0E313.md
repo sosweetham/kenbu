@@ -29,4 +29,4 @@ Foreground jobs start at once at high priority; background ones wait for a free 
 
 ## What it talks to
 
-- used by **ui/menu.gd**. `ui/menu.gd:33` preloads `res://ui/jobs.gd`; `ui/art_loader.gd:7` preloads `res://ui/jobs.gd`
+- called by **ui/menu.gd**. `ui/menu.gd:1618` `_jobs.add(work, done, background)`

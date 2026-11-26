@@ -37,10 +37,3 @@ The functions `rgb_to_hsv`, `_hsv_part` and `hsv_to_rgb` follow `Color.RGBToHSV`
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:144` § Chroma and Heck data (`maps/chroma.gd`, `maps/points.gd`, `maps/easing.gd`, `maps/event_boxes.gd`)
-- used by **game/arcs.gd**. `game/arcs.gd:22` preloads `res://maps/points.gd`
-- used by **game/chroma**. `game/chroma/stage.gd:20` preloads `res://maps/points.gd`; `game/chroma_tint.gd:9` preloads `res://maps/easing.gd`
-- used by **game/env**. `game/env/chroma_lights.gd:23` preloads `res://maps/easing.gd`
-- used by [game/heck](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8). `game/heck/animation.gd:13` preloads `res://maps/points.gd`; `game/heck/tracks.gd:11` preloads `res://maps/points.gd`
-- used by **game/spawner.gd**. `game/spawner.gd:31` preloads `res://maps/points.gd`
-- used by **maps/chroma.gd**. `maps/chroma.gd:18` preloads `res://maps/points.gd`; `maps/chroma.gd:19` preloads `res://maps/easing.gd`
-- used by **maps/noodle.gd**. `maps/noodle.gd:16` preloads `res://maps/points.gd`

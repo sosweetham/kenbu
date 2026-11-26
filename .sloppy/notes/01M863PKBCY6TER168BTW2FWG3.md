@@ -47,11 +47,3 @@ The file's header: "Sizes are for the 1600x1000 design canvas; in the headset th
 
 - reads **addons/lucide** — The Lucide icon set, data only. `ui/icons.gd:9` reads `res://addons/lucide/icons/`
 - reads **assets/ui** — The menu font, under the SIL OFL. `ui/style.gd:53` reads `res://assets/ui/fonts/Outfit.ttf`
-- used by **avatar/avatar.gd**. `avatar/showroom.gd:17` preloads `res://ui/style.gd`
-- used by **spectator**. `spectator/spectator.gd:13` preloads `res://ui/style.gd`
-- used by **ui/beatsaver\_tab.gd**. `ui/beatsaver_tab.gd:15` preloads `res://ui/style.gd`; `ui/beatsaver_tab.gd:16` preloads `res://ui/icons.gd`
-- used by **ui/calibration.gd**. `ui/calibration.gd:20` preloads `res://ui/style.gd`; `ui/calibration.gd:21` preloads `res://ui/icons.gd`
-- used by [ui/menu.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q). `ui/menu.gd:30` preloads `res://ui/style.gd`; `ui/menu.gd:31` preloads `res://ui/icons.gd`
-- used by **ui/models\_tab.gd**. `ui/models_tab.gd:24` preloads `res://ui/style.gd`; `ui/models_tab.gd:25` preloads `res://ui/icons.gd`
-- used by **ui/music.gd**. `ui/credits.gd:5` preloads `res://ui/style.gd`; `ui/credits.gd:6` preloads `res://ui/icons.gd`
-- used by [xr/panel.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555YXXEQKHKK7TZQ71VM). `xr/notice.gd:7` preloads `res://ui/style.gd`

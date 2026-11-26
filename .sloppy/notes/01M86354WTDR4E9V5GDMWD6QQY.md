@@ -8,22 +8,10 @@ tags:
   - noodle
   - xr
 links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
 edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
-    direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: reads
     direction: to
 title: "Rotation and the play frame: the lanes turn, Kenbu's world stays put, because a fixed horizon keeps turning comfortable"
 created: 2026-11-24T06:16:10.906Z
@@ -57,9 +45,6 @@ appearance:
 
 ## What it talks to
 
-- uses **game/heck** — Heck tracks, Noodle object animation and the player's moving frames, as pure functions of song time. `game/play_frame.gd:16` preloads `res://game/heck/frames.gd`
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `game/play_frame.gd:17` preloads `res://game/layers.gd`
-- uses **game/spawner.gd** — Every note, chain link, bomb and wall of a beatmap and the pooled views that show them in flight. `game/play_frame.gd:15` preloads `res://game/spawner.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/play_frame.gd:14` preloads `res://maps/beatmap.gd`
+- reads **game/spawner.gd** — the lane times the lanes turn by. `game/play_frame.gd:71` `spawner.lane_times`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:685` § Rotation and the play frame (`game/play_frame.gd`)
-- used by **game/game.gd**. `game/game.gd:22` preloads `res://game/play_frame.gd`
+- built by **game/game.gd**. `game/game.gd:128` `_play_frame = PlayFrame.new()`

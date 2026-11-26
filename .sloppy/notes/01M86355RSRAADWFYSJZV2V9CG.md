@@ -5,16 +5,6 @@ address: 1g2
 tags:
   - timing
   - ui
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863559RS95GHV6AEFK3HDKX
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863559RS95GHV6AEFK3HDKX
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
-    direction: to
 title: "Settings: one config file, and the sign of the latency offset says which way notes move"
 created: 2026-11-24T06:16:11.801Z
 updated: 2026-11-25T09:26:55.801Z
@@ -40,9 +30,5 @@ appearance:
 
 ## What it talks to
 
-- uses **content/loader.gd** — Runs kenbu-import/kenbu-shader on BeatMods bundles and loads the converted model in Unity's space. `ui/settings.gd:18` preloads `res://content/loader.gd`
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `ui/settings.gd:19` preloads `res://game/looks.gd`
-- used by **main.gd**. `main.gd:11` preloads `res://ui/settings.gd`
-- used by **spectator**. `spectator/spectator.gd:10` preloads `res://ui/settings.gd`
-- used by **tools\:motion**. `tools/motion_autoplay.gd:21` preloads `res://ui/settings.gd`
-- used by **ui/menu.gd**. `ui/menu.gd:28` preloads `res://ui/settings.gd`; `ui/settings_screen.gd:18` preloads `res://ui/settings.gd`
+- read and written by **main.gd**. `main.gd:160` `Settings.new(settings_path)`; `main.gd:513` `settings.save()`
+- read and written by **spectator**. `spectator/spectator.gd:125` `_settings.save()`

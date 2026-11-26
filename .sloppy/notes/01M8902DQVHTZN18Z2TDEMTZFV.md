@@ -9,10 +9,7 @@ links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: calls
     direction: to
 title: "maps/library.gd: the songs folder, one level per sub-folder with an info file"
 created: 2026-11-25T09:19:59.227Z
@@ -37,9 +34,8 @@ The songs folder is the one place maps live, shared by several readers and one w
 
 ## What it talks to
 
-- uses **maps/loader.gd** — Reads info and difficulty files of every format version into the map model, field by field with format defaults. `maps/library.gd:5` preloads `res://maps/loader.gd`
-- uses [the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P) — The shared, version-normalised model of a song folder, its difficulties and their objects. `maps/library.gd:4` preloads `res://maps/song.gd`
+- calls **maps/loader.gd** — reads each sub-folder's info file into a song. `maps/library.gd:15` `Loader.load_song(songs_dir.path_join(folder_name))`
 - read by **maps/loader.gd**. `maps/loader.gd:1758` `var bytes := FileAccess.get_file_as_bytes(path)`
 - read by **maps/media.gd**. `maps/media.gd:10` `var bytes := FileAccess.get_file_as_bytes(path)`
-- used by **main.gd**. `main.gd:18` preloads `res://maps/library.gd`
+- feeds the song list to **main.gd**. `main.gd:358` `out["songs"] = Library.scan(dir)`
 - written by **maps/beatsaver.gd**. `maps/beatsaver.gd:276` `if _songs_dir.is_empty() or DirAccess.make_dir_recursive_absolute(_songs_dir) != OK:`; `maps/beatsaver.gd:567` `if message.is_empty() and DirAccess.rename_absolute(part, target) != OK:`

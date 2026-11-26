@@ -40,12 +40,4 @@ Custom `_BPMChanges` are an editor grid only and are ignored, and event type 10 
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:267` § Beats to seconds (`maps/tempo.gd`)
-- used by **avatar:motion**. `avatar/synthetic.gd:17` preloads `res://maps/tempo.gd`
-- used by **game/env**. `game/env/light_boxes.gd:17` preloads `res://maps/tempo.gd`; `game/env/lights.gd:17` preloads `res://maps/tempo.gd`
-- used by **game/world.gd**. `game/world.gd:12` preloads `res://maps/tempo.gd`
-- used by **maps/chroma.gd**. `maps/chroma.gd:21` preloads `res://maps/tempo.gd`
-- used by [maps/event_boxes.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SCZCXYKYV8P1EKC16V). `maps/event_boxes.gd:15` preloads `res://maps/tempo.gd`
-- used by **maps/loader.gd**. `maps/loader.gd:11` preloads `res://maps/tempo.gd`
-- used by **maps/noodle.gd**. `maps/noodle.gd:18` preloads `res://maps/tempo.gd`
-- used by **maps/stats.gd**. `maps/stats.gd:9` preloads `res://maps/tempo.gd`
-- used by [the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P). `maps/beatmap.gd:13` preloads `res://maps/tempo.gd`
+- called by **maps/loader.gd**. `maps/loader.gd:736` `Tempo.from_bpm_changes(...)`; `maps/loader.gd:743` `Tempo.from_regions(...)`

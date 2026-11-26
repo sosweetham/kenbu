@@ -11,54 +11,42 @@ links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VQK5C07T049DQMEN80
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TWWBXAXWWABKPG2WVN
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DNFZVHQ4RHS99C37MK0
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WTDR4E9V5GDMWD6QQY
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WKA372FQ50H8YZ747B
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354X1ZJM58KJJ1MHVN2VW
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VQK5C07T049DQMEN80
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TWWBXAXWWABKPG2WVN
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DNFZVHQ4RHS99C37MK0
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WTDR4E9V5GDMWD6QQY
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WKA372FQ50H8YZ747B
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: builds, feeds the beatmap
     direction: to
 title: "game/game.gd: the root of one play, built in code and run off the song clock"
 created: 2026-11-25T09:19:59.062Z
@@ -86,17 +74,14 @@ appearance:
 
 ## What it talks to
 
-- uses **game/autoplay.gd** — Desktop autoplay: EXACT for tests, HUMAN for a planned body, in each object's own frame. `game/game.gd:20` preloads `res://game/autoplay.gd`
-- uses **game/blade.gd** — The blades, and what happens when they touch: haptic knock and sparks. `game/game.gd:16` preloads `res://game/blade.gd`
-- uses **game/clock.gd** — Song time from the audio hardware clock. `game/game.gd:13` preloads `res://game/clock.gd`
-- uses **game/cutter.gd** — Judges blade sweeps against notes, chain links and bombs; reports judgements and leaves debris. `game/game.gd:17` preloads `res://game/cutter.gd`; `game/game.gd:24` preloads `res://game/debris.gd`
-- uses **game/heck** — Heck tracks, Noodle object animation and the player's moving frames, as pure functions of song time. `game/game.gd:23` preloads `res://game/heck/frames.gd`
-- uses **game/hud.gd** — The play's read-outs kept clear of the lanes. `game/game.gd:19` preloads `res://game/hud.gd`
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `game/game.gd:14` preloads `res://game/looks.gd`; `game/game.gd:21` preloads `res://game/track.gd`
-- uses **game/play\_frame.gd** — Where a play stands and which way it faces as the map turns and moves it. `game/game.gd:22` preloads `res://game/play_frame.gd`
-- uses **game/rules.gd** — Kenbu's scoring, multiplier, energy and rank rules, and one play's running score. `game/game.gd:11` preloads `res://game/rules.gd`; `game/game.gd:18` preloads `res://game/score.gd`
-- uses **game/sfx.gd** — Synthesised judgement sounds played where each object was. `game/game.gd:25` preloads `res://game/sfx.gd`
-- uses **game/space.gd** — Where the grid sits in the world, cut-direction vectors, and how far ahead objects spawn. `game/game.gd:12` preloads `res://game/space.gd`
-- uses **game/spawner.gd** — Every note, chain link, bomb and wall of a beatmap and the pooled views that show them in flight. `game/game.gd:15` preloads `res://game/spawner.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/game.gd:8` preloads `res://maps/song.gd`; `game/game.gd:9` preloads `res://maps/difficulty.gd`
-- used by **main.gd**. `main.gd:24` preloads `res://game/game.gd`
+- builds **game/autoplay.gd** — only when the options ask for autoplay. `game/game.gd:144` `_autoplay = Autoplay.new()`
+- builds **game/blade.gd** — one blade per hand, on the rig's grips. `game/game.gd:164` `var blade := Blade.new()`
+- builds **game/clock.gd** — song time from the audio hardware clock. `game/game.gd:185` `_clock = Clock.new(_player)`
+- builds **game/cutter.gd** — handed the spawner, the blades and the score. `game/game.gd:169` `_cutter = Cutter.new()`; `game/game.gd:170` `_cutter.setup(_spawner, _blades, _score, ...)`
+- builds **game/hud.gd** — on the play frame's lane. `game/game.gd:152` `_hud = Hud.new()`
+- builds **game/looks.gd** — the palette, meshes and materials one play shares. `game/game.gd:122` `_looks = Looks.new(difficulty, options)`
+- builds **game/play\_frame.gd** — where the play stands and faces. `game/game.gd:128` `_play_frame = PlayFrame.new()`
+- builds **game/score.gd** — the play's running score under Kenbu's rules. `game/game.gd:158` `_score = Score.new(_perfect_run(), no_fail)`
+- builds **game/sfx.gd** — the judgement sounds the cutter plays. `game/game.gd:174` `var sfx := Sfx.new()`
+- builds **game/spawner.gd** and feeds it the beatmap. `game/game.gd:123` `_spawner = Spawner.new()`; `game/game.gd:125` `_spawner.setup(beatmap, difficulty, _looks, ...)`
+- fed the beatmap and audio by **main.gd**. `main.gd:405` `game.start(_song, _difficulty, beatmap, audio, rig, _options)`; `main.gd:404` `game.finished.connect(_on_finished)`

@@ -7,15 +7,6 @@ tags:
   - decision
   - ui
   - xr
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKBCY6TER168BTW2FWG3
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKBCY6TER168BTW2FWG3
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8635573RMT9PEZV0BKQPRC4
-    label: uses
-    direction: to
 title: "Body calibration: a guided T-pose whose ways out need a 0.8 s hold, because a T can rest a laser on them"
 created: 2026-11-24T06:16:11.630Z
 updated: 2026-11-25T09:26:55.801Z
@@ -47,12 +38,3 @@ Its ways out (Skip for now, Cancel, Don't ask again) act only after the trigger 
 The settings page in the headset, with Calibrate body, the measured height and the blade angle stepper\:
 
 ![The settings page in a Quest 3: latency, Calibrate body and Measure for the player's height, the blade angle at 20°, with the avatar standing beside it](media/01M86369E1FQ2SF1FRG4KQ472M.jpg)
-
-<!-- block 01M8902FCYTRFQYQF4VF7JM0GJ -->
-
-## What it talks to
-
-- uses **ui/style.gd** — The menu look shared by every screen (palette, type scale, font, minimum sizes) and Lucide icons. `ui/calibration.gd:20` preloads `res://ui/style.gd`; `ui/calibration.gd:21` preloads `res://ui/icons.gd`
-- uses [xr/stature.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8635573RMT9PEZV0BKQPRC4) — The player's eye height and arm span from tracking, and the guided T-pose measurement. `ui/calibration.gd:19` preloads `res://xr/tpose.gd`; `ui/calibration.gd:127` preloads `res://xr/tpose.gd`
-- used by **main.gd**. `main.gd:17` preloads `res://ui/calibration.gd`
-- used by **ui/menu.gd**. `ui/settings_screen.gd:21` preloads `res://ui/calibration.gd`

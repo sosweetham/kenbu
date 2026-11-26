@@ -11,11 +11,11 @@ links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DQVHTZN18Z2TDEMTZFV
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
 edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
-    label: constrains
-    direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DQVHTZN18Z2TDEMTZFV
     label: writes
+    direction: to
+  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
+    label: constrains
     direction: to
 title: "BeatSaver client: no account, throttled requests, a generic User-Agent, and installs named like the library"
 created: 2026-11-24T06:16:10.838Z
@@ -49,5 +49,6 @@ BeatSaver documents no rate limit; the throttle is Kenbu being a light user of a
 ## What it talks to
 
 - writes **The songs folder** — Custom-level folders the library lists, the loader reads and BeatSaver installs into. `maps/beatsaver.gd:276` `if _songs_dir.is_empty() or DirAccess.make_dir_recursive_absolute(_songs_dir) != OK:`; `maps/beatsaver.gd:567` `if message.is_empty() and DirAccess.rename_absolute(part, target) != OK:`
+- loaded by **main.gd**. `main.gd:828` `_make_part(BEATSAVER_CLIENT, "BeatSaver")`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:1227` § BeatSaver browser (`maps/beatsaver.gd`, `ui/`)
-- used by [ui/beatsaver\_tab.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355TZ4CS94M9RB6GHMY89). `ui/beatsaver_tab.gd:12` preloads `res://maps/beatsaver.gd`
+- called by [ui/beatsaver\_tab.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355TZ4CS94M9RB6GHMY89). `ui/beatsaver_tab.gd:461` `_client.set_songs_dir(songs_dir)`

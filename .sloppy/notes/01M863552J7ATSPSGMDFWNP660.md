@@ -12,6 +12,9 @@ edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C
     label: constrains
     direction: to
+  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863553CSTSBSN3F0PCECNF3
+    label: constrains
+    direction: to
 title: "The cut direction is the blade tip's own motion, as the game takes it"
 created: 2026-11-24T06:16:11.090Z
 updated: 2026-11-25T09:20:07.810Z

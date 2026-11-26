@@ -5,24 +5,6 @@ address: 1b15
 tags:
   - gameplay
   - ui
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-    label: uses
-    direction: to
 title: "game/hud.gd: the play's read-outs, standing beside the runway and clear of the lanes"
 created: 2026-11-25T09:19:59.151Z
 updated: 2026-11-25T09:26:55.801Z
@@ -48,8 +30,4 @@ appearance:
 
 ## What it talks to
 
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `game/hud.gd:11` preloads `res://game/layers.gd`
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `game/hud.gd:13` preloads `res://game/palette.gd`
-- uses **game/rules.gd** — Kenbu's scoring, multiplier, energy and rank rules, and one play's running score. `game/hud.gd:10` preloads `res://game/rules.gd`
-- uses **game/space.gd** — Where the grid sits in the world, cut-direction vectors, and how far ahead objects spawn. `game/hud.gd:12` preloads `res://game/space.gd`
-- used by **game/game.gd**. `game/game.gd:19` preloads `res://game/hud.gd`
+- built by **game/game.gd**. `game/game.gd:152` `_hud = Hud.new()`

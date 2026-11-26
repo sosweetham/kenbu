@@ -5,12 +5,6 @@ address: 1g8
 tags:
   - gameplay
   - ui
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
-    direction: to
 title: "Best scores are kept on this machine per song, characteristic and difficulty; failed and autoplayed runs never count"
 created: 2026-11-24T06:25:42.798Z
 updated: 2026-11-25T09:26:55.801Z
@@ -40,6 +34,5 @@ README § "Where Kenbu keeps its data": settings, scores, BeatMods downloads and
 
 ## What it talks to
 
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `ui/scores.gd:6` preloads `res://maps/song.gd`; `ui/scores.gd:7` preloads `res://maps/difficulty.gd`
-- used by **main.gd**. `main.gd:12` preloads `res://ui/scores.gd`
-- used by **ui/menu.gd**. `ui/menu.gd:29` preloads `res://ui/scores.gd`; `ui/results.gd:13` preloads `res://ui/scores.gd`
+- fed the result by **main.gd**. `main.gd:549` `Scores.record(_song, _difficulty, outcome)`
+- read by **ui/menu.gd**. `ui/menu.gd:1005` `Scores.best(_song, _difficulty)`

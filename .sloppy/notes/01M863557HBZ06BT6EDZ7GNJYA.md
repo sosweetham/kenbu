@@ -8,10 +8,9 @@ tags:
   - invariant
 links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863559E2MTH00G9D5EF7KPC
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354X1ZJM58KJJ1MHVN2VW
 edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354X1ZJM58KJJ1MHVN2VW
-    label: uses
+  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863559E2MTH00G9D5EF7KPC
+    label: falls short in
     direction: to
 title: "The avatar's bones are rigid and each hand holds its grip of the same frame exactly"
 created: 2026-11-24T06:16:11.250Z
@@ -42,8 +41,4 @@ When a grip is out of reach the body moves, not the bones: [A grip beyond reach 
 
 ## What it talks to
 
-- uses [avatar/avatar.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863558EBWD46ZHRWDDV4EQG) — The player's humanoid body: model, bones by role, per-avatar settings, the showroom beside the menu. `avatar/solver.gd:25` preloads `res://avatar/humanoid.gd`; `avatar/solver.gd:26` preloads `res://avatar/settings.gd`
-- uses **game/autoplay.gd** — Desktop autoplay: EXACT for tests, HUMAN for a planned body, in each object's own frame. `avatar/solver.gd:27` preloads `res://game/autoplay.gd`
-- used by [avatar/avatar.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863558EBWD46ZHRWDDV4EQG). `avatar/avatar.gd:17` preloads `res://avatar/solver.gd`
-- used by **avatar\:motion**. `avatar/playback.gd:9` preloads `res://avatar/solver.gd`
-- used by **content/avatars**. `content/avatars/dynamic_bones.gd:28` preloads `res://avatar/solver.gd`
+- fed poses by **avatar/avatar.gd**. `avatar/avatar.gd:585` `body_solver.set_targets(...)`

@@ -24,6 +24,4 @@ The desktop preview uses the height setting and the human span; the headset with
 
 ## What it talks to
 
-- used by **avatar/avatar.gd**. `avatar/avatar.gd:19` preloads `res://xr/tpose.gd`
-- used by **main.gd**. `main.gd:31` preloads `res://xr/stature.gd`
-- used by [ui/calibration.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355KEDEKV3G2PJMBN5XP1). `ui/calibration.gd:19` preloads `res://xr/tpose.gd`; `ui/calibration.gd:127` preloads `res://xr/tpose.gd`
+- fed head and grip poses by **main.gd**. `main.gd:455` `stature.track(rig.head().transform, delta)`; `main.gd:457` `stature.reach(...)`

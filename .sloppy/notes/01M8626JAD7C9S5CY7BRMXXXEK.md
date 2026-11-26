@@ -7,19 +7,19 @@ tags:
   - avatar
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E
-    label: uses
+    label: preload each other
     direction: both
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAGH8M8GVQXSCPVM4RG
-    label: uses
+    label: preloads
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: preloads
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPSXXHBVSTSRRKHBKM
-    label: uses
+    label: preloads
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG
-    label: uses
+    label: preloads
     direction: to
 title: "avatar/: a body that holds the blades exactly and moves like a person to reach them"
 created: 2026-11-24T05:59:28.845Z
@@ -45,9 +45,9 @@ north: [[did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JA6BKE4
 
 Across folders, from the `preload`s and file reads between their components\:
 
-- uses [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `avatar/avatar.gd` → `content/avatars`, `avatar/avatar.gd` → `content/loader.gd`
-- uses [game/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAGH8M8GVQXSCPVM4RG): `avatar/avatar.gd` → `game/autoplay.gd`, `avatar/avatar.gd` → `game/layers.gd`, `avatar/solver.gd` → `game/autoplay.gd`, `avatar:motion` → `game/autoplay.gd` and 3 more
-- uses [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `avatar:motion` → `maps/tempo.gd`, `avatar:motion` → `maps:model`
-- uses [ui/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPSXXHBVSTSRRKHBKM): `avatar/avatar.gd` → `ui/style.gd`
-- uses [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `avatar/avatar.gd` → `xr/stature.gd`
-- used by [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `content/avatars` → `avatar/avatar.gd`, `content/avatars` → `avatar/solver.gd`
+- preloads [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `avatar/avatar.gd` → `content/avatars`, `avatar/avatar.gd` → `content/loader.gd`
+- preloads [game/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAGH8M8GVQXSCPVM4RG): `avatar/avatar.gd` → `game/autoplay.gd`, `avatar/avatar.gd` → `game/layers.gd`, `avatar/solver.gd` → `game/autoplay.gd`, `avatar:motion` → `game/autoplay.gd` and 3 more
+- preloads [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `avatar:motion` → `maps/tempo.gd`, `avatar:motion` → `maps:model`
+- preloads [ui/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPSXXHBVSTSRRKHBKM): `avatar/avatar.gd` → `ui/style.gd`
+- preloads [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `avatar/avatar.gd` → `xr/stature.gd`
+- preloaded by [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `content/avatars` → `avatar/avatar.gd`, `content/avatars` → `avatar/solver.gd`

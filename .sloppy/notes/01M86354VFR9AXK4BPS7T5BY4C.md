@@ -7,41 +7,13 @@ tags:
   - decision
   - gameplay
 links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354X1ZJM58KJJ1MHVN2VW
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VQK5C07T049DQMEN80
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WKA372FQ50H8YZ747B
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
 edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354X1ZJM58KJJ1MHVN2VW
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VQK5C07T049DQMEN80
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
+  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WKA372FQ50H8YZ747B
+    label: feeds judgements
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354WKA372FQ50H8YZ747B
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: feeds judgements
     direction: to
 title: "Notes are judged against the game's two hidden boxes turned to the cut direction, not against their drawn shapes"
 created: 2026-11-24T06:16:10.863Z
@@ -82,15 +54,9 @@ The cutter tests a sweep on planes across the boxes: the note's middle (whose tr
 
 ## What it talks to
 
-- uses **game/autoplay.gd** — Desktop autoplay: EXACT for tests, HUMAN for a planned body, in each object's own frame. `game/cutter.gd:44` preloads `res://game/autoplay.gd`
-- uses **game/blade.gd** — The blades, and what happens when they touch: haptic knock and sparks. `game/cutter.gd:41` preloads `res://game/blade.gd`; `game/cutter.gd:47` preloads `res://game/clash.gd`
-- uses **game/heck** — Heck tracks, Noodle object animation and the player's moving frames, as pure functions of song time. `game/cutter.gd:39` preloads `res://game/heck/animation.gd`
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `game/debris.gd:10` preloads `res://game/layers.gd`
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `game/cutter.gd:45` preloads `res://game/looks.gd`; `game/debris.gd:9` preloads `res://game/looks.gd`
-- uses [game/rules.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5) — Kenbu's scoring, multiplier, energy and rank rules, and one play's running score. `game/cutter.gd:37` preloads `res://game/rules.gd`; `game/cutter.gd:42` preloads `res://game/score.gd`
-- uses **game/sfx.gd** — Synthesised judgement sounds played where each object was. `game/cutter.gd:46` preloads `res://game/sfx.gd`
-- uses **game/spawner.gd** — Every note, chain link, bomb and wall of a beatmap and the pooled views that show them in flight. `game/cutter.gd:40` preloads `res://game/spawner.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/cutter.gd:38` preloads `res://maps/beatmap.gd`
+- fed blade sweeps by **game/blade.gd**. `game/game.gd:170` `_cutter.setup(_spawner, _blades, ...)`; `game/cutter.gd:282` `_blades[0].base, _blades[0].tip, ...`
+- feeds judgements to **game/score.gd** — good, bad, missed, bomb. `game/cutter.gd:860` `_score.bad_cut()`; `game/cutter.gd:867` `_score.good(points)`; `game/cutter.gd:1001` `_score.miss()`
+- feeds judgements to **game/sfx.gd** — a sound where each object was. `game/cutter.gd:1012` `sfx.play(kind, at, time)`
+- fed objects in flight by **game/spawner.gd**. `game/cutter.gd:293` `for i in _spawner.active_count`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:463` § Swing grace (`game/cutter.gd` `grace`, `xr/stream_latency.gd`); `docs/ARCHITECTURE.md:492` § Turned, moved and fake objects: judging and autoplay (`game/cutter.gd`, `game/autoplay.gd`, `game/autoplay_frames.gd`)
-- used by **content/sabers**. `content/sabers/feed.gd:26` preloads `res://game/cutter.gd`
-- used by **game/game.gd**. `game/game.gd:17` preloads `res://game/cutter.gd`; `game/game.gd:24` preloads `res://game/debris.gd`
+- built by **game/game.gd**. `game/game.gd:169` `_cutter = Cutter.new()`; `game/game.gd:170` `_cutter.setup(_spawner, _blades, _score, ...)`

@@ -6,19 +6,6 @@ tags:
   - decision
   - ui
   - xr
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8635557FXZSN2EG71M5KSWJ
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKBCY6TER168BTW2FWG3
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8635557FXZSN2EG71M5KSWJ
-    label: uses
-    direction: to
 title: Panels stand at one fixed spot of the play space and pointers cast their own ray
 created: 2026-11-24T06:16:11.198Z
 updated: 2026-11-25T09:26:55.801Z
@@ -39,12 +26,3 @@ Panels stand at one fixed spot (`main.gd` `_panel_place`): ahead of the play spa
 ## Why their own ray
 
 Physics picking is off in stereo, so pointers cast their own ray; `push_input` is main-thread only ([Godot 4.7.2 engine facts Kenbu's XR relies on, verified](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863556EJ8JJV2GQZ1R4Y5DQ)). UI screens are sized for a 1600×1000 canvas and used directly on the desktop and inside a panel in VR ([The menu: one 1600×1000 canvas used directly on the desktop and inside a panel in the headset](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q)).
-
-<!-- block 01M8902FCZKK1AARN0HNA0R31B -->
-
-## What it talks to
-
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `xr/panel.gd:9` preloads `res://game/layers.gd`
-- uses [ui/style.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKBCY6TER168BTW2FWG3) — The menu look shared by every screen (palette, type scale, font, minimum sizes) and Lucide icons. `xr/notice.gd:7` preloads `res://ui/style.gd`
-- uses **xr/rig.gd** — The player's head and hands; the headset renders in its own SubViewport. `xr/panel.gd:8` preloads `res://xr/rig.gd`
-- used by **main.gd**. `main.gd:32` preloads `res://xr/panel.gd`; `main.gd:33` preloads `res://xr/notice.gd`

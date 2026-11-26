@@ -8,25 +8,13 @@ tags:
   - tests
 links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VQK5C07T049DQMEN80
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VQK5C07T049DQMEN80
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-    label: uses
+    label: feeds blade poses
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: reads
     direction: to
 title: "Desktop autoplay has two styles: EXACT for the tests, HUMAN for a body that plays the preview"
 created: 2026-11-24T06:16:10.913Z
@@ -61,16 +49,8 @@ HUMAN autoplay is calm but slower than a player (hand speed p50 0.7 to 1.15 m/s 
 
 ## What it talks to
 
-- uses **game/blade.gd** — The blades, and what happens when they touch: haptic knock and sparks. `game/autoplay.gd:36` preloads `res://game/blade.gd`
-- uses **game/heck** — Heck tracks, Noodle object animation and the player's moving frames, as pure functions of song time. `game/autoplay.gd:39` preloads `res://game/heck/frames.gd`; `game/autoplay_frames.gd:15` preloads `res://game/heck/frames.gd`
-- uses **game/space.gd** — Where the grid sits in the world, cut-direction vectors, and how far ahead objects spawn. `game/autoplay.gd:34` preloads `res://game/space.gd`; `game/autoplay_frames.gd:14` preloads `res://game/space.gd`
-- uses **game/spawner.gd** — Every note, chain link, bomb and wall of a beatmap and the pooled views that show them in flight. `game/autoplay.gd:35` preloads `res://game/spawner.gd`; `game/autoplay_frames.gd:13` preloads `res://game/spawner.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/autoplay.gd:38` preloads `res://maps/beatmap.gd`; `game/autoplay_frames.gd:12` preloads `res://maps/beatmap.gd`
+- feeds blade poses to **game/blade.gd** under autoplay. `game/game.gd:296` `blade.place(_autoplay.out_pose, _autoplay.out_velocity)`
+- reads **game/spawner.gd** — the objects it plans the blades through. `game/autoplay.gd:311` `_njs = spawner.njs`; `game/autoplay.gd:313` `spawner.kinds.size()`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:492` § Turned, moved and fake objects: judging and autoplay (`game/cutter.gd`, `game/autoplay.gd`, `game/autoplay_frames.gd`)
-- used by [avatar/avatar.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863558EBWD46ZHRWDDV4EQG). `avatar/avatar.gd:20` preloads `res://game/autoplay.gd`
-- used by **avatar/solver.gd**. `avatar/solver.gd:27` preloads `res://game/autoplay.gd`
-- used by **avatar\:motion**. `avatar/playback.gd:10` preloads `res://game/autoplay.gd`; `avatar/synthetic.gd:11` preloads `res://game/autoplay.gd`
-- used by **game/cutter.gd**. `game/cutter.gd:44` preloads `res://game/autoplay.gd`
-- used by **game/game.gd**. `game/game.gd:20` preloads `res://game/autoplay.gd`
-- used by **main.gd**. `main.gd:26` preloads `res://game/autoplay.gd`
-- used by **tools\:motion**. `tools/motion_autoplay.gd:14` preloads `res://game/autoplay.gd`
+- feeds the planned head to **avatar/avatar.gd**. `avatar/avatar.gd:574` `head = Autoplay.body_head`
+- built by **game/game.gd**. `game/game.gd:144` `_autoplay = Autoplay.new()`

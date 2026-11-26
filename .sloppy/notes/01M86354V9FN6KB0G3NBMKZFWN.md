@@ -37,12 +37,3 @@ Every note, bomb and link of a Noodle map rests at Noodle's row height (`space.n
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:275` § Jump (`game/jump.gd`); `docs/ARCHITECTURE.md:300` § Space (`game/space.gd`)
-- used by **game/arcs.gd**. `game/arcs.gd:18` preloads `res://game/space.gd`; `game/arcs.gd:23` preloads `res://game/jump.gd`
-- used by **game/autoplay.gd**. `game/autoplay.gd:34` preloads `res://game/space.gd`; `game/autoplay_frames.gd:14` preloads `res://game/space.gd`
-- used by **game/game.gd**. `game/game.gd:12` preloads `res://game/space.gd`
-- used by **game/hud.gd**. `game/hud.gd:12` preloads `res://game/space.gd`
-- used by [game/looks.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP). `game/track.gd:6` preloads `res://game/space.gd`
-- used by **game/spawner.gd**. `game/spawner.gd:23` preloads `res://game/jump.gd`; `game/spawner.gd:24` preloads `res://game/space.gd`
-- used by **game/world.gd**. `game/world.gd:13` preloads `res://game/space.gd`
-- used by **maps/loader.gd**. `maps/loader.gd:12` preloads `res://game/space.gd`
-- used by **maps/stats.gd**. `maps/stats.gd:10` preloads `res://game/jump.gd`

@@ -8,18 +8,6 @@ tags:
   - lighting
   - maps
   - performance
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
-    label: uses
-    direction: both
 title: "Lighting events: which types are lights, legacy Chroma colours in any map, and event boxes decoded only on request"
 created: 2026-11-24T06:16:10.796Z
 updated: 2026-11-25T09:26:55.801Z
@@ -46,9 +34,5 @@ Nothing but the event-box lights needs them, and decoding the library's 310,000 
 
 ## What it talks to
 
-- uses **maps/loader.gd** — Reads info and difficulty files of every format version into the map model, field by field with format defaults. `maps/event_boxes.gd:14` preloads `res://maps/reader.gd`
-- uses [maps/tempo.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91) — Piecewise-linear beat <-> seconds for one difficulty from the tempo source each form uses. `maps/event_boxes.gd:15` preloads `res://maps/tempo.gd`
-- uses [the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P) — The shared, version-normalised model of a song folder, its difficulties and their objects. `maps/event_boxes.gd:13` preloads `res://maps/beatmap.gd`
+- called by **maps/loader.gd**. `maps/loader.gd:1242` `EventBoxes.read_v3(...)`; `maps/loader.gd:1268` `EventBoxes.read_v4(...)`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:144` § Chroma and Heck data (`maps/chroma.gd`, `maps/points.gd`, `maps/easing.gd`, `maps/event_boxes.gd`)
-- used by **game/env**. `game/env/light_boxes.gd:19` preloads `res://maps/event_boxes.gd`
-- used by **maps/loader.gd**. `maps/loader.gd:16` preloads `res://maps/event_boxes.gd`

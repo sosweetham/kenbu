@@ -10,31 +10,6 @@ tags:
   - format
   - heck
   - maps
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SZ365HYC633YMK1CSQ
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354R6T4H8EE2Y70NBM7M5
-    label: uses
-    direction: both
 title: "Chroma and Heck data are read only where the mods would read them, and converted once at load"
 created: 2026-11-24T06:16:10.809Z
 updated: 2026-11-25T09:26:55.801Z
@@ -66,11 +41,5 @@ Kenbu plays Chroma "as the mod's own code does, at Heck `3bbcaf67` (MIT; files c
 
 ## What it talks to
 
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `maps/chroma.gd:22` preloads `res://game/palette.gd`
-- uses **maps/loader.gd** — Reads info and difficulty files of every format version into the map model, field by field with format defaults. `maps/chroma.gd:20` preloads `res://maps/reader.gd`
-- uses [maps/noodle.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SZ365HYC633YMK1CSQ) — Reads Noodle Extensions object data as Noodle's constructors read it. `maps/chroma.gd:23` preloads `res://maps/noodle.gd`
-- uses **maps/points.gd** — Compiled Heck point definitions and easings, sampled without allocation. `maps/chroma.gd:18` preloads `res://maps/points.gd`; `maps/chroma.gd:19` preloads `res://maps/easing.gd`
-- uses **maps/tempo.gd** — Piecewise-linear beat <-> seconds for one difficulty from the tempo source each form uses. `maps/chroma.gd:21` preloads `res://maps/tempo.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `maps/chroma.gd:16` preloads `res://maps/beatmap.gd`; `maps/chroma.gd:17` preloads `res://maps/difficulty.gd`
+- called by **maps/loader.gd**. `maps/loader.gd:263` `Chroma.create(beatmap, difficulty, form == 2, reader, top, beatmap.chroma, beatmap.noodle)`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:144` § Chroma and Heck data (`maps/chroma.gd`, `maps/points.gd`, `maps/easing.gd`, `maps/event_boxes.gd`); `docs/ARCHITECTURE.md:969` § Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`)
-- used by **maps/loader.gd**. `maps/loader.gd:14` preloads `res://maps/chroma.gd`

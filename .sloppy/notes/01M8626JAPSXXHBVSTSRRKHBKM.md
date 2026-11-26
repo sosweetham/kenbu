@@ -7,13 +7,13 @@ tags:
   - ui
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAGH8M8GVQXSCPVM4RG
-    label: uses
+    label: preloads
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: preloads
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG
-    label: uses
+    label: preload each other
     direction: both
 title: "ui/: menus built in code for one canvas, shown on the desktop and on panels in the headset"
 created: 2026-11-24T05:59:28.854Z
@@ -39,11 +39,11 @@ north: [[did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JA6BKE4
 
 Across folders, from the `preload`s and file reads between their components\:
 
-- used by [avatar/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAD7C9S5CY7BRMXXXEK): `avatar/avatar.gd` → `ui/style.gd`
-- used by [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `content/beatmods.gd` → `ui/models_tab.gd`
-- used by [spectator/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAKTBN34G6N13YVX1TZ): `spectator` → `ui/settings.gd`, `spectator` → `ui/style.gd`
-- uses [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `ui/menu.gd` → `content/avatars`, `ui/models_tab.gd` → `content/beatmods.gd`, `ui/settings.gd` → `content/loader.gd`
-- uses [game/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAGH8M8GVQXSCPVM4RG): `ui/menu.gd` → `game/looks.gd`, `ui/menu.gd` → `game/rules.gd`, `ui/settings.gd` → `game/looks.gd`
-- uses [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `ui/beatsaver_tab.gd` → `maps/beatsaver.gd`, `ui/menu.gd` → `maps/loader.gd`, `ui/menu.gd` → `maps/media.gd`, `ui/menu.gd` → `maps/stats.gd` and 3 more
-- uses [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `ui/calibration.gd` → `xr/stature.gd`
-- used by [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `xr/panel.gd` → `ui/style.gd`
+- preloaded by [avatar/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAD7C9S5CY7BRMXXXEK): `avatar/avatar.gd` → `ui/style.gd`
+- preloaded by [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `content/beatmods.gd` → `ui/models_tab.gd`
+- preloaded by [spectator/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAKTBN34G6N13YVX1TZ): `spectator` → `ui/settings.gd`, `spectator` → `ui/style.gd`
+- preloads [content/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAEXG90AV9D701TQ75E): `ui/menu.gd` → `content/avatars`, `ui/models_tab.gd` → `content/beatmods.gd`, `ui/settings.gd` → `content/loader.gd`
+- preloads [game/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAGH8M8GVQXSCPVM4RG): `ui/menu.gd` → `game/looks.gd`, `ui/menu.gd` → `game/rules.gd`, `ui/settings.gd` → `game/looks.gd`
+- preloads [maps/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P): `ui/beatsaver_tab.gd` → `maps/beatsaver.gd`, `ui/menu.gd` → `maps/loader.gd`, `ui/menu.gd` → `maps/media.gd`, `ui/menu.gd` → `maps/stats.gd` and 3 more
+- preloads [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `ui/calibration.gd` → `xr/stature.gd`
+- preloaded by [xr/](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAPA3CFAJ4GH3S3FFKG): `xr/panel.gd` → `ui/style.gd`

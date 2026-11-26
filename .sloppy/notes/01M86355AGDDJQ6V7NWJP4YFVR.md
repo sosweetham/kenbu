@@ -5,20 +5,6 @@ address: 1f3
 tags:
   - content
   - gameplay
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863559RS95GHV6AEFK3HDKX
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355P36936EWGPB1E23VQ4
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355A6ZRJEBR1J7SA89PKH
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863559RS95GHV6AEFK3HDKX
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355P36936EWGPB1E23VQ4
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355A6ZRJEBR1J7SA89PKH
-    label: uses
-    direction: both
 title: "Custom notes and walls follow CustomNotes and CustomWalls; hit volumes, timing, scoring and debris stay Kenbu's"
 created: 2026-11-24T06:16:11.344Z
 updated: 2026-11-25T09:26:55.801Z
@@ -46,10 +32,4 @@ appearance:
 
 ## What it talks to
 
-- uses **content/loader.gd** — Runs kenbu-import/kenbu-shader on BeatMods bundles and loads the converted model in Unity's space. `content/notes/note_set.gd:31` preloads `res://content/loader.gd`; `content/notes/note_set.gd:33` preloads `res://content/model.gd`
-- uses **content/materials.gd** — Kenbu materials rebuilt from the sidecar: hand ports, SDK families, translated programs, marked guesses. `content/notes/note_set.gd:32` preloads `res://content/materials.gd`; `content/notes/note_set.gd:38` preloads `res://content/shaders.gd`
-- uses **content/sabers** — Custom sabers as CustomSabersLite 1.0.3 shows them: asset, events, trail, shader ports. `content/notes/note_set.gd:37` preloads `res://content/sabers/shader_ports.gd`; `content/walls/wall_set.gd:28` preloads `res://content/sabers/shader_ports.gd`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:1374` § Notes and walls (`content/notes/`, `content/walls/`)
-- used by **content/sabers**. `content/sabers/shader_ports.gd:19` preloads `res://content/notes/shader_ports.gd`
-- used by **game/looks.gd**. `game/looks.gd:11` preloads `res://content/notes/note_set.gd`; `game/looks.gd:12` preloads `res://content/walls/wall_set.gd`
-- used by **game/spawner.gd**. `game/spawner.gd:28` preloads `res://content/notes/note_set.gd`; `game/object_view.gd:12` preloads `res://content/notes/note_set.gd`

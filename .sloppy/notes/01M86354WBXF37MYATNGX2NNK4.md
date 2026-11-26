@@ -6,36 +6,6 @@ tags:
   - gameplay
   - licensing
   - performance
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355HSQ8NQZKRKGMRXTK8X
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355HSQ8NQZKRKGMRXTK8X
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JXBE1V2X9SMC3WDWS8
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
-    direction: to
 title: "Arcs follow ArcViewer's reconstruction, are guides only and never scored"
 created: 2026-11-24T06:16:10.891Z
 updated: 2026-11-25T09:26:55.801Z
@@ -71,12 +41,5 @@ The game's control-point length scaling with the notes' distance (its value is n
 
 ## What it talks to
 
-- uses **game/chroma** — A song's Chroma environment built before the music, and the colours its objects take from Heck tracks. `game/arcs.gd:21` preloads `res://game/chroma_tint.gd`
-- uses **game/heck** — Heck tracks, Noodle object animation and the player's moving frames, as pure functions of song time. `game/arcs.gd:24` preloads `res://game/heck/animation.gd`; `game/arcs.gd:25` preloads `res://game/heck/frames.gd`
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `game/arcs.gd:17` preloads `res://game/layers.gd`
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `game/arcs.gd:20` preloads `res://game/looks.gd`
-- uses **game/space.gd** — Where the grid sits in the world, cut-direction vectors, and how far ahead objects spawn. `game/arcs.gd:18` preloads `res://game/space.gd`; `game/arcs.gd:23` preloads `res://game/jump.gd`
-- uses **maps/points.gd** — Compiled Heck point definitions and easings, sampled without allocation. `game/arcs.gd:22` preloads `res://maps/points.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/arcs.gd:16` preloads `res://maps/beatmap.gd`; `game/arc_curve.gd:20` preloads `res://maps/beatmap.gd`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:548` § Arcs (`game/arcs.gd`, `game/arc_curve.gd`, `game/fx/arc.gdshader`)
-- used by **game/spawner.gd**. `game/spawner.gd:29` preloads `res://game/arcs.gd`
+- built by **game/spawner.gd**. `game/spawner.gd:349` `arcs = Arcs.new()`

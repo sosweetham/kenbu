@@ -36,5 +36,5 @@ OpenLoop's pose extrapolation overshoot shows in the window as in the headset, s
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:463` § Swing grace (`game/cutter.gd` `grace`, `xr/stream_latency.gd`)
-- used by [scripts/run](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAJW2NHM2C96ZJNDZM2). `scripts/run-vr.sh:10` `exec "$openloop/scripts/run.sh" --release godot --path "$root" "$@"`
-- used by **xr/rig.gd**. `xr/rig.gd:10` preloads `res://xr/stream_latency.gd`
+- run by [scripts/run](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAJW2NHM2C96ZJNDZM2). `scripts/run-vr.sh:10` `exec "$openloop/scripts/run.sh" --release godot --path "$root" "$@"`
+- read by **xr/rig.gd**. `xr/rig.gd:112` `StreamLatency.lag(runtime, StreamLatency.read(), ...)`

@@ -8,32 +8,12 @@ tags:
   - lighting
 links:
   - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355HSQ8NQZKRKGMRXTK8X
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355HSQ8NQZKRKGMRXTK8X
-    label: uses
+    label: builds
     direction: to
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JCC145797T56T47D3S
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863565X05KZ7023C2MR1ZHQ
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354XJC76GQV0Z3RD8QXAP
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: builds
     direction: to
 title: "Kenbu's world: a night runway lit by each map's light show, with an automatic show for maps that have none"
 created: 2026-11-24T06:16:10.923Z
@@ -66,12 +46,7 @@ The accessibility setting: no flash overshoot, slower fades, brightness capped a
 
 ## What it talks to
 
-- uses **game/chroma** — A song's Chroma environment built before the music, and the colours its objects take from Heck tracks. `game/world.gd:19` preloads `res://game/chroma/stage.gd`
-- uses [game/env](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355JCC145797T56T47D3S) — A song's light show: basic, Chroma and event-box lighting on Kenbu's light slots, the auto show and the music spectrum. `game/world.gd:15` preloads `res://game/env/lights.gd`; `game/world.gd:16` preloads `res://game/env/auto_show.gd`
-- uses **game/layers.gd** — Kenbu's render layers and each camera's cull mask, one bit per kind of visual. `game/world.gd:10` preloads `res://game/layers.gd`
-- uses **game/looks.gd** — Kenbu's palette and the procedural meshes and materials one play shares across its views. `game/world.gd:14` preloads `res://game/palette.gd`; `game/env/shapes.gd:4` preloads `res://game/meshes.gd`
-- uses **game/space.gd** — Where the grid sits in the world, cut-direction vectors, and how far ahead objects spawn. `game/world.gd:13` preloads `res://game/space.gd`
-- uses **maps/tempo.gd** — Piecewise-linear beat <-> seconds for one difficulty from the tempo source each form uses. `game/world.gd:12` preloads `res://maps/tempo.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/world.gd:9` preloads `res://maps/beatmap.gd`; `game/world.gd:11` preloads `res://maps/difficulty.gd`
+- builds **game/chroma** — a map's Chroma stage, before the music. `game/world.gd:289` `ChromaStage.start(self, beatmap, difficulty)`
+- builds **game/env** — the light show on Kenbu's light slots, or the automatic one. `game/world.gd:267` `_lights = Lights.new()`; `game/world.gd:276` `_lights.setup(AutoShow.events(beatmap, length), ...)`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:936` § Environment (`game/world.gd`, `game/env/`)
-- used by **main.gd**. `main.gd:29` preloads `res://game/world.gd`
+- built by **main.gd**. `main.gd:167` `world = World.new()`

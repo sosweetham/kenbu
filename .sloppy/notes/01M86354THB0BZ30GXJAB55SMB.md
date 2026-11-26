@@ -6,21 +6,9 @@ tags:
   - gameplay
   - maps
   - ui
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
 edges:
   - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354V9FN6KB0G3NBMKZFWN
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354SKMVEHSBRATGZH5M91
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
+    label: calls
     direction: to
 title: "Difficulty stats use the same rules as the game, so the menu's max score is the score a play can reach"
 created: 2026-11-24T06:16:10.833Z
@@ -41,8 +29,5 @@ Six difficulties in the library have no notes (not only Lightshow ones): stats a
 
 ## What it talks to
 
-- uses [game/rules.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5) — Kenbu's scoring, multiplier, energy and rank rules, and one play's running score. `maps/stats.gd:11` preloads `res://game/rules.gd`
-- uses **game/space.gd** — Where the grid sits in the world, cut-direction vectors, and how far ahead objects spawn. `maps/stats.gd:10` preloads `res://game/jump.gd`
-- uses **maps/tempo.gd** — Piecewise-linear beat <-> seconds for one difficulty from the tempo source each form uses. `maps/stats.gd:9` preloads `res://maps/tempo.gd`
-- uses [the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P) — The shared, version-normalised model of a song folder, its difficulties and their objects. `maps/stats.gd:6` preloads `res://maps/song.gd`; `maps/stats.gd:7` preloads `res://maps/difficulty.gd`
-- used by [ui/menu.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q). `ui/menu.gd:27` preloads `res://maps/stats.gd`
+- calls **game/rules.gd** — the game's own max score for the difficulty. `maps/stats.gd:41` `Rules.max_score(beatmap, ...)`
+- called by **ui/menu.gd**. `ui/menu.gd:2188` `Stats.compute(song, difficulty, beatmap)`

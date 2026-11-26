@@ -7,16 +7,6 @@ tags:
   - content
   - decision
   - ui
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355TZ4CS94M9RB6GHMY89
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKBCY6TER168BTW2FWG3
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355TZ4CS94M9RB6GHMY89
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKBCY6TER168BTW2FWG3
-    label: uses
-    direction: to
 title: "The Models page: Kenbu's own model is always the first card, and a model goes into use as soon as it is installed"
 created: 2026-11-24T06:16:11.817Z
 updated: 2026-11-25T09:26:55.801Z
@@ -37,12 +27,3 @@ Previews: stills whole (up to 32 MB), GIFs by their first 6 MB ([ui/models\_gif.
 ## Captures
 
 `tools/models_shot.gd` and the other model shots render the page beside BeatMods previews; "Their output shows third-party work and stays outside the repository."
-
-<!-- block 01M8902FCVTFA4SDS5AV3TYQ38 -->
-
-## What it talks to
-
-- uses **content/beatmods.gd** — BeatMods' model catalogue: listing cached for a day, downloads, conversions staged and killable. `ui/models_tab.gd:19` preloads `res://content/beatmods.gd`; `ui/models_details.gd:17` preloads `res://content/beatmods.gd`
-- uses **ui/beatsaver\_tab.gd** — Search BeatSaver, preview and add maps, typing on an on-panel keyboard. `ui/models_tab.gd:23` preloads `res://ui/keyboard.gd`
-- uses **ui/style.gd** — The menu look shared by every screen (palette, type scale, font, minimum sizes) and Lucide icons. `ui/models_tab.gd:24` preloads `res://ui/style.gd`; `ui/models_tab.gd:25` preloads `res://ui/icons.gd`
-- used by **content/beatmods.gd**. `content/beatmods.gd:34` preloads `res://ui/models_gif.gd`

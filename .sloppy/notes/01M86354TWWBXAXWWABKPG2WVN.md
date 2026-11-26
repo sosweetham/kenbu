@@ -40,4 +40,4 @@ Source: [docs/ARCHITECTURE.md § Song clock](code:docs/ARCHITECTURE.md#L246-L265
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:246` § Song clock (`game/clock.gd`)
-- used by **game/game.gd**. `game/game.gd:13` preloads `res://game/clock.gd`
+- built by **game/game.gd**. `game/game.gd:185` `_clock = Clock.new(_player)`

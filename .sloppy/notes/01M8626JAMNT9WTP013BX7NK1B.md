@@ -39,4 +39,3 @@ north: [[did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JA6BKE4
 
 - reads **addons/lucide** — The Lucide icon set, data only. `tests/ui_test.gd:169` reads `res://addons/lucide/LICENSE`; `tests/ui_test.gd:170` reads `res://addons/lucide/icons/LICENSE`
 - reads **assets/music** — Three CC0 and two CC BY 3.0 tracks. `tests/beatsaver_test.gd:662` reads `res://assets/music/observing_the_star.ogg`; `tests/beatsaver_test.gd:952` reads `res://assets/music/observing_the_star.ogg`
-- used by [scripts/test.sh](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355VWZB620MMS5HF60V5V). `scripts/test.sh:29` `for test in tests/*.gd; do`

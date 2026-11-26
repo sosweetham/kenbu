@@ -8,15 +8,6 @@ tags:
   - invariant
   - noodle
   - performance
-links:
-  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-edges:
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
-    label: uses
-    direction: to
-  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P
-    label: uses
-    direction: to
 title: "Heck tracks are pure functions of song time in packed arrays, so seeking replays and advancing allocates nothing"
 created: 2026-11-24T06:16:11.613Z
 updated: 2026-11-25T09:26:55.801Z
@@ -48,13 +39,4 @@ With one track, Noodle loses the track's interactable path to a v2 alias lookup;
 
 ## What it talks to
 
-- uses [maps/points.gd](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C) — Compiled Heck point definitions and easings, sampled without allocation. `game/heck/animation.gd:13` preloads `res://maps/points.gd`; `game/heck/tracks.gd:11` preloads `res://maps/points.gd`
-- uses **the map model: maps/song.gd, maps/difficulty.gd, maps/beatmap.gd** — The shared, version-normalised model of a song folder, its difficulties and their objects. `game/heck/animation.gd:12` preloads `res://maps/beatmap.gd`; `game/heck/frames.gd:12` preloads `res://maps/beatmap.gd`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:969` § Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`); `docs/ARCHITECTURE.md:1090` § Chroma environments (`game/chroma/`, `game/heck/`)
-- used by **game/arcs.gd**. `game/arcs.gd:24` preloads `res://game/heck/animation.gd`; `game/arcs.gd:25` preloads `res://game/heck/frames.gd`
-- used by **game/autoplay.gd**. `game/autoplay.gd:39` preloads `res://game/heck/frames.gd`; `game/autoplay_frames.gd:15` preloads `res://game/heck/frames.gd`
-- used by **game/chroma**. `game/chroma/stage.gd:19` preloads `res://game/heck/tracks.gd`
-- used by **game/cutter.gd**. `game/cutter.gd:39` preloads `res://game/heck/animation.gd`
-- used by **game/game.gd**. `game/game.gd:23` preloads `res://game/heck/frames.gd`
-- used by **game/play\_frame.gd**. `game/play_frame.gd:16` preloads `res://game/heck/frames.gd`
-- used by **game/spawner.gd**. `game/spawner.gd:32` preloads `res://game/heck/animation.gd`; `game/spawner.gd:33` preloads `res://game/heck/frames.gd`
