@@ -33,3 +33,4 @@ appearance:
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:1374` § Notes and walls (`content/notes/`, `content/walls/`)
+- loaded by **game/looks.gd**. `game/looks.gd:277` `NoteSet.cached(folder)`; `game/looks.gd:320` `WallSet.cached(folder)`

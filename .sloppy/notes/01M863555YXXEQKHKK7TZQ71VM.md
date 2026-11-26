@@ -26,3 +26,9 @@ Panels stand at one fixed spot (`main.gd` `_panel_place`): ahead of the play spa
 ## Why their own ray
 
 Physics picking is off in stereo, so pointers cast their own ray; `push_input` is main-thread only ([Godot 4.7.2 engine facts Kenbu's XR relies on, verified](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863556EJ8JJV2GQZ1R4Y5DQ)). UI screens are sized for a 1600×1000 canvas and used directly on the desktop and inside a panel in VR ([The menu: one 1600×1000 canvas used directly on the desktop and inside a panel in the headset](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q)).
+
+<!-- block 01M8902FCZKK1AARN0HNA0R31B -->
+
+## What it talks to
+
+- built by **main.gd**. `main.gd:670` `var panel := WorldPanel.new()`; `main.gd:195` `_add_panel("MenuPanel", menu, SCREEN_DISTANCE)`; `main.gd:193` `notice = Notice.new()`

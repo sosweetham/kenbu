@@ -38,3 +38,9 @@ Its ways out (Skip for now, Cancel, Don't ask again) act only after the trigger 
 The settings page in the headset, with Calibrate body, the measured height and the blade angle stepper\:
 
 ![The settings page in a Quest 3: latency, Calibrate body and Measure for the player's height, the blade angle at 20°, with the avatar standing beside it](media/01M86369E1FQ2SF1FRG4KQ472M.jpg)
+
+<!-- block 01M8902FCYTRFQYQF4VF7JM0GJ -->
+
+## What it talks to
+
+- built by **main.gd**. `main.gd:194` `calibration = Calibration.new()`; `main.gd:199` `_add_panel("CalibrationPanel", calibration, SCREEN_DISTANCE)`; `main.gd:450` `calibration.track(head_tracked, ...)`

@@ -37,3 +37,5 @@ The functions `rgb_to_hsv`, `_hsv_part` and `hsv_to_rgb` follow `Color.RGBToHSV`
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:144` § Chroma and Heck data (`maps/chroma.gd`, `maps/points.gd`, `maps/easing.gd`, `maps/event_boxes.gd`)
+- called by **maps/chroma.gd** — its point definitions and paths compile here. `maps/chroma.gd:627` `Points.compile(_named_points[raw], kind, unit, _bases, problems, position)`; `maps/chroma.gd:631` `Points.compile(raw, kind, unit, _bases, problems, position)`
+- called by **maps/noodle.gd** — its paths compile here, through maps/chroma.gd's `points`. `maps/noodle.gd:467` `_compile.call(paths[key], PATH_KINDS[path], LANE, position)`; `maps/loader.gd:265` `Noodle.create(beatmap, form == 2, reader, heck.points)`; `maps/noodle.gd:287` `Points.unity_euler(world)`

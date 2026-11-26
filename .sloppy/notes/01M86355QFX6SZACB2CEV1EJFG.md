@@ -30,3 +30,4 @@ appearance:
 
 - reads **the converted content folder, user://content** — A converted model: model.gltf, textures, sidecar.json, shaders.json. `content/avatars/avatars.gd:30` `return not md5.is_empty() and FileAccess.file_exists(dir_of(md5).path_join("sidecar.json"))`
 - called by **avatar/avatar.gd**. `avatar/avatar.gd:210` `Wear.put_on(self, loaded, dir)`
+- called by **content/beatmods.gd** — it makes an installed avatar the one the player wears. `content/beatmods.gd:500` `kind == Avatars.KIND`; `content/beatmods.gd:501` `Avatars.use(_settings, md5)`

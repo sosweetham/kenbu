@@ -6,6 +6,12 @@ tags:
   - decision
   - gameplay
   - licensing
+links:
+  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355AGDDJQ6V7NWJP4YFVR
+edges:
+  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355AGDDJQ6V7NWJP4YFVR
+    label: loads
+    direction: to
 title: "Visual identity: Kenbu's palette, shapes and HUD are its own, and the cut-direction mark is the player's chosen design"
 created: 2026-11-24T06:16:10.930Z
 updated: 2026-11-25T09:26:55.801Z
@@ -32,3 +38,4 @@ Notes are blocks with every edge and corner smoothly beveled (7 cm, `Meshes.beve
 ## What it talks to
 
 - built by **game/game.gd**. `game/game.gd:122` `_looks = Looks.new(difficulty, options)`
+- loads **content/notes** — the custom note set and wall a play shows. `game/looks.gd:277` `NoteSet.cached(folder)`; `game/looks.gd:320` `WallSet.cached(folder)`

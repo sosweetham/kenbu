@@ -40,3 +40,4 @@ With one track, Noodle loses the track's interactable path to a v2 alias lookup;
 ## What it talks to
 
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:969` § Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`); `docs/ARCHITECTURE.md:1090` § Chroma environments (`game/chroma/`, `game/heck/`)
+- built by **game/spawner.gd**. `game/spawner.gd:276` `_animation = ObjectAnimation.new()`; `game/spawner.gd:277` `_animation.setup(beatmap)`; `game/spawner.gd:279` `_frames = Frames.new()`

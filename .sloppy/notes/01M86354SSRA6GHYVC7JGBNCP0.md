@@ -10,6 +10,12 @@ tags:
   - format
   - heck
   - maps
+links:
+  - did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
+edges:
+  - to: did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354TCXV2TKR5DJ7HTYJ8C
+    label: compiles points with
+    direction: to
 title: "Chroma and Heck data are read only where the mods would read them, and converted once at load"
 created: 2026-11-24T06:16:10.809Z
 updated: 2026-11-25T09:26:55.801Z
@@ -42,4 +48,5 @@ Kenbu plays Chroma "as the mod's own code does, at Heck `3bbcaf67` (MIT; files c
 ## What it talks to
 
 - called by **maps/loader.gd**. `maps/loader.gd:263` `Chroma.create(beatmap, difficulty, form == 2, reader, top, beatmap.chroma, beatmap.noodle)`
+- compiles points with **maps/points.gd** — every point definition and inline path it reads. `maps/chroma.gd:627` `Points.compile(_named_points[raw], kind, unit, _bases, problems, position)`; `maps/chroma.gd:631` `Points.compile(raw, kind, unit, _bases, problems, position)`
 - documented in **docs/ARCHITECTURE.md**. `docs/ARCHITECTURE.md:144` § Chroma and Heck data (`maps/chroma.gd`, `maps/points.gd`, `maps/easing.gd`, `maps/event_boxes.gd`); `docs/ARCHITECTURE.md:969` § Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`)

@@ -32,3 +32,4 @@ appearance:
 
 - read and written by **main.gd**. `main.gd:160` `Settings.new(settings_path)`; `main.gd:513` `settings.save()`
 - read and written by **spectator**. `spectator/spectator.gd:125` `_settings.save()`
+- written by **ui/menu.gd**. `ui/menu.gd:1489` `_settings.avatar_preview = mode`; `ui/menu.gd:1490` `_settings.save()`; `ui/menu.gd:1614` `_settings.save()`
