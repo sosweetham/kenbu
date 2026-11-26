@@ -8,72 +8,108 @@ tags:
   - ui
 title: "Flow: a song, from the menu's Play to the saved score"
 created: 2026-11-25T17:13:44.447Z
-updated: 2026-11-25T17:13:44.448Z
+updated: 2026-11-26T03:40:49.358Z
 ---
 
 <!-- block 01M89V5WR0GJFZM5870AX6Q7KT -->
 
+## Steps 1–5: from Play to the game starting
+
 ```canvas
 {
   "id": "01M89V5WQ9PPZ22MB6DXXZ3M5F",
+  "title": "A song, steps 1–5",
   "nodes": [
-    {"id":"n8t5w5epbqg","type":"group","x":0,"y":896,"width":568,"height":160,"label":"ui/scores.gd"},
-    {"id":"nc0qhrwcrv5","type":"group","x":608,"y":896,"width":1408,"height":1592,"label":"game/"},
-    {"id":"n2t1easpawy","type":"group","x":2056,"y":896,"width":848,"height":200,"label":"maps/ (on a worker thread)"},
-    {"id":"n6a3b12p975","type":"group","x":280,"y":272,"width":1264,"height":544,"label":"main.gd"},
-    {"id":"nbt5c6xdrgq","type":"group","x":560,"y":0,"width":568,"height":200,"label":"ui/menu.gd"},
-    {"id":"nyntcfret0r","type":"file","x":584,"y":72,"width":240,"height":88,"file":"notes/01M86355RC8CMAYE0Z8YFP487Q.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q","seen":"240d68bc0c5e4e64"},
-    {"id":"nb62e5ysvjf","type":"text","x":864,"y":48,"width":240,"height":128,"text":"1 · Play: menu.gd play L579-L584 stops the preview and emits play_requested(song, difficulty)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q","seen":"240d68bc0c5e4e64"}]},
-    {"id":"n41vqgx2ck5","type":"file","x":584,"y":328,"width":240,"height":88,"file":"notes/01M863555HXD62E52EDZW1TXRC.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"},
-    {"id":"njv5ej7nfzn","type":"text","x":864,"y":320,"width":240,"height":104,"text":"2 · main.gd play L333-L344: frees any game, state LOADING, add_task(_load_level)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nmgdh8fwydb","type":"text","x":1224,"y":328,"width":240,"height":88,"text":"4 · _process L228-L246 sees the task done → _on_load_done L375-L386","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"n88qx6p53y6","type":"text","x":1184,"y":488,"width":320,"height":96,"text":"Beatmap and audio both loaded?","shape":"decision"},
-    {"id":"nz9dem7s6aj","type":"text","x":992,"y":648,"width":240,"height":88,"text":"Notice 'Could not load the map / music', state BROWSE (L379-L384)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"n2vqbg9g6hw","type":"text","x":1272,"y":648,"width":240,"height":144,"text":"5 · _start_game L389-L415: game_options, Automatic swing grace from rig.input_lag(), size the avatar, Game.new().start(...)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nnzzak8c5eh","type":"text","x":304,"y":320,"width":240,"height":104,"text":"12 · _on_finished L542-L556: Scores.record, state RESULTS, results panel","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nn11s5dh3g3","type":"file","x":2360,"y":960,"width":240,"height":88,"file":"notes/01M8626JAHF5434DQPCFWVHH0P.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P","seen":"ac6870d357271b2e"},
-    {"id":"n3t9c0cchyy","type":"file","x":2080,"y":960,"width":240,"height":88,"file":"notes/01M8902DT62EQW0C4SFXMA075F.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DT62EQW0C4SFXMA075F","seen":"1d2f542fa76e5e04"},
-    {"id":"n5dhkgj9bm7","type":"text","x":2640,"y":944,"width":240,"height":128,"text":"3 · _load_level L361-L363: Loader.load_beatmap (loader.gd L225-L324) and Media.load_audio (media.gd L9-L24)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P","seen":"ac6870d357271b2e"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DT62EQW0C4SFXMA075F","seen":"1d2f542fa76e5e04"}]},
-    {"id":"nc58hp6m3d0","type":"file","x":1472,"y":968,"width":240,"height":88,"file":"notes/01M8902DJPR9P0WY0J2YPYTD7B.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},
-    {"id":"n7c57ycrw59","type":"file","x":1752,"y":968,"width":240,"height":88,"file":"notes/01M86354W4JJ2RY6JCA5EYJ53Z.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"},
-    {"id":"nf5qrfyqdkf","type":"file","x":912,"y":968,"width":240,"height":88,"file":"notes/01M86354VFR9AXK4BPS7T5BY4C.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"},
-    {"id":"nse77f8ccam","type":"file","x":632,"y":968,"width":240,"height":88,"file":"notes/01M86354VYND8FK099MAM2YTY5.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"},
-    {"id":"n84waxk0rqx","type":"text","x":1192,"y":944,"width":240,"height":144,"text":"6 · game.gd start L105-L201: Spawner.setup (spawner.gd L258-L352), blades, Cutter, Clock; _begin L322-L330 starts the clock","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"}]},
-    {"id":"n0dy5eggame","type":"text","x":1192,"y":1152,"width":240,"height":144,"text":"7 · each frame, _process L277-L319: t = clock.now(); spawner.spawn_due(t) (spawner.gd L390-L407) sets due objects FLYING","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"}]},
-    {"id":"n4743mqhkvz","type":"text","x":1232,"y":1360,"width":240,"height":128,"text":"8 · spawner.place(t) L419-L470, then cutter.update(before, t) L254-L277 in sub-steps of at most 1/120 s","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"}]},
-    {"id":"nq475asqdke","type":"text","x":1232,"y":1552,"width":240,"height":144,"text":"9 · _sweep L393-L401 → _try_cut L474-L484 → _cut_at L489-L551: saber colour, tip speed ≥ 1.5 m/s, direction within the arrow's angle","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"}]},
-    {"id":"nh8tgbvbdzp","type":"text","x":1192,"y":1760,"width":320,"height":160,"text":"Blade crossed the note's good-cut box with all three right?","shape":"decision"},
-    {"id":"nkeyrcm0sf1","type":"text","x":752,"y":1984,"width":240,"height":128,"text":"Good: _apply_hits L824-L872 → Rules.cut_score → score.good (score.gd L34-L40)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
-    {"id":"n42dg8qs721","type":"text","x":1032,"y":2000,"width":240,"height":88,"text":"Bad cut inside the smaller box: score.bad_cut (score.gd L50-L54)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
-    {"id":"nn2hjp6mcwn","type":"text","x":1312,"y":2000,"width":240,"height":88,"text":"Not cut by its time + 0.15 s + grace: _judge_misses L975-L993 → score.miss","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
-    {"id":"nnqn9x8gft4","type":"text","x":960,"y":2176,"width":320,"height":120,"text":"Energy at zero, or t ≥ end_time? (game.gd L318)","shape":"decision"},
-    {"id":"nxzjkbh4q72","type":"text","x":1000,"y":2360,"width":240,"height":104,"text":"11 · _finish L333-L338: clock stops, finished.emit(score.result) (score.gd L77-L94)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
-    {"id":"nfqcje496vt","type":"file","x":24,"y":944,"width":240,"height":88,"file":"notes/01M863PKCDHQ7Y9F11YY7AHTVB.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKCDHQ7Y9F11YY7AHTVB","seen":"466e22a0d1327b36"},
-    {"id":"ns2c07vjspv","type":"text","x":304,"y":944,"width":240,"height":88,"text":"13 · Scores.record L23-L35: kept only when it counts and beats the best","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKCDHQ7Y9F11YY7AHTVB","seen":"466e22a0d1327b36"}]}
+    {"id":"ns796wghyy0","type":"text","x":0,"y":0,"width":200,"height":80,"text":"1 · Press Play in the menu","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86355RC8CMAYE0Z8YFP487Q","seen":"240d68bc0c5e4e64"}]},
+    {"id":"n3n32v99zjy","type":"text","x":0,"y":120,"width":200,"height":80,"text":"2 · main.gd: state LOADING","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
+    {"id":"nkwsyryafbr","type":"text","x":0,"y":240,"width":200,"height":80,"text":"3 · Read map and audio on a worker","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8626JAHF5434DQPCFWVHH0P","seen":"ac6870d357271b2e"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DT62EQW0C4SFXMA075F","seen":"1d2f542fa76e5e04"}]},
+    {"id":"n08mrp53wkv","type":"text","x":0,"y":360,"width":200,"height":112,"text":"4 · Map and audio both loaded?","shape":"decision"},
+    {"id":"nnzq30ptjgp","type":"text","x":248,"y":376,"width":200,"height":80,"text":"Notice, back to the song list","shape":"terminal","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
+    {"id":"nkr3d679dkv","type":"text","x":0,"y":512,"width":200,"height":104,"text":"5 · Start the game: options, grace, avatar size","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]}
   ],
   "edges": [
-    {"id":"n292z2289x2","fromNode":"nnqn9x8gft4","fromSide":"bottom","toNode":"nxzjkbh4q72","toSide":"top","toEnd":"arrow","label":"yes"},
-    {"id":"n3c7zsws95r","fromNode":"n0dy5eggame","fromSide":"bottom","toNode":"n4743mqhkvz","toSide":"top","toEnd":"arrow"},
-    {"id":"n3wgsgr06gq","fromNode":"nkeyrcm0sf1","fromSide":"bottom","toNode":"nnqn9x8gft4","toSide":"top","toEnd":"arrow"},
-    {"id":"n6cj9m5dtzr","fromNode":"n4743mqhkvz","fromSide":"bottom","toNode":"nq475asqdke","toSide":"top","toEnd":"arrow"},
-    {"id":"n6pd5kex494","fromNode":"nq475asqdke","fromSide":"bottom","toNode":"nh8tgbvbdzp","toSide":"top","toEnd":"arrow"},
-    {"id":"n6phx10h6t9","fromNode":"nh8tgbvbdzp","fromSide":"bottom","toNode":"n42dg8qs721","toSide":"top","toEnd":"arrow","label":"bad"},
-    {"id":"nbwd7jewtzf","fromNode":"n84waxk0rqx","fromSide":"bottom","toNode":"n0dy5eggame","toSide":"top","toEnd":"arrow"},
-    {"id":"nepmvn8v54r","fromNode":"n42dg8qs721","fromSide":"bottom","toNode":"nnqn9x8gft4","toSide":"top","toEnd":"arrow"},
-    {"id":"nfh6qjf7myg","fromNode":"n5dhkgj9bm7","fromSide":"right","toNode":"nmgdh8fwydb","toSide":"right","toEnd":"arrow"},
-    {"id":"nfkm8q4fhcd","fromNode":"nh8tgbvbdzp","fromSide":"bottom","toNode":"nn2hjp6mcwn","toSide":"top","toEnd":"arrow","label":"missed"},
-    {"id":"nhjqa7nhyxd","fromNode":"njv5ej7nfzn","fromSide":"top","toNode":"n5dhkgj9bm7","toSide":"top","toEnd":"arrow"},
-    {"id":"njx3fb2qcc7","fromNode":"nn2hjp6mcwn","fromSide":"bottom","toNode":"nnqn9x8gft4","toSide":"top","toEnd":"arrow"},
-    {"id":"nmefpwp1z18","fromNode":"nxzjkbh4q72","fromSide":"left","toNode":"nnzzak8c5eh","toSide":"left","toEnd":"arrow"},
-    {"id":"nnbdmwryede","fromNode":"n88qx6p53y6","fromSide":"bottom","toNode":"nz9dem7s6aj","toSide":"top","toEnd":"arrow","label":"no"},
-    {"id":"nnhx0f5b43x","fromNode":"n2vqbg9g6hw","fromSide":"bottom","toNode":"n84waxk0rqx","toSide":"top","toEnd":"arrow"},
-    {"id":"nnzee2ck7gm","fromNode":"nmgdh8fwydb","fromSide":"bottom","toNode":"n88qx6p53y6","toSide":"top","toEnd":"arrow"},
-    {"id":"npkfnndwvb4","fromNode":"nnqn9x8gft4","fromSide":"bottom","toNode":"n0dy5eggame","toSide":"top","toEnd":"arrow","label":"no · next frame","stroke":"dashed"},
-    {"id":"ntpxtsry0yy","fromNode":"nh8tgbvbdzp","fromSide":"bottom","toNode":"nkeyrcm0sf1","toSide":"top","toEnd":"arrow","label":"good"},
-    {"id":"nwtmnks2zbd","fromNode":"n88qx6p53y6","fromSide":"bottom","toNode":"n2vqbg9g6hw","toSide":"top","toEnd":"arrow","label":"yes"},
-    {"id":"nwzmwqzzq98","fromNode":"nnzzak8c5eh","fromSide":"bottom","toNode":"ns2c07vjspv","toSide":"top","toEnd":"arrow"},
-    {"id":"nx65j6vpbw5","fromNode":"nb62e5ysvjf","fromSide":"bottom","toNode":"njv5ej7nfzn","toSide":"top","toEnd":"arrow"}
+    {"id":"n5mr9e3p7qs","fromNode":"n3n32v99zjy","fromSide":"bottom","toNode":"nkwsyryafbr","toSide":"top","toEnd":"arrow"},
+    {"id":"n6r1jcbqsd7","fromNode":"n08mrp53wkv","fromSide":"right","toNode":"nnzq30ptjgp","toSide":"left","toEnd":"arrow","label":"no"},
+    {"id":"nf0sqgx5655","fromNode":"ns796wghyy0","fromSide":"bottom","toNode":"n3n32v99zjy","toSide":"top","toEnd":"arrow"},
+    {"id":"ngy48twa6pe","fromNode":"n08mrp53wkv","fromSide":"bottom","toNode":"nkr3d679dkv","toSide":"top","toEnd":"arrow","label":"yes"},
+    {"id":"nv0zxs9ykfy","fromNode":"nkwsyryafbr","fromSide":"bottom","toNode":"n08mrp53wkv","toSide":"top","toEnd":"arrow"}
   ],
   "ink": []
 }
 ```
+
+<!-- block 01M8AWXKZ9HFF46SY6DVGDGBDV -->
+
+## Steps 6–10: the play, and how a cut lands
+
+```canvas
+{
+  "id": "01M8AWXKZ9ERWMWTZK4620KYXG",
+  "title": "A song, steps 6–10",
+  "nodes": [
+    {"id":"nad3xptz0vh","type":"text","x":248,"y":0,"width":200,"height":104,"text":"6 · game.start: spawner, blades, cutter, clock","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"}]},
+    {"id":"n8a33ywzbtr","type":"text","x":248,"y":144,"width":200,"height":80,"text":"7 · Each frame: t, spawn what is due","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"}]},
+    {"id":"nfvcx0jnxk0","type":"text","x":248,"y":264,"width":200,"height":80,"text":"8 · Place objects, sweep the blades","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354W4JJ2RY6JCA5EYJ53Z","seen":"4df90def4cc6976a"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"}]},
+    {"id":"n1nv9ekqr04","type":"text","x":248,"y":384,"width":200,"height":104,"text":"9 · Try the cut: colour, speed, direction","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"}]},
+    {"id":"n9ytb5vqzqy","type":"text","x":0,"y":568,"width":200,"height":64,"text":"Good cut: points","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
+    {"id":"n9f17na72yh","type":"text","x":248,"y":528,"width":200,"height":144,"text":"10 · Inside the good-cut box, all three right?","shape":"decision"},
+    {"id":"nm2ewchwx8x","type":"text","x":496,"y":560,"width":200,"height":80,"text":"Bad cut, in the smaller box","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]}
+  ],
+  "edges": [
+    {"id":"n62g9w8g6ns","fromNode":"n9f17na72yh","fromSide":"left","toNode":"n9ytb5vqzqy","toSide":"right","toEnd":"arrow","label":"yes"},
+    {"id":"n7g40tbhr9h","fromNode":"nfvcx0jnxk0","fromSide":"bottom","toNode":"n1nv9ekqr04","toSide":"top","toEnd":"arrow"},
+    {"id":"na8k1s702k9","fromNode":"nad3xptz0vh","fromSide":"bottom","toNode":"n8a33ywzbtr","toSide":"top","toEnd":"arrow"},
+    {"id":"neamp3z6292","fromNode":"n9f17na72yh","fromSide":"right","toNode":"nm2ewchwx8x","toSide":"left","toEnd":"arrow","label":"no"},
+    {"id":"nfbm082bxqh","fromNode":"n1nv9ekqr04","fromSide":"bottom","toNode":"n9f17na72yh","toSide":"top","toEnd":"arrow"},
+    {"id":"nnafadgtaw1","fromNode":"n8a33ywzbtr","fromSide":"bottom","toNode":"nfvcx0jnxk0","toSide":"top","toEnd":"arrow"}
+  ],
+  "ink": []
+}
+```
+
+<!-- block 01M8AWXKZA6P3T8X9GZ8R99YHY -->
+
+## Steps 11–13: the end test and the saved score
+
+```canvas
+{
+  "id": "01M8AWXKZAM3P7TDME45B3XJWX",
+  "title": "A song, steps 11–13",
+  "nodes": [
+    {"id":"nak4bgzcp5k","type":"text","x":0,"y":24,"width":200,"height":56,"text":"A good or a bad cut","shape":"terminal"},
+    {"id":"nm5z3nn2z5g","type":"text","x":248,"y":20,"width":200,"height":64,"text":"No: next frame, back to 7","shape":"terminal"},
+    {"id":"n59zn74eedr","type":"text","x":496,"y":0,"width":200,"height":104,"text":"Missed: not cut by its time + 0.15 s + grace","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VFR9AXK4BPS7T5BY4C","seen":"88e7e225f5f09b99"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
+    {"id":"nnxg7es1a9g","type":"text","x":248,"y":144,"width":200,"height":96,"text":"Energy out, or the song over?","shape":"decision"},
+    {"id":"ng7mcda0v3v","type":"text","x":248,"y":280,"width":200,"height":104,"text":"11 · Finish: clock stops, finished(result)","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M86354VYND8FK099MAM2YTY5","seen":"5030430ab9383531"}]},
+    {"id":"nhaxda6znar","type":"text","x":248,"y":424,"width":200,"height":80,"text":"12 · main.gd: RESULTS panel","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
+    {"id":"nf125vn356b","type":"text","x":248,"y":544,"width":200,"height":104,"text":"13 · Kept if it counts and beats the best","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKCDHQ7Y9F11YY7AHTVB","seen":"466e22a0d1327b36"}]}
+  ],
+  "edges": [
+    {"id":"n3hp3pr0fk3","fromNode":"nnxg7es1a9g","fromSide":"bottom","toNode":"ng7mcda0v3v","toSide":"top","toEnd":"arrow","label":"yes"},
+    {"id":"nn26vp9abfv","fromNode":"nnxg7es1a9g","fromSide":"top","toNode":"nm5z3nn2z5g","toSide":"bottom","toEnd":"arrow","label":"no"},
+    {"id":"nnqr5r8aa2j","fromNode":"nhaxda6znar","fromSide":"bottom","toNode":"nf125vn356b","toSide":"top","toEnd":"arrow"},
+    {"id":"ntejxyn7sx2","fromNode":"ng7mcda0v3v","fromSide":"bottom","toNode":"nhaxda6znar","toSide":"top","toEnd":"arrow"},
+    {"id":"nxe6sfere8w","fromNode":"n59zn74eedr","fromSide":"bottom","toNode":"nnxg7es1a9g","toSide":"right","toEnd":"arrow"},
+    {"id":"ny190zk1b1x","fromNode":"nak4bgzcp5k","fromSide":"bottom","toNode":"nnxg7es1a9g","toSide":"left","toEnd":"arrow"}
+  ],
+  "ink": []
+}
+```
+
+<!-- block 01M8AWXKZA7X0ARFEVFJTD7S1M -->
+
+## Each step in the code
+
+1. **Play.** [ui/menu.gd#play](code:ui/menu.gd#L579-L584) stops the preview and emits `play_requested(song, difficulty)`.
+2. **Loading.** [main.gd#play](code:main.gd#L333-L344) frees any game, sets the state to LOADING and adds the task `_load_level`.
+3. **Reading.** [main.gd#\_load\_level](code:main.gd#L361-L363) calls `Loader.load_beatmap` ([maps/loader.gd](code:maps/loader.gd#L225-L324)) and `Media.load_audio` ([maps/media.gd](code:maps/media.gd#L9-L24)) on the worker.
+4. **Done.** `_process` ([main.gd#L228-L246](code:main.gd#L228-L246)) sees the task done and calls [\_on\_load\_done](code:main.gd#L375-L386). If either failed it shows “Could not load the map / music” and goes back to BROWSE ([main.gd#L379-L384](code:main.gd#L379-L384)).
+5. **Start.** [main.gd#\_start\_game](code:main.gd#L389-L415) reads `game_options`, sets an Automatic swing grace from `rig.input_lag()`, sizes the avatar, and calls `Game.new().start(...)`.
+6. **game.start.** [game/game.gd#start](code:game/game.gd#L105-L201) sets up the spawner ([game/spawner.gd#setup](code:game/spawner.gd#L258-L352)), the blades, the cutter and the clock; `_begin` ([game/game.gd#L322-L330](code:game/game.gd#L322-L330)) starts the clock.
+7. **Each frame.** [game/game.gd#\_process](code:game/game.gd#L277-L319): `t = clock.now()`, then `spawner.spawn_due(t)` ([game/spawner.gd#L390-L407](code:game/spawner.gd#L390-L407)) sets due objects FLYING.
+8. **Place and sweep.** `spawner.place(t)` ([game/spawner.gd#L419-L470](code:game/spawner.gd#L419-L470)), then `cutter.update(before, t)` ([game/cutter.gd#L254-L277](code:game/cutter.gd#L254-L277)) in sub-steps of at most 1/120 s.
+9. **Try the cut.** `_sweep` ([game/cutter.gd#L393-L401](code:game/cutter.gd#L393-L401)) → `_try_cut` ([L474-L484](code:game/cutter.gd#L474-L484)) → `_cut_at` ([L489-L551](code:game/cutter.gd#L489-L551)): the saber's colour, a tip speed of at least 1.5 m/s, and a direction within the arrow's angle.
+10. **How it lands.** All three right inside the good-cut box: `_apply_hits` ([game/cutter.gd#L824-L872](code:game/cutter.gd#L824-L872)) → `Rules.cut_score` → `score.good` ([game/score.gd#L34-L40](code:game/score.gd#L34-L40)). Otherwise, inside the smaller box: `score.bad_cut` ([game/score.gd#L50-L54](code:game/score.gd#L50-L54)). A note not cut by its time + 0.15 s + grace is missed: `_judge_misses` ([game/cutter.gd#L975-L993](code:game/cutter.gd#L975-L993)) → `score.miss`.
+11. **Finish.** When energy is at zero or `t ≥ end_time` ([game/game.gd#L318](code:game/game.gd#L318-L318)), `_finish` ([game/game.gd#L333-L338](code:game/game.gd#L333-L338)) stops the clock and emits `finished(score.result)` ([game/score.gd#L77-L94](code:game/score.gd#L77-L94)).
+12. **Results.** [main.gd#\_on\_finished](code:main.gd#L542-L556) calls `Scores.record`, sets RESULTS and shows the results panel.
+13. **Saved.** [ui/scores.gd#record](code:ui/scores.gd#L23-L35) keeps the score only when it counts and beats the best.

@@ -8,47 +8,99 @@ tags:
   - xr
 title: "Kenbu's scene states: main.gd's State machine, and game.gd's Phase inside it"
 created: 2026-11-25T17:13:44.574Z
-updated: 2026-11-25T17:13:44.574Z
+updated: 2026-11-26T03:40:49.360Z
 ---
 
 <!-- block 01M89V5WVYP4ZAYP2XMTKWJEK7 -->
 
+## main.gd's State: the way through a song
+
+`main.gd` sets its `State` only in `_set_state`. Ellipses are states; the words on an arrow are what moves it.
+
 ```canvas
 {
   "id": "01M89V5WVGYTHK8MX24FY75ER5",
+  "title": "main.gd's State: through a song",
   "nodes": [
-    {"id":"nyxv7b3mr3p","type":"group","x":80,"y":824,"width":544,"height":592,"label":"game/game.gd enum Phase { IDLE, READY, PLAYING, DONE } (L35)"},
-    {"id":"nv5qrd00rna","type":"group","x":0,"y":0,"width":672,"height":752,"label":"main.gd enum State { BROWSE, LOADING, PLAYING, PAUSED, RESULTS } (L6), set only by _set_state L754-L769"},
-    {"id":"n41vqgx2ck5","type":"file","x":328,"y":56,"width":240,"height":88,"file":"notes/01M863555HXD62E52EDZW1TXRC.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"},
-    {"id":"nn1njf0rt02","type":"text","x":48,"y":48,"width":240,"height":104,"text":"Start: _ready L149-L225 builds the rig, world, menu and panels, then scan()","shape":"terminal","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"n2qqd4jx52v","type":"text","x":24,"y":216,"width":288,"height":80,"text":"BROWSE: song list; menu music plays","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"n9qhrg7c4j0","type":"text","x":96,"y":360,"width":288,"height":80,"text":"LOADING: beatmap + audio read on a worker","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nqz80r0adh5","type":"text","x":176,"y":504,"width":288,"height":80,"text":"PLAYING: the game runs; spectator follows play","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"n4epkyqgzbk","type":"text","x":48,"y":648,"width":288,"height":80,"text":"PAUSED: game.pause(); pause panel when focused","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nkghsp0tjjk","type":"text","x":360,"y":648,"width":288,"height":80,"text":"RESULTS: results panel; menu music plays","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
-    {"id":"nc58hp6m3d0","type":"file","x":104,"y":872,"width":240,"height":88,"file":"notes/01M8902DJPR9P0WY0J2YPYTD7B.md","label":"","note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"},
-    {"id":"ny755gj4tg0","type":"text","x":384,"y":880,"width":176,"height":80,"text":"IDLE","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
-    {"id":"nqnxhzrk7hp","type":"text","x":384,"y":1024,"width":176,"height":80,"text":"READY","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
-    {"id":"nft4xbx509v","type":"text","x":344,"y":1168,"width":256,"height":80,"text":"PLAYING (runs _process)","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
-    {"id":"nnss4rycwc7","type":"text","x":384,"y":1312,"width":176,"height":80,"text":"DONE","shape":"ellipse","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]}
+    {"id":"nzwa22mrdm9","type":"text","x":272,"y":0,"width":200,"height":80,"text":"Start: build, then scan","shape":"terminal","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863555HXD62E52EDZW1TXRC","seen":"e4f4f616a4ef232b"}]},
+    {"id":"nx3cbb91c2g","type":"text","x":272,"y":120,"width":200,"height":72,"text":"BROWSE: the song list","shape":"ellipse"},
+    {"id":"n7aymxeg11w","type":"text","x":272,"y":232,"width":200,"height":72,"text":"LOADING: map and audio","shape":"ellipse"},
+    {"id":"nyqv3921v6y","type":"text","x":272,"y":344,"width":200,"height":72,"text":"PLAYING","shape":"ellipse"},
+    {"id":"nmfjvnmg39j","type":"text","x":544,"y":344,"width":200,"height":72,"text":"RESULTS","shape":"ellipse"},
+    {"id":"n8yb9xtx3r8","type":"text","x":272,"y":456,"width":200,"height":72,"text":"PAUSED","shape":"ellipse"}
   ],
   "edges": [
-    {"id":"n362nj6ajjx","fromNode":"n2qqd4jx52v","fromSide":"bottom","toNode":"n9qhrg7c4j0","toSide":"top","toEnd":"arrow","label":"play() L333-L344 (menu Play)"},
-    {"id":"n4ga3414hcb","fromNode":"nqz80r0adh5","fromSide":"bottom","toNode":"nkghsp0tjjk","toSide":"top","toEnd":"arrow","label":"_on_finished L542-L556 (game.finished)"},
-    {"id":"n9afq4y7k5g","fromNode":"n4epkyqgzbk","fromSide":"left","toNode":"n2qqd4jx52v","toSide":"left","toEnd":"arrow","label":"_on_quit L625-L628"},
-    {"id":"ndnf5zkfmrb","fromNode":"nkghsp0tjjk","fromSide":"right","toNode":"n9qhrg7c4j0","toSide":"right","toEnd":"arrow","label":"_on_retry L631-L633"},
-    {"id":"nfh1j4r9tks","fromNode":"n9qhrg7c4j0","fromSide":"bottom","toNode":"nqz80r0adh5","toSide":"top","toEnd":"arrow","label":"_start_game L389-L415"},
-    {"id":"nh1z5487hn7","fromNode":"nqz80r0adh5","fromSide":"right","toNode":"nyxv7b3mr3p","toSide":"right","toEnd":"arrow","label":"the game inside PLAYING and PAUSED","stroke":"dotted"},
-    {"id":"nhdb2bh2tep","fromNode":"nft4xbx509v","fromSide":"bottom","toNode":"nnss4rycwc7","toSide":"top","toEnd":"arrow","label":"_finish L333-L338: energy out or t ≥ end_time"},
-    {"id":"njs5wdayx51","fromNode":"ny755gj4tg0","fromSide":"bottom","toNode":"nqnxhzrk7hp","toSide":"top","toEnd":"arrow","label":"start L105-L201"},
-    {"id":"nnvzkm9vbh1","fromNode":"nkghsp0tjjk","fromSide":"right","toNode":"n2qqd4jx52v","toSide":"right","toEnd":"arrow","label":"_on_back L636-L638"},
-    {"id":"nnyq4epb6a6","fromNode":"nqnxhzrk7hp","fromSide":"bottom","toNode":"nft4xbx509v","toSide":"top","toEnd":"arrow","label":"_begin L322-L330 once in the tree"},
-    {"id":"nxtbh8ky4pv","fromNode":"n4epkyqgzbk","fromSide":"left","toNode":"nqz80r0adh5","toSide":"left","toEnd":"arrow","label":"resume() L348-L354, only once focused"},
-    {"id":"ny982v9nyqm","fromNode":"nn1njf0rt02","fromSide":"bottom","toNode":"n2qqd4jx52v","toSide":"top","toEnd":"arrow","label":"scan() L274-L288, then _on_scan_done → _show_browse"},
-    {"id":"nyddc8q6s7w","fromNode":"n9qhrg7c4j0","fromSide":"left","toNode":"n2qqd4jx52v","toSide":"left","toEnd":"arrow","label":"_on_load_done L375-L386: map or music failed"},
-    {"id":"nyj0q98jzva","fromNode":"nqz80r0adh5","fromSide":"bottom","toNode":"n4epkyqgzbk","toSide":"top","toEnd":"arrow","label":"_on_menu_pressed L572-L577 or _on_focus_lost L592-L595 → _pause_game"},
-    {"id":"nyvd3kjx9st","fromNode":"n4epkyqgzbk","fromSide":"left","toNode":"n9qhrg7c4j0","toSide":"left","toEnd":"arrow","label":"_on_restart L620-L622"}
+    {"id":"n6mkkb9ga5q","fromNode":"n7aymxeg11w","fromSide":"bottom","toNode":"nyqv3921v6y","toSide":"top","toEnd":"arrow","label":"loaded"},
+    {"id":"n8rgszxj51q","fromNode":"nzwa22mrdm9","fromSide":"bottom","toNode":"nx3cbb91c2g","toSide":"top","toEnd":"arrow","label":"songs found"},
+    {"id":"nnm5v93wsrp","fromNode":"nyqv3921v6y","fromSide":"right","toNode":"nmfjvnmg39j","toSide":"left","toEnd":"arrow","label":"finished"},
+    {"id":"ns0ff8wr2d7","fromNode":"n7aymxeg11w","fromSide":"right","toNode":"nx3cbb91c2g","toSide":"right","toEnd":"arrow","label":"failed"},
+    {"id":"nytw401v20n","fromNode":"nx3cbb91c2g","fromSide":"bottom","toNode":"n7aymxeg11w","toSide":"top","toEnd":"arrow","label":"Play"},
+    {"id":"nzahcsdtvpd","fromNode":"nyqv3921v6y","fromSide":"bottom","fromEnd":"arrow","toNode":"n8yb9xtx3r8","toSide":"top","toEnd":"arrow","label":"pause ⇄ resume"}
   ],
   "ink": []
 }
 ```
+
+<!-- block 01M8AWXKZCY5HTENRS2AXQVWN3 -->
+
+## Leaving PAUSED and RESULTS
+
+```canvas
+{
+  "id": "01M8AWXKZC5VV4M4219ESMVKDE",
+  "title": "main.gd's State: leaving PAUSED and RESULTS",
+  "nodes": [
+    {"id":"nmfhdxbse8t","type":"text","x":224,"y":0,"width":200,"height":72,"text":"BROWSE","shape":"ellipse"},
+    {"id":"nktym72rgc1","type":"text","x":0,"y":112,"width":200,"height":72,"text":"PAUSED","shape":"ellipse"},
+    {"id":"ntkjpdrn7ca","type":"text","x":448,"y":112,"width":200,"height":72,"text":"RESULTS","shape":"ellipse"},
+    {"id":"n14wy22c1t2","type":"text","x":224,"y":224,"width":200,"height":72,"text":"LOADING","shape":"ellipse"}
+  ],
+  "edges": [
+    {"id":"nnyhnzfzznv","fromNode":"ntkjpdrn7ca","fromSide":"bottom","toNode":"n14wy22c1t2","toSide":"right","toEnd":"arrow","label":"retry"},
+    {"id":"np8653hm6x4","fromNode":"nktym72rgc1","fromSide":"top","toNode":"nmfhdxbse8t","toSide":"left","toEnd":"arrow","label":"quit"},
+    {"id":"nqx57gsymaj","fromNode":"nktym72rgc1","fromSide":"bottom","toNode":"n14wy22c1t2","toSide":"left","toEnd":"arrow","label":"restart"},
+    {"id":"nwh3751dk22","fromNode":"ntkjpdrn7ca","fromSide":"top","toNode":"nmfhdxbse8t","toSide":"right","toEnd":"arrow","label":"back"}
+  ],
+  "ink": []
+}
+```
+
+<!-- block 01M8AWXKZD6SHF04N6DZWQH6AM -->
+
+## game.gd's Phase, inside PLAYING and PAUSED
+
+```canvas
+{
+  "id": "01M8AWXKZDSK2EBJY5GQ7W7F6F",
+  "title": "game.gd's Phase",
+  "nodes": [
+    {"id":"nwh26yn8g20","type":"text","x":0,"y":0,"width":200,"height":64,"text":"game.gd: one play","shape":"terminal","cites":[{"note":"did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M8902DJPR9P0WY0J2YPYTD7B","seen":"c03b9be8d8715ed6"}]},
+    {"id":"n52jbtm5eh0","type":"text","x":0,"y":104,"width":200,"height":72,"text":"IDLE","shape":"ellipse"},
+    {"id":"n294kcrrdch","type":"text","x":0,"y":216,"width":200,"height":72,"text":"READY","shape":"ellipse"},
+    {"id":"n141r9bpvmf","type":"text","x":0,"y":328,"width":200,"height":72,"text":"PLAYING: runs _process","shape":"ellipse"},
+    {"id":"n8zcnmye1b9","type":"text","x":0,"y":440,"width":200,"height":72,"text":"DONE","shape":"ellipse"}
+  ],
+  "edges": [
+    {"id":"n56pws05fnp","fromNode":"n141r9bpvmf","fromSide":"bottom","toNode":"n8zcnmye1b9","toSide":"top","toEnd":"arrow","label":"energy out, or the end"},
+    {"id":"najrq1n45pr","fromNode":"n52jbtm5eh0","fromSide":"bottom","toNode":"n294kcrrdch","toSide":"top","toEnd":"arrow","label":"start"},
+    {"id":"nfqw6n8a24c","fromNode":"nwh26yn8g20","fromSide":"bottom","toNode":"n52jbtm5eh0","toSide":"top","toEnd":"arrow"},
+    {"id":"ntd3w89gnrh","fromNode":"n294kcrrdch","fromSide":"bottom","toNode":"n141r9bpvmf","toSide":"top","toEnd":"arrow","label":"in the tree"}
+  ],
+  "ink": []
+}
+```
+
+<!-- block 01M8AWXKZDQTMFWW7D25BG6833 -->
+
+## Each move in the code
+
+`enum State { BROWSE, LOADING, PLAYING, PAUSED, RESULTS }` is [main.gd#L6](code:main.gd#L6-L6), set only by [\_set\_state](code:main.gd#L754-L769). `enum Phase { IDLE, READY, PLAYING, DONE }` is [game/game.gd#L35](code:game/game.gd#L35-L35); the game runs inside main.gd's PLAYING and PAUSED.
+
+- **Start → BROWSE.** [\_ready](code:main.gd#L149-L225) builds the rig, the world, the menu and the panels, then [scan()](code:main.gd#L274-L288); `_on_scan_done` → `_show_browse`. BROWSE shows the song list and menu music plays.
+- **BROWSE → LOADING.** The menu's Play: [play()](code:main.gd#L333-L344). LOADING reads the beatmap and audio on a worker.
+- **LOADING → PLAYING.** [\_start\_game](code:main.gd#L389-L415). **LOADING → BROWSE.** [\_on\_load\_done](code:main.gd#L375-L386) when the map or the music failed.
+- **PLAYING → PAUSED.** [\_on\_menu\_pressed](code:main.gd#L572-L577) or [\_on\_focus\_lost](code:main.gd#L592-L595) → `_pause_game`: `game.pause()`, and the pause panel when focused. **PAUSED → PLAYING.** [resume()](code:main.gd#L348-L354), only once focused.
+- **PLAYING.** The game runs and the spectator follows the play. **PLAYING → RESULTS.** [\_on\_finished](code:main.gd#L542-L556) on `game.finished`. RESULTS shows the results panel and menu music plays.
+- **PAUSED → BROWSE.** [\_on\_quit](code:main.gd#L625-L628). **PAUSED → LOADING.** [\_on\_restart](code:main.gd#L620-L622).
+- **RESULTS → BROWSE.** [\_on\_back](code:main.gd#L636-L638). **RESULTS → LOADING.** [\_on\_retry](code:main.gd#L631-L633).
+- **IDLE → READY.** [start](code:game/game.gd#L105-L201). **READY → PLAYING.** [\_begin](code:game/game.gd#L322-L330), once in the tree. **PLAYING → DONE.** [\_finish](code:game/game.gd#L333-L338): energy out, or `t ≥ end_time`.
