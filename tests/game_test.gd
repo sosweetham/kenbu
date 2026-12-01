@@ -879,7 +879,6 @@ func _check_meshes() -> void:
 	var looks := Looks.new(difficulty)
 	var half := Looks.TILE_SIZE * 0.5
 	_check_mesh("tile", looks.tile, Vector3.ZERO, false)
-	_check_mesh("half tile", looks.half_tile, Vector3(0.0, half * 0.45, 0.0), false)
 	_check_mesh("link", looks.link, Vector3.ZERO, false)
 	_check_mesh("bomb", looks.bomb, Vector3.ZERO, false)
 	_check_mesh("arrow", looks.arrow, Vector3.ZERO, true)

@@ -165,6 +165,8 @@ var _trace_to: Vector2 = Vector2.ZERO
 ## The cut being recorded: its direction in the grid plane and its distance from the centre.
 var _cut_direction: Vector2 = Vector2.ZERO
 var _cut_distance: float = 0.0
+## Where the cut line lies along its normal (the direction turned a quarter anticlockwise), signed.
+var _cut_offset: float = 0.0
 
 var _hit_count: int = 0
 var _hit_id: PackedInt32Array = PackedInt32Array()
@@ -175,6 +177,9 @@ var _hit_show: PackedByteArray = PackedByteArray()
 var _hit_speed: PackedFloat32Array = PackedFloat32Array()
 var _hit_distance: PackedFloat32Array = PackedFloat32Array()
 var _hit_direction: PackedVector2Array = PackedVector2Array()
+## The cut line's signed offset from the object's centre in its frame (`_cut_offset`); a linked note
+## cut with the one the blade met takes 0.
+var _hit_offset: PackedFloat32Array = PackedFloat32Array()
 var _hit_at: PackedVector3Array = PackedVector3Array()
 ## A framed object's pose basis (columns, scale included) and its velocity down its path, which its
 ## pieces take (game/debris.gd); identity and zero for a plain object.
@@ -230,6 +235,7 @@ func setup(
 	_hit_speed.resize(HIT_CAPACITY)
 	_hit_distance.resize(HIT_CAPACITY)
 	_hit_direction.resize(HIT_CAPACITY)
+	_hit_offset.resize(HIT_CAPACITY)
 	_hit_at.resize(HIT_CAPACITY)
 	_hit_x.resize(HIT_CAPACITY)
 	_hit_y.resize(HIT_CAPACITY)
@@ -675,9 +681,11 @@ func _aim() -> void:
 		direction = _trace_to - _trace_from
 	if direction.length_squared() > 1e-12:
 		_cut_direction = direction.normalized()
-		_cut_distance = absf(_trace_from.cross(_cut_direction))
+		_cut_offset = -_trace_from.cross(_cut_direction)
+		_cut_distance = absf(_cut_offset)
 	else:
 		_cut_direction = Vector2.ZERO
+		_cut_offset = 0.0
 		_cut_distance = _trace_from.length()
 
 
@@ -783,7 +791,7 @@ static func _crosses_rect(a: Vector2, b: Vector2, half: Vector2) -> bool:
 ## `_hit_origin`), and the same cut of every other note in flight sharing its `link`
 ## (NoteLinker.cs: the linked notes take the same outcome, speed and direction).
 func _record(id: int, hand: int, good: bool, time: float) -> void:
-	_add_hit(id, hand, good, _hit_origin, _hit_basis, _hit_velocity, time)
+	_add_hit(id, hand, good, _hit_origin, _hit_basis, _hit_velocity, time, _cut_offset)
 	if _spawner.flags[id] & Spawner.LINKED == 0:
 		return
 	var link := _spawner.links[id]
@@ -795,10 +803,11 @@ func _record(id: int, hand: int, good: bool, time: float) -> void:
 		var flight := Vector3.ZERO
 		if _spawner.flags[other] & Spawner.FRAMED != 0:
 			flight = _spawner.flight_axis(other) * _spawner.speeds[other]
-		_add_hit(other, hand, good, pose.origin, pose.basis, flight, time)
+		_add_hit(other, hand, good, pose.origin, pose.basis, flight, time, 0.0)
 
 
-func _add_hit(id: int, hand: int, good: bool, at: Vector3, frame: Basis, flight: Vector3, time: float) -> void:
+func _add_hit(id: int, hand: int, good: bool, at: Vector3, frame: Basis, flight: Vector3, time: float,
+		offset: float) -> void:
 	if _hit_count == HIT_CAPACITY:
 		_apply_hits()
 	_spawner.states[id] = Spawner.State.HIT
@@ -810,6 +819,7 @@ func _add_hit(id: int, hand: int, good: bool, at: Vector3, frame: Basis, flight:
 	_hit_speed[k] = _tip_velocity.length()
 	_hit_distance[k] = _cut_metres()
 	_hit_direction[k] = _cut_direction
+	_hit_offset[k] = offset
 	_hit_at[k] = at
 	_hit_x[k] = frame.x
 	_hit_y[k] = frame.y
@@ -858,8 +868,9 @@ func _apply_hits() -> void:
 			_sound(Sfx.cut_kind(points), _hit_at[k], _hit_time[k])
 		if not show:
 			_report(id, Judgement.GOOD if good else Judgement.BAD, hand)
-		_debris.split(_hit_at[k], _hit_direction[k], _spawner.colors[id], kind == Spawner.Kind.LINK,
-			_hit_time[k], _spawner.cut_tint(id), _spawner.leaves_debris[id] == 1, frame, _hit_flight[k])
+		_debris.split(_hit_at[k], _hit_direction[k], _hit_offset[k], _spawner.rolls[id], _spawner.colors[id],
+			kind == Spawner.Kind.LINK, _hit_time[k], _spawner.cut_tint(id), _spawner.leaves_debris[id] == 1, frame,
+			_hit_flight[k])
 		if show:
 			continue
 		if _spawner.colors[id] == hand:
@@ -950,6 +961,9 @@ func _swap_hits(a: int, b: int) -> void:
 	var direction := _hit_direction[a]
 	_hit_direction[a] = _hit_direction[b]
 	_hit_direction[b] = direction
+	var offset := _hit_offset[a]
+	_hit_offset[a] = _hit_offset[b]
+	_hit_offset[b] = offset
 	var at := _hit_at[a]
 	_hit_at[a] = _hit_at[b]
 	_hit_at[b] = at

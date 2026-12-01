@@ -12,6 +12,7 @@ const NoteSet = preload("res://content/notes/note_set.gd")
 const WallSet = preload("res://content/walls/wall_set.gd")
 
 const NOTE_SHADER: Shader = preload("res://game/fx/note.gdshader")
+const PIECE_SHADER: Shader = preload("res://game/fx/piece.gdshader")
 const WALL_SHADER: Shader = preload("res://game/fx/wall.gdshader")
 const HALO_SHADER: Shader = preload("res://game/fx/halo.gdshader")
 const TRAIL_SHADER: Shader = preload("res://game/fx/trail.gdshader")
@@ -121,7 +122,6 @@ var colors: PackedColorArray = PackedColorArray()
 var wall_color: Color = Palette.VEIL
 
 var tile: ArrayMesh
-var half_tile: ArrayMesh
 var arrow: ArrayMesh
 var dot: ArrayMesh
 var link: ArrayMesh
@@ -133,7 +133,8 @@ var box: BoxMesh
 
 var note_body: Array[ShaderMaterial] = []
 var note_mark: Array[StandardMaterial3D] = []
-var cut_face: Array[ShaderMaterial] = []
+## A cut note or link piece: its body clipped at the cut, the open side glowing (game/fx/piece.gdshader).
+var cut_piece: Array[ShaderMaterial] = []
 var blade_light: Array[StandardMaterial3D] = []
 var blade_glow: Array[ShaderMaterial] = []
 var blade_trail: Array[ShaderMaterial] = []
@@ -183,7 +184,6 @@ func _init(difficulty: Difficulty, options: Dictionary = {}) -> void:
 	wall_color = Palette.wall(difficulty)
 
 	tile = Meshes.beveled_box(Vector3(TILE_SIZE, TILE_SIZE, TILE_DEPTH), TILE_BEVEL, 5)
-	half_tile = Meshes.beveled_half(Vector3(TILE_SIZE, TILE_SIZE, TILE_DEPTH), TILE_BEVEL, 5)
 	arrow = Meshes.triangle(ARROW_BASE, ARROW_HEIGHT)
 	dot = Meshes.disc(DOT_RADIUS, 32)
 	link = Meshes.beveled_box(Vector3(LINK_SIZE.x, LINK_SIZE.y, LINK_DEPTH), LINK_BEVEL, 3)
@@ -199,7 +199,7 @@ func _init(difficulty: Difficulty, options: Dictionary = {}) -> void:
 	for color in colors:
 		note_body.append(_shaded(NOTE_SHADER, color))
 		note_mark.append(_glowing(Color.WHITE, 1.0))
-		cut_face.append(_light(color.lerp(Color.WHITE, 0.5), 2.2, 0.5))
+		cut_piece.append(_shaded(PIECE_SHADER, color))
 		blade_light.append(_glowing(color.lerp(Color.WHITE, 0.45), 3.0))
 		blade_glow.append(_shaded(HALO_SHADER, Color(color, 0.55)))
 		blade_trail.append(_shaded(TRAIL_SHADER, Color(color, 0.3)))
@@ -234,6 +234,8 @@ static func tint(color: Color) -> Color:
 ## clock of its own, flares (game/fx/note.gdshader).
 func set_spawn_distance(distance: float) -> void:
 	for material in note_body:
+		material.set_shader_parameter(&"spawn_z", -distance)
+	for material in cut_piece:
 		material.set_shader_parameter(&"spawn_z", -distance)
 	for material: ShaderMaterial in _custom_bodies.values():
 		material.set_shader_parameter(&"spawn_z", -distance)

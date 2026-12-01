@@ -83,25 +83,6 @@ static func beveled_box(size: Vector3, radius: float, segments: int) -> ArrayMes
 	return st.commit()
 
 
-## The upper half (y >= 0) of `beveled_box`, one piece of a cut note: surface 0 is the shell,
-## surface 1 the cut face in the y = 0 plane, the box's section with its vertical bevels' corners.
-static func beveled_half(size: Vector3, radius: float, segments: int) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_bevel_shell(st, size * 0.5 - Vector3.ONE * radius, radius, segments, true)
-	var mesh := st.commit()
-	var points := PackedVector2Array()
-	var normals := PackedVector2Array()
-	rounded_outline(Vector2(size.x, size.z) * 0.5, radius, segments, points, normals)
-	var face := SurfaceTool.new()
-	face.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in points.size():
-		var a := points[i]
-		var b := points[(i + 1) % points.size()]
-		flat_tri(face, Vector3.ZERO, Vector3(a.x, 0.0, a.y), Vector3(b.x, 0.0, b.y), Vector3.DOWN)
-	return face.commit(mesh)
-
-
 ## The six faces, twelve quarter-cylinder edges and eight sphere-octant corners of a beveled box
 ## around `inner`. With `upper_only`, only what lies at y >= 0.
 static func _bevel_shell(

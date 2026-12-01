@@ -1,5 +1,6 @@
-## What a cut leaves behind, all of it brief and small so it never hides the lanes or the HUD: the
-## two halves of the note or link part along the cut line, tumble and shrink away; a slash of light
+## What a cut leaves behind, all of it brief so it never hides the lanes for long: the note or link
+## splits where the blade crossed it, at the swing's angle, and its two pieces part across the cut,
+## carry on past the player along the object's flight, tumble and shrink away; a slash of light
 ## marks the cut and sparks fly along it. A bomb bursts into sparks of its core's colour. Blades
 ## that touch or pass through each other throw sparks of their own (game/sparks.gd). Fixed rings of
 ## pieces and sparks are reused, the oldest first; motion is a function of song time, so pausing
@@ -12,16 +13,18 @@ const Palette = preload("res://game/palette.gd")
 const Sparks = preload("res://game/sparks.gd")
 
 const CAPACITY: int = 48
-const LIFE: float = 0.28
-const SEPARATION: float = 1.1
-const FOLLOW: float = 0.6
-## Fraction of the note jump speed the pieces keep along the flight: low, so nothing flies into
-## the player's face.
-const CARRY: float = 0.04
-const GRAVITY: float = 5.0
-const TUMBLE: float = 9.0
-const START_SCALE: float = 0.72
-const LINK_SCALE: float = 0.45
+const LIFE: float = 0.7
+## m/s each piece moves away from the cut, and along the swing.
+const SEPARATION: float = 1.4
+const FOLLOW: float = 1.2
+## Fraction of the object's speed the pieces keep along its flight, so they pass the player and
+## leave behind them; the parting takes them to either side.
+const CARRY: float = 0.6
+const GRAVITY: float = 6.0
+const TUMBLE: float = 6.0
+## The farthest a cut may lie from the centre, as a fraction of the body's extent across it, so
+## neither piece is a sliver.
+const MAX_OFFSET: float = 0.6
 
 const SPARKS: int = 192
 const SPARKS_PER_CUT: int = 7
@@ -53,6 +56,8 @@ var _axis: PackedVector3Array = PackedVector3Array()
 var _turn: PackedFloat32Array = PackedFloat32Array()
 var _scale: PackedFloat32Array = PackedFloat32Array()
 var _rest: Array[Basis] = []
+## Each piece's middle in its mesh's space, which it tumbles about.
+var _pivot: PackedVector3Array = PackedVector3Array()
 var _next: int = 0
 
 var _sparks: MultiMesh = MultiMesh.new()
@@ -79,9 +84,10 @@ func setup(looks: Looks, njs: float) -> void:
 	_turn.resize(CAPACITY)
 	_scale.resize(CAPACITY)
 	_rest.resize(CAPACITY)
+	_pivot.resize(CAPACITY)
 	for i in CAPACITY:
 		var piece := MeshInstance3D.new()
-		piece.mesh = looks.half_tile
+		piece.mesh = looks.tile
 		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		piece.visible = false
 		piece.layers = Layers.DEBRIS
@@ -94,53 +100,64 @@ func setup(looks: Looks, njs: float) -> void:
 
 
 ## Splits an object at `centre` along `direction` (a unit vector in the object's face plane, the swing
-## across its face) at song time `t`. `tint` is a Chroma map's colour for the object (Looks.tint;
-## alpha 0 for its own), which its pieces and sparks take; without `pieces` (`disableDebris`) only the
-## slash and sparks show. An object a map turns, moves or sizes (Noodle Extensions, lane rotation)
-## gives its `frame` (the spawner's pose basis, scale included) and its velocity along its path
-## (`flight`, m/s): its halves part across the cut in its own plane, at its size, and carry on along
-## its path; by default the face is the grid's and the object flies straight at the player at the
-## play's note jump speed.
-func split(centre: Vector3, direction: Vector2, color: int, link: bool, t: float,
-		tint: Color = Color(0.0, 0.0, 0.0, 0.0), pieces: bool = true, frame: Basis = Basis.IDENTITY,
-		flight: Vector3 = Vector3.ZERO) -> void:
+## across its face) at song time `t`. The cut line lies `offset` from the centre along the direction
+## turned a quarter anticlockwise; `roll` is the body's own turn in that plane (Spawner.rolls), so the
+## pieces are the body clipped at that line. `tint` is a Chroma map's colour for the object
+## (Looks.tint; alpha 0 for its own), which its pieces and sparks take; without `pieces`
+## (`disableDebris`) only the slash and sparks show. An object a map turns, moves or sizes (Noodle
+## Extensions, lane rotation) gives its `frame` (the spawner's pose basis, scale included) and its
+## velocity along its path (`flight`, m/s): its pieces part across the cut in its own plane, at its
+## size, and carry on along its path; by default the face is the grid's and the object flies straight
+## at the player at the play's note jump speed.
+func split(centre: Vector3, direction: Vector2, offset: float, roll: float, color: int, link: bool,
+		t: float, tint: Color = Color(0.0, 0.0, 0.0, 0.0), pieces: bool = true,
+		frame: Basis = Basis.IDENTITY, flight: Vector3 = Vector3.ZERO) -> void:
 	var line := direction if direction != Vector2.ZERO else Vector2.RIGHT
 	var normal := Vector2(-line.y, line.x)
-	var roll := Vector2(0.0, 1.0).angle_to(normal)
 	var framed := frame != Basis.IDENTITY
 	var turn := frame.orthonormalized() if framed else Basis.IDENTITY
 	var carry := flight * CARRY if flight != Vector3.ZERO else Vector3(0.0, 0.0, _njs * CARRY)
+	var half := Vector2(Looks.LINK_SIZE.x, Looks.LINK_SIZE.y) * 0.5 if link else Vector2.ONE * (Looks.TILE_SIZE * 0.5)
+	var across := normal.rotated(-roll)
+	var cut := clampf(offset, -MAX_OFFSET * _extent(half, across), MAX_OFFSET * _extent(half, across))
+	var rest := Basis(Vector3.BACK, roll)
+	if framed:
+		rest = frame * rest
 	for side in (2 if pieces else 0):
 		var i := _next
 		_next = (_next + 1) % CAPACITY
 		var away := normal if side == 0 else -normal
+		var outward := across if side == 0 else -across
+		var from := cut if side == 0 else -cut
+		var pivot := Vector3(outward.x, outward.y, 0.0) * (0.5 * (from + _extent(half, outward)))
 		_alive[i] = 1
 		_birth[i] = t
-		_origin[i] = centre
+		_rest[i] = rest
+		_pivot[i] = pivot
+		_origin[i] = centre + rest * pivot
 		var parting := Vector3(away.x * SEPARATION + line.x * FOLLOW, away.y * SEPARATION + line.y * FOLLOW, 0.0)
 		_velocity[i] = (turn * parting if framed else parting) + carry
 		_axis[i] = turn * Vector3(line.x, line.y, 0.0) if framed else Vector3(line.x, line.y, 0.0)
 		_turn[i] = TUMBLE if side == 0 else -TUMBLE
-		_scale[i] = START_SCALE * (LINK_SCALE if link else 1.0)
-		_rest[i] = Basis(Vector3.BACK, roll + PI * float(side))
-		if framed:
-			_rest[i] = frame * _rest[i]
+		_scale[i] = 1.0
 		var piece := _pieces[i]
-		piece.set_surface_override_material(0, _looks.note_body[color])
-		piece.set_surface_override_material(1, _looks.cut_face[color])
+		piece.mesh = _looks.link if link else _looks.tile
+		piece.material_override = _looks.cut_piece[color]
 		piece.set_instance_shader_parameter(&"chroma", tint)
+		piece.set_instance_shader_parameter(&"clip", Vector3(outward.x, outward.y, from))
 	var hot := (tint if tint.a > 0.0 else _looks.colors[color]).lerp(Color.WHITE, 0.45)
 	var along := Vector3(line.x, line.y, 0.0)
 	if framed:
 		along = turn * along
-	_spark(centre, Vector3.ZERO, along, hot, SLASH_LIFE * (0.6 if link else 1.0), t)
+	var on_cut := centre + frame * Vector3(normal.x, normal.y, 0.0) * cut
+	_spark(on_cut, Vector3.ZERO, along, hot, SLASH_LIFE * (0.6 if link else 1.0), t)
 	for k in (SPARKS_PER_LINK if link else SPARKS_PER_CUT):
 		var way := line.rotated(_rng.randf_range(-SPARK_SPREAD, SPARK_SPREAD))
 		var speed := _rng.randf_range(SPARK_SPEED.x, SPARK_SPEED.y)
 		var velocity := Vector3(way.x * speed, way.y * speed, _rng.randf_range(-0.6, 0.6))
 		if framed:
 			velocity = turn * velocity
-		_spark(centre, velocity, velocity.normalized(), hot, _rng.randf_range(SPARK_LIFE.x, SPARK_LIFE.y), t)
+		_spark(on_cut, velocity, velocity.normalized(), hot, _rng.randf_range(SPARK_LIFE.x, SPARK_LIFE.y), t)
 
 
 ## A bomb going off at `centre` at song time `t`, its sparks the colour of its core: `tint` when a
@@ -173,10 +190,10 @@ func update(t: float) -> void:
 			_alive[i] = 0
 			piece.visible = false
 			continue
-		var left := 1.0 - age / LIFE
-		var pose := Basis(_axis[i], _turn[i] * age) * _rest[i] * maxf(_scale[i] * sqrt(left), 0.001)
+		var gone := age / LIFE
+		var pose := Basis(_axis[i], _turn[i] * age) * _rest[i] * maxf(_scale[i] * (1.0 - gone * gone * gone), 0.001)
 		var at := _origin[i] + _velocity[i] * age + Vector3(0.0, -0.5 * GRAVITY * age * age, 0.0)
-		piece.transform = Transform3D(pose, at)
+		piece.transform = Transform3D(pose, at - pose * _pivot[i])
 		piece.visible = true
 	for i in SPARKS:
 		if _spark_alive[i] == 0:
@@ -214,6 +231,11 @@ func clear() -> void:
 	for i in SPARKS:
 		_spark_alive[i] = 0
 		_sparks.set_instance_transform(i, HIDDEN)
+
+
+## How far a box with half extents `half` reaches along the unit vector `along` from its centre.
+static func _extent(half: Vector2, along: Vector2) -> float:
+	return half.x * absf(along.x) + half.y * absf(along.y)
 
 
 func _spark(origin: Vector3, velocity: Vector3, along: Vector3, color: Color, life: float, t: float) -> void:
