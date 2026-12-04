@@ -347,7 +347,7 @@ pub fn emit(
         let mut rel: Vec<u32> = sub.indices.iter().map(|&i| i - lo as u32).collect();
         let mode = match sub.topology {
             topology::TRIANGLES => {
-                for t in rel.chunks_exact_mut(3) {
+                for t in rel.as_chunks_mut::<3>().0 {
                     t.swap(1, 2);
                 }
                 gltf::TRIANGLES
@@ -471,7 +471,8 @@ mod tests {
         let ia = g.meshes[0]["primitives"][0]["indices"].as_u64().unwrap() as usize;
         let view = g.accessors[ia]["bufferView"].as_u64().unwrap() as usize;
         let off = g.views[view]["byteOffset"].as_u64().unwrap() as usize;
-        let idx: Vec<u16> = g.bin[off..off + 6].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let idx: Vec<u16> =
+            g.bin[off..off + 6].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(idx, vec![0, 2, 1]);
     }
 
@@ -581,7 +582,8 @@ mod tests {
         let ia = prims[1]["indices"].as_u64().unwrap() as usize;
         let off =
             g.views[g.accessors[ia]["bufferView"].as_u64().unwrap() as usize]["byteOffset"].as_u64().unwrap() as usize;
-        let idx: Vec<u16> = g.bin[off..off + 6].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let idx: Vec<u16> =
+            g.bin[off..off + 6].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(idx, vec![1, 2, 3]);
         // No normal deltas anywhere: the target leaves the base's normals.
         assert!(prims[0]["targets"][0].get("NORMAL").is_none());

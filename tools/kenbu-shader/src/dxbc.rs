@@ -580,7 +580,8 @@ fn declaration(opcode: u32, tk: &mut Tokens, end: usize, ins: &mut Instruction) 
 /// Decodes a SHDR or SHEX chunk.
 pub fn program(chunk: &[u8]) -> Result<Program> {
     ensure!(chunk.len() >= 8 && chunk.len().is_multiple_of(4), "shader chunk of {} bytes", chunk.len());
-    let words: Vec<u32> = chunk.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let words: Vec<u32> =
+        chunk.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
     let version = words[0];
     let length = (words[1] as usize).min(words.len());
     let stage = match version >> 16 {
