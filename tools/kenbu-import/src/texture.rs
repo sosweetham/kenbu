@@ -225,34 +225,40 @@ fn decode_rgba(version: (u32, u32, u32), f: i32, w: usize, h: usize, data: &[u8]
             // Single-channel formats sample as D3D11 does: A8 as (0, 0, 0, a), R8 and R16 as (r, 0, 0, 1).
             1 => d.iter().flat_map(|&a| [0, 0, 0, a]).collect(),
             63 => d.iter().flat_map(|&r| [r, 0, 0, 255]).collect(),
-            9 => d.chunks_exact(2).flat_map(|c| [c[1], 0, 0, 255]).collect(),
-            62 => d.chunks_exact(2).flat_map(|c| [c[0], c[1], 0, 255]).collect(),
-            72 => d.chunks_exact(4).flat_map(|c| [c[1], c[3], 0, 255]).collect(),
-            3 => d.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-            8 => d.chunks_exact(3).flat_map(|c| [c[2], c[1], c[0], 255]).collect(),
+            9 => d.as_chunks::<2>().0.iter().flat_map(|c| [c[1], 0, 0, 255]).collect(),
+            62 => d.as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[1], 0, 255]).collect(),
+            72 => d.as_chunks::<4>().0.iter().flat_map(|c| [c[1], c[3], 0, 255]).collect(),
+            3 => d.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+            8 => d.as_chunks::<3>().0.iter().flat_map(|c| [c[2], c[1], c[0], 255]).collect(),
             4 => d.to_vec(),
-            5 => d.chunks_exact(4).flat_map(|c| [c[1], c[2], c[3], c[0]]).collect(),
-            14 => d.chunks_exact(4).flat_map(|c| [c[2], c[1], c[0], c[3]]).collect(),
-            73 => d.chunks_exact(6).flat_map(|c| [c[1], c[3], c[5], 255]).collect(),
-            74 => d.chunks_exact(8).flat_map(|c| [c[1], c[3], c[5], c[7]]).collect(),
+            5 => d.as_chunks::<4>().0.iter().flat_map(|c| [c[1], c[2], c[3], c[0]]).collect(),
+            14 => d.as_chunks::<4>().0.iter().flat_map(|c| [c[2], c[1], c[0], c[3]]).collect(),
+            73 => d.as_chunks::<6>().0.iter().flat_map(|c| [c[1], c[3], c[5], 255]).collect(),
+            74 => d.as_chunks::<8>().0.iter().flat_map(|c| [c[1], c[3], c[5], c[7]]).collect(),
             // 16-bit packed formats (AssetStudio Texture2DConverter): ARGB4444 is a<<12|r<<8|g<<4|b,
             // RGBA4444 r<<12|g<<8|b<<4|a, RGB565 r<<11|g<<5|b.
             2 => d
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .flat_map(|c| {
                     let p = u16le(c);
                     [expand4(p >> 8), expand4(p >> 4), expand4(p), expand4(p >> 12)]
                 })
                 .collect(),
             13 => d
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .flat_map(|c| {
                     let p = u16le(c);
                     [expand4(p >> 12), expand4(p >> 8), expand4(p >> 4), expand4(p)]
                 })
                 .collect(),
             7 => d
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .flat_map(|c| {
                     let p = u16le(c);
                     let (r, g, b) = ((p >> 11) & 31, (p >> 5) & 63, p & 31);
