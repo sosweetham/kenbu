@@ -601,13 +601,15 @@ func _check_pages(songs: Array[Song]) -> void:
 	_click(screen.find_child("SwingGraceMore", true, false))
 	_click(screen.find_child("HeightLess", true, false))
 	_click(screen.find_child("BladeAngleMore", true, false))
-	_click(screen.find_child("no_fail", true, false))
-	# Below the fold of the page's 1000 px: scrolled to first, as a player would.
-	var flashing := screen.find_child("reduce_flashing", true, false) as Control
+	# Each switch is scrolled to first, as a player would. Where the page's 1000 px end depends on the
+	# system fonts: a line is as tall as the tallest font in Style's fallback chain, and on Linux Noto
+	# Sans CJK puts No fail below the fold as well as Reduce flashing.
 	var page := screen.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
-	page.ensure_control_visible(flashing)
-	await _frames(2)
-	_click(flashing)
+	for key: String in ["no_fail", "reduce_flashing"]:
+		var toggle := screen.find_child(key, true, false) as Control
+		page.ensure_control_visible(toggle)
+		await _frames(2)
+		_click(toggle)
 	await process_frame
 	screen.set_music_volume(0.2)
 	var saved := Settings.new(SETTINGS_PATH)
