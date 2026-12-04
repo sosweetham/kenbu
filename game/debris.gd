@@ -47,7 +47,13 @@ var clash_sparks: Sparks = null
 
 var _looks: Looks
 var _njs: float = 10.0
+## Each slot keeps a piece of each shape and shows one (`_link`), coloured by its surface material:
+## setting a node's mesh or material_override disconnects it from the old shared resource's signals
+## and connects it to the new one's, which allocates during play (MeshInstance3D.set_mesh,
+## GeometryInstance3D.set_material_override); a surface material connects nothing.
 var _pieces: Array[MeshInstance3D] = []
+var _link_pieces: Array[MeshInstance3D] = []
+var _link: PackedByteArray = PackedByteArray()
 var _alive: PackedByteArray = PackedByteArray()
 var _birth: PackedFloat64Array = PackedFloat64Array()
 var _origin: PackedVector3Array = PackedVector3Array()
@@ -85,14 +91,10 @@ func setup(looks: Looks, njs: float) -> void:
 	_scale.resize(CAPACITY)
 	_rest.resize(CAPACITY)
 	_pivot.resize(CAPACITY)
+	_link.resize(CAPACITY)
 	for i in CAPACITY:
-		var piece := MeshInstance3D.new()
-		piece.mesh = looks.tile
-		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		piece.visible = false
-		piece.layers = Layers.DEBRIS
-		add_child(piece)
-		_pieces.append(piece)
+		_pieces.append(_piece(looks.tile))
+		_link_pieces.append(_piece(looks.link))
 	_build_sparks()
 	clash_sparks = Sparks.new()
 	clash_sparks.setup(looks)
@@ -140,9 +142,12 @@ func split(centre: Vector3, direction: Vector2, offset: float, roll: float, colo
 		_axis[i] = turn * Vector3(line.x, line.y, 0.0) if framed else Vector3(line.x, line.y, 0.0)
 		_turn[i] = TUMBLE if side == 0 else -TUMBLE
 		_scale[i] = 1.0
-		var piece := _pieces[i]
-		piece.mesh = _looks.link if link else _looks.tile
-		piece.material_override = _looks.cut_piece[color]
+		var shape := 1 if link else 0
+		if _link[i] != shape:
+			_shown(i).visible = false
+			_link[i] = shape
+		var piece := _shown(i)
+		piece.set_surface_override_material(0, _looks.cut_piece[color])
 		piece.set_instance_shader_parameter(&"chroma", tint)
 		piece.set_instance_shader_parameter(&"clip", Vector3(outward.x, outward.y, from))
 	var hot := (tint if tint.a > 0.0 else _looks.colors[color]).lerp(Color.WHITE, 0.45)
@@ -185,7 +190,7 @@ func update(t: float) -> void:
 		if _alive[i] == 0:
 			continue
 		var age := t - _birth[i]
-		var piece := _pieces[i]
+		var piece := _shown(i)
 		if age < 0.0 or age > LIFE:
 			_alive[i] = 0
 			piece.visible = false
@@ -228,9 +233,30 @@ func clear() -> void:
 	for i in CAPACITY:
 		_alive[i] = 0
 		_pieces[i].visible = false
+		_link_pieces[i].visible = false
 	for i in SPARKS:
 		_spark_alive[i] = 0
 		_sparks.set_instance_transform(i, HIDDEN)
+
+
+## A hidden piece of shape `mesh`, its material and instance parameters set once here: the first
+## set of each allocates, and a link's piece may be cut first deep into a play.
+func _piece(mesh: Mesh) -> MeshInstance3D:
+	var piece := MeshInstance3D.new()
+	piece.mesh = mesh
+	piece.set_surface_override_material(0, _looks.cut_piece[0])
+	piece.set_instance_shader_parameter(&"chroma", Color(0.0, 0.0, 0.0, 0.0))
+	piece.set_instance_shader_parameter(&"clip", Vector3.ZERO)
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	piece.visible = false
+	piece.layers = Layers.DEBRIS
+	add_child(piece)
+	return piece
+
+
+## The piece slot `i` shows: its link's or its note's.
+func _shown(i: int) -> MeshInstance3D:
+	return _link_pieces[i] if _link[i] == 1 else _pieces[i]
 
 
 ## How far a box with half extents `half` reaches along the unit vector `along` from its centre.
