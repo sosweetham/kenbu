@@ -1254,10 +1254,28 @@ func _check_library(songs_dir: String) -> void:
 				chroma += 1
 			_check_counts(song, d, beatmap)
 			_check_spot_values(song, d, beatmap)
-	_expect_eq("library: difficulties", difficulties, 430)
+	_expect_eq("library: difficulties the info files list", difficulties, _listed_difficulties(songs_dir))
 	# 98 files: 11fa3's Easy and Normal share one.
 	_expect_eq("library: difficulties with Chroma read", chroma, 99)
 	print("chroma_maps_test: %d difficulties, %d with Chroma data" % [difficulties, chroma])
+
+
+## How many difficulties the songs' info files list, read without the loader: v2 and v3's
+## `_difficultyBeatmapSets`, v4's `difficultyBeatmaps`.
+func _listed_difficulties(songs_dir: String) -> int:
+	var listed := 0
+	for folder in DirAccess.get_directories_at(songs_dir):
+		var dir := songs_dir.path_join(folder)
+		for file in DirAccess.get_files_at(dir):
+			if file.to_lower() != "info.dat":
+				continue
+			var info: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join(file)))
+			if not info is Dictionary:
+				continue
+			for beatmap_set: Variant in (info as Dictionary).get("_difficultyBeatmapSets", []):
+				listed += ((beatmap_set as Dictionary).get("_difficultyBeatmaps", []) as Array).size()
+			listed += ((info as Dictionary).get("difficultyBeatmaps", []) as Array).size()
+	return listed
 
 
 ## Values read by hand (and with Python) from the library.
