@@ -5,8 +5,10 @@
 ## renders on the machine it tracks on has none. See docs/ARCHITECTURE.md, "XR".
 extends RefCounted
 
-## OpenLoop's own path (openloop_control::latency_path) and the variable that moves it.
-const FILE: String = "Library/Application Support/OpenLoop/latency.json"
+## OpenLoop's own path (openloop_control::latency_path) and the variable that moves it: under
+## HOME on macOS, else in $XDG_STATE_HOME (default ~/.local/state).
+const FILE_MACOS: String = "Library/Application Support/OpenLoop/latency.json"
+const FILE_XDG: String = "openloop/latency.json"
 const PATH_VAR: String = "OPENLOOP_LATENCY"
 ## The XrInstanceProperties.runtimeName OpenLoop reports.
 const OPENLOOP: String = "OpenLoop"
@@ -46,11 +48,23 @@ static func parse(text: String, now_unix: float) -> float:
 	return clampf(float(lag_ms) / 1000.0, 0.0, MAX_LAG)
 
 
+## Where OpenLoop keeps the latency file when PATH_VAR does not say.
+static func default_path() -> String:
+	var home := OS.get_environment("HOME")
+	if OS.get_name() == "macOS":
+		return home.path_join(FILE_MACOS)
+	var state := OS.get_environment("XDG_STATE_HOME")
+	# The XDG Base Directory spec ignores a relative or empty value, and so does OpenLoop.
+	if not state.is_absolute_path():
+		state = home.path_join(".local/state")
+	return state.path_join(FILE_XDG)
+
+
 ## The latency file's text, empty when there is none.
 static func read() -> String:
 	var path := OS.get_environment(PATH_VAR)
 	if path.is_empty():
-		path = OS.get_environment("HOME").path_join(FILE)
+		path = default_path()
 	if not FileAccess.file_exists(path):
 		return ""
 	return FileAccess.get_file_as_string(path)

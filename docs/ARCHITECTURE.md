@@ -487,7 +487,8 @@ Automatic is resolved at each song's start by `main.gd` through `rig.input_lag()
 and on any runtime but OpenLoop (`XRRuntimeName`; a runtime that renders where it tracks predicts
 poses for when they are seen); on OpenLoop, the latency file's `pose_lag_ms` when it is a version 1
 `openloop-latency` file written in the last 5 s (`OPENLOOP_LATENCY`, else `~/Library/Application
-Support/OpenLoop/latency.json`), at most 0.15 s, else the 56 ms measured above.
+Support/OpenLoop/latency.json` on macOS and `$XDG_STATE_HOME/openloop/latency.json`, default
+`~/.local/state`, elsewhere), at most 0.15 s, else the 56 ms measured above.
 
 ### Turned, moved and fake objects: judging and autoplay (`game/cutter.gd`, `game/autoplay.gd`, `game/autoplay_frames.gd`)
 
