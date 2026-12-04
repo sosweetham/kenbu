@@ -224,6 +224,27 @@ func _check_stream_latency() -> void:
 	_expect(StreamLatency.parse(huge, now) == StreamLatency.MAX_LAG, "a huge lag was not capped")
 	var other := fresh.replace("openloop-latency", "something-else")
 	_expect(StreamLatency.parse(other, now) < 0.0, "a file of another format was taken")
+	_check_latency_path()
+
+
+## Where the latency file is looked for: where OpenLoop keeps it, by XDG_STATE_HOME as it reads it.
+func _check_latency_path() -> void:
+	var home := OS.get_environment("HOME")
+	var kept := OS.get_environment("XDG_STATE_HOME")
+	var fallback := home.path_join(".local/state/openloop/latency.json")
+	var examples: Array[Array] = [["", fallback], ["relative/state", fallback],
+		["/var/tmp/kenbu-state", "/var/tmp/kenbu-state/openloop/latency.json"]]
+	for example: Array in examples:
+		OS.set_environment("XDG_STATE_HOME", example[0])
+		var want: String = example[1]
+		if OS.get_name() == "macOS":
+			want = home.path_join(StreamLatency.FILE_MACOS)
+		_expect(StreamLatency.default_path() == want, "with XDG_STATE_HOME %s the latency file is %s"
+			% [example[0], StreamLatency.default_path()])
+	if kept.is_empty():
+		OS.unset_environment("XDG_STATE_HOME")
+	else:
+		OS.set_environment("XDG_STATE_HOME", kept)
 
 
 func _check_settings() -> void:

@@ -159,7 +159,7 @@ For a bigger change, please open an issue first so the design can be agreed befo
   `PATH`. Other 4.7 releases may work; 4.7.2 is the one tested.
 - A songs folder: one folder per map, the way BeatSaver's zip files unpack. It can start empty,
   since the BeatSaver page downloads into it.
-- For custom models: Rust 1.85 or newer, with Cargo and Clippy.
+- For custom models: Rust 1.88 or newer, with Cargo and Clippy.
 - For VR on a Mac: [OpenLoop][openloop] and a Meta Quest 3. Elsewhere: an OpenXR runtime (untested).
 - The scripts in `scripts/` are Bash. On Windows, run the Godot commands they wrap directly
   (shown below), or use a Bash such as Git Bash.

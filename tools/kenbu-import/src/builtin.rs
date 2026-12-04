@@ -152,7 +152,7 @@ fn cube(b: &mut Build) {
     for i in 0..24 {
         b.vertex(P[i], N[i], UV[i], tangent_for(N[i]));
     }
-    for t in TRIS.chunks_exact(3) {
+    for t in TRIS.as_chunks::<3>().0 {
         b.tri(t[0], t[1], t[2]);
     }
 }
@@ -325,7 +325,7 @@ mod tests {
         for (id, _, _) in MESHES {
             let d = mesh(id).unwrap();
             let n = d.normals.as_ref().unwrap();
-            for t in d.submeshes[0].indices.chunks_exact(3) {
+            for t in d.submeshes[0].indices.as_chunks::<3>().0 {
                 let (a, b2, c) = (d.positions[t[0] as usize], d.positions[t[1] as usize], d.positions[t[2] as usize]);
                 let face = cross(sub(b2, a), sub(c, a));
                 let avg = add(add(n[t[0] as usize], n[t[1] as usize]), n[t[2] as usize]);

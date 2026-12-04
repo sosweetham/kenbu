@@ -563,12 +563,12 @@ func _play(map: Beatmap, extra: Dictionary) -> Dictionary:
 	var halves_seen := 0
 	while result.is_empty():
 		await process_frame
-		for piece: MeshInstance3D in game._debris._pieces:
+		for piece: MeshInstance3D in game._debris._pieces + game._debris._link_pieces:
 			if piece.visible:
 				halves_seen += 1
 				var looks: Looks = game._looks
 				halves_ok = halves_ok and (piece.mesh == looks.tile or piece.mesh == looks.link) \
-					and looks.cut_piece.has(piece.material_override)
+					and looks.cut_piece.has(piece.get_surface_override_material(0))
 		if Time.get_ticks_msec() - started > TIMEOUT_MS:
 			_expect(false, "play timed out")
 			break
