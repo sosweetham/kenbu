@@ -267,8 +267,9 @@ func setup(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: f
 	build_views()
 
 
-## The first half of `setup`: every object's plan, from the map (no nodes yet). game.gd builds a play
-## over frames and calls the halves on frames of their own.
+## The first half of `setup`: every object's and arc's plan, from the map. It touches no node in the
+## tree and no GPU resource (the arcs' node is made, out of the tree), so game.gd runs it on a worker
+## when it builds a play over frames, and `build_views` on a frame of its own after.
 func plan(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: float, bpm: float) -> void:
 	_difficulty = difficulty
 	_looks = looks
@@ -283,7 +284,6 @@ func plan(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: fl
 	_offset = difficulty.start_offset
 	half_jump_seconds = Jump.half_jump_seconds(njs, bpm, difficulty.start_offset)
 	spawn_distance = -Space.depth_at(half_jump_seconds, 0.0, njs)
-	looks.set_spawn_distance(spawn_distance)
 	if beatmap.chroma:
 		_chroma_tint = ChromaTint.new()
 		_chroma_tint.setup(beatmap)
@@ -360,15 +360,17 @@ func plan(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: fl
 		return times[a] < times[b] or (times[a] == times[b] and a < b))
 	_order = PackedInt32Array(order)
 	_build_lanes()
-
-
-## The second half of `setup`: the pooled object views and the arcs, after `plan`.
-func build_views() -> void:
-	_fill_pools()
 	arcs = Arcs.new()
-	add_child(arcs)
-	arcs.setup(_beatmap, _looks.colors, njs, half_jump_seconds, _eye_height, _chroma_tint, _animation, _frames,
+	arcs.plan(_beatmap, _looks.colors, njs, half_jump_seconds, _eye_height, _chroma_tint, _animation, _frames,
 		_bpm, _difficulty.start_offset)
+
+
+## The second half of `setup`, on the main thread: the pooled object views and the arcs' ribbons.
+func build_views() -> void:
+	_looks.set_spawn_distance(spawn_distance)
+	_fill_pools()
+	add_child(arcs)
+	arcs.build()
 
 
 ## When the first of the map's own objects appears, or INF without any.

@@ -433,10 +433,13 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
   grace; 0 when absent or negative, at most `Cutter.MAX_GRACE`, never under autoplay).
 - `func start_over_frames(...)`, the same arguments, with the game in the tree: the same play built
   one step a frame (the looks, the spawner's plans, its views, the play frame, a Vivify map's
-  scene, autoplay, the HUD,
-  the blades, the cutter, then the world's `begin_song` on a frame of its own), autoplay planning
-  on a worker meanwhile (it reads only the spawner's plans, which nothing changes until the play
-  begins); the game stays hidden until it begins, then `signal built`. `is_building()`.
+  scene, autoplay, the HUD, the blades, the cutter, then the world's `begin_song` on a frame of its
+  own). The spawner's and the arcs' plans and the scores of a perfect run are worked out on a worker
+  (`_plan_play`: data only, the arcs' node made out of the tree), and so is autoplay's plan (it reads
+  only the spawner's plans, which nothing changes until the play begins); the step after each waits
+  for it. On Paradise ExpertPlus (1267 arcs) the plans took 16 ms and the HUD step 9 ms of a frame;
+  now no step takes over 5 ms. The game stays hidden until it begins, then `signal built`.
+  `is_building()`.
 - `func play_frame() -> Transform3D`, `func lane_frame() -> Transform3D`, `func lane_yaw() -> float`:
   where the map has the player, that frame turned to the lanes, and the turn alone (world space,
   radians about up); identity and 0 in a map that neither moves the player nor turns its lanes.

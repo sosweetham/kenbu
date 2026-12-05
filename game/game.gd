@@ -89,6 +89,8 @@ var _hud: Hud
 var _autoplay: Autoplay = null
 var _debris: Debris
 var _max_score: int = 0
+## The score a perfect run has after each scored object (game/score.gd).
+var _perfect: PackedInt64Array = PackedInt64Array()
 var _start_time: float = 0.0
 var _end_time: float = 0.0
 var _length: float = 0.0
@@ -172,6 +174,9 @@ func _prepare(
 	if _eye_height <= 0.0:
 		_eye_height = Space.REFERENCE_EYE_HEIGHT
 	_one_saber = difficulty.uses_one_saber()
+	_length = audio.get_length() if audio != null else 0.0
+	if _length <= 0.0 and song != null:
+		_length = song.duration
 	_rig = rig
 	_find_rig_parts()
 	_steps = [_build_looks, _plan_spawns, _build_views, _build_frame, _start_vivify, _build_autoplay,
@@ -182,10 +187,24 @@ func _build_looks() -> void:
 	_looks = Looks.new(_difficulty, _options)
 
 
+## On a worker under `start_over_frames`, as autoplay's plan: for a dense map it is tens of
+## milliseconds (Paradise ExpertPlus, 1267 arcs: 16 ms for the spawner's plan, about 7 for the arcs'
+## paths, 8 for the scores), and the step after waits for it.
 func _plan_spawns() -> void:
 	_spawner = Spawner.new()
 	add_child(_spawner)
+	if _plan_on_worker:
+		_plan_task = WorkerThreadPool.add_task(_plan_play, false, "Plan the play")
+	else:
+		_plan_play()
+
+
+## What the play is, from the map alone: every object's and arc's plan and the scores a perfect run
+## makes. Nothing here touches a node in the tree or the GPU.
+func _plan_play() -> void:
 	_spawner.plan(_beatmap, _difficulty, _looks, _eye_height, _info_bpm(_song, _beatmap))
+	_max_score = Rules.max_score(_beatmap, _length if _length > 0.0 else INF)
+	_perfect = _perfect_run()
 
 
 func _build_views() -> void:
@@ -227,10 +246,6 @@ func _build_autoplay() -> void:
 
 
 func _build_hud() -> void:
-	_length = _audio.get_length() if _audio != null else 0.0
-	if _length <= 0.0 and _song != null:
-		_length = _song.duration
-	_max_score = Rules.max_score(_beatmap, _length if _length > 0.0 else INF)
 	_spawner.cutoff = _length if _length > 0.0 else INF
 	_hud = Hud.new()
 	_play_frame.lane.add_child(_hud)
@@ -238,7 +253,7 @@ func _build_hud() -> void:
 	_hud.setup(_eye_height, _looks.wall_color, _length, _max_score > 0)
 	# A preview plays to the end whatever happens.
 	var no_fail := bool(_options.get("no_fail", false)) or _autoplay != null
-	_score = Score.new(_perfect_run(), no_fail)
+	_score = Score.new(_perfect, no_fail)
 
 
 func _build_blades() -> void:
