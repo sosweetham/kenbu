@@ -219,15 +219,32 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var transparent := false
 	var queue := _queue(entry, String(t.get("queue", "")))
 	var first := int(found.get("priority", priority(queue)))
+	var headers: Array[Dictionary] = []
+	for k in passes.size():
+		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
+		headers.append(header_for(state))
+	# A depth prepass (no colour, depth written) before a blended pass of the same material, which
+	# Unity draws object by object: Godot would draw every object's prepass before any blended pass,
+	# so a nearer prepass would hide farther objects' blended passes where the blend is see-through.
+	# Godot's own alpha prepass on the blended pass stands for it (opaque pixels write depth).
+	for k in range(passes.size() - 1):
+		var next := headers[k + 1]
+		if bool(headers[k].depth_only) and bool(headers[k].zwrite) and not is_light_pass(passes[k + 1]) \
+				and bool(next.blended) and not bool(next.zwrite):
+			var modes: PackedStringArray = next.modes
+			modes.append("depth_prepass_alpha")
+			next["modes"] = modes
+			headers[k] = {}
 	for k in passes.size():
 		var p: Dictionary = passes[k]
-		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(p.get("state", {}), entry)
+		var header := headers[k]
+		if header.is_empty():
+			continue
 		var source := _source(String(found.dir).path_join(String(p.get("file", ""))))
 		if source.is_empty():
 			return {}
 		var mat := ShaderMaterial.new()
 		var samplers := _fill(mat, p.get("uniforms", []), entry, textures, texture_info)
-		var header := header_for(state)
 		mat.shader = Shaders.shader(complete(source, header, samplers))
 		if queue >= 2501 or bool(header.blended):
 			mat.render_priority = clampi(first + k, Material.RENDER_PRIORITY_MIN, Material.RENDER_PRIORITY_MAX)
@@ -291,7 +308,8 @@ static func header_for(state: Dictionary) -> Dictionary:
 	var blended := true
 	var alpha := "clamp((c).a, 0.0, 1.0)"
 	var glow := true
-	if mask & MASK_RGB == 0 or (src == ZERO and dst == ONE):
+	var depth_only := mask & MASK_RGB == 0 or (src == ZERO and dst == ONE)
+	if depth_only:
 		# No colour (ColorMask 0 or A alone, or Blend Zero One): drawn fully transparent, writing
 		# depth as asked. Alpha alone is Beat Saber's bloom, which Kenbu's glow cannot take from a
 		# pass of its own.
@@ -357,7 +375,8 @@ static func header_for(state: Dictionary) -> Dictionary:
 	if not defines.has("#define KENBU_NO_GLOW") and not defines.has("#define KENBU_GLOW(c) ((c).a * (c).a)"):
 		defines.append("#define KENBU_GLOW(c) (c).a")
 	defines.append("#define KENBU_ALPHA(c) " + alpha)
-	return {"modes": modes, "defines": defines, "blended": blended, "stencil": stencil}
+	return {"modes": modes, "defines": defines, "blended": blended, "stencil": stencil, "depth_only": depth_only,
+		"zwrite": zwrite}
 
 
 ## Godot's stencil_mode line for a Unity stencil state ("" when the pass does not use the stencil).
@@ -563,29 +582,37 @@ static func _hints(info: Dictionary, ty: String, default: String) -> String:
 	return ", ".join(hints)
 
 
-## Unity's default textures by name ("white", "black", "gray", "bump", "red"), as one-texel images.
+## Unity's default textures by name ("white", "black", "gray", "bump", "red"; an empty or unknown
+## name is "gray", Unity's ShaderLab reference, "Texture properties"), as one-texel images. A 2D
+## texture or a cubemap; "white" is left to the sampler's hint.
 static func _default_texture(default: String, ty: String) -> Texture:
-	if ty != "sampler2D":
+	if ty != "sampler2D" and ty != "samplerCube":
 		return null
 	var color: Color
 	match default:
+		"white":
+			return null
 		"black":
 			color = Color(0.0, 0.0, 0.0, 0.0)
-		"gray", "grey":
-			color = Color(0.5, 0.5, 0.5, 0.5)
 		"bump":
 			color = Color(0.5, 0.5, 1.0, 0.5)
 		"red":
 			color = Color(1.0, 0.0, 0.0, 0.0)
 		_:
-			return null
-	var ref: WeakRef = _defaults.get(default)
-	var tex: ImageTexture = ref.get_ref() as ImageTexture if ref != null else null
+			color = Color(0.5, 0.5, 0.5, 0.5)
+	var key := "%s %s" % [ty, color]
+	var ref: WeakRef = _defaults.get(key)
+	var tex: Texture = ref.get_ref() as Texture if ref != null else null
 	if tex == null:
 		var image := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 		image.fill(color)
-		tex = ImageTexture.create_from_image(image)
-		_defaults[default] = weakref(tex)
+		if ty == "samplerCube":
+			var cube := Cubemap.new()
+			cube.create_from_images([image, image, image, image, image, image])
+			tex = cube
+		else:
+			tex = ImageTexture.create_from_image(image)
+		_defaults[key] = weakref(tex)
 	return tex
 
 

@@ -514,10 +514,12 @@ func _check_turret(songs_dir: String) -> void:
 	ContentLoader.content_dir = "user://content"
 
 
-## A global property on a uniform two of the bundle's translated shaders declare.
-func _tolerance_probe() -> Vivify.Event:
+## A material property animated on a uniform the bundle's translated shaders declare, on the
+## material asset `asset` ("" makes it a global).
+func _tolerance_probe(asset: String) -> Vivify.Event:
 	var probe := Vivify.Event.new()
-	probe.kind = Vivify.Kind.GLOBAL
+	probe.kind = Vivify.Kind.MATERIAL if not asset.is_empty() else Vivify.Kind.GLOBAL
+	probe.asset = asset
 	probe.time = 1.0
 	probe.duration = 2.0
 	var property := Vivify.Property.new()
@@ -529,16 +531,22 @@ func _tolerance_probe() -> Vivify.Event:
 
 
 func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
-	var probe := _tolerance_probe()
+	var asset := _asset_of(v.model, "_Tolerance")
+	_expect(not asset.is_empty(), "a material of the bundle declares _Tolerance")
+	var probe := _tolerance_probe(asset)
+	# Unity's Shader.SetGlobal* never reaches a property a shader declares: its material's value wins.
+	var global := _tolerance_probe("")
 	v.events.append(probe)
+	v.events.append(global)
 	var holder := Node3D.new()
 	root.add_child(holder)
 	var started := Time.get_ticks_usec()
 	var scene := VivifyScene.start(holder, beatmap, Callable(), PackedColorArray([Color.RED, Color.BLUE])) as VivifyScene
 	print("vivify_test: Turret Orchestra's scene built on the main thread in %.0f ms" % ((Time.get_ticks_usec() - started) / 1000.0))
 	v.events.erase(probe)
+	v.events.erase(global)
 	# Song time 0 at the start, before the probe: the bundle's own value.
-	var material := _first_with(v.model, &"_Tolerance")
+	var material := _first_with(v.model, &"_Tolerance", asset)
 	var original: Variant = material.get_shader_parameter(&"_Tolerance") if material != null else null
 	_expect_eq("Turret instances", scene.instance_count(), 8)
 	var tempo := beatmap.tempo
@@ -553,8 +561,8 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_expect_eq("shown again after seeking back", scene.shown_count(), 6)
 	_expect_near("elevator raised by its track", scene.instance(2).position.y, 6.3)
 	_expect_near("elevator keeps its x", scene.instance(2).position.x, 0.2)
-	_expect(scene._channels.any(func(c: VivifyScene.Channel) -> bool: return c.name == &"_Tolerance"),
-		"the global reaches the bundle's shaders")
+	_expect_eq("the material property reaches its material, the global nothing",
+		scene._channels.filter(func(c: VivifyScene.Channel) -> bool: return c.name == &"_Tolerance").size(), 1)
 	var look := v.look_for(Vivify.Target.COLOR_NOTES, beatmap.notes[0].tracks, 1.0)
 	_expect(scene.has_look(look, 0) and scene.has_look(look, 1), "note looks for both colours")
 	var note := scene.take_look(look, 1)
@@ -565,11 +573,11 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_expect(material != null, "a translated pass reads _Tolerance")
 	if material != null:
 		scene.advance(2.0)
-		_expect_near("global halfway", float(material.get_shader_parameter(&"_Tolerance")), 0.5)
+		_expect_near("property halfway", float(material.get_shader_parameter(&"_Tolerance")), 0.5)
 		scene.advance(5.0)
-		_expect_near("global at its end", float(material.get_shader_parameter(&"_Tolerance")), 1.0)
+		_expect_near("property at its end", float(material.get_shader_parameter(&"_Tolerance")), 1.0)
 		scene.advance(0.5)
-		_expect_eq("global before its event", material.get_shader_parameter(&"_Tolerance"), original)
+		_expect_eq("property before its event", material.get_shader_parameter(&"_Tolerance"), original)
 		scene.advance(5.0)
 		scene.finish()
 		_expect_eq("finish puts the bundle's value back", material.get_shader_parameter(&"_Tolerance"), original)
@@ -609,9 +617,10 @@ func _check_quit_paused(beatmap: Beatmap, v: Vivify) -> void:
 	var world := Node3D.new()
 	world.add_to_group(Game.WORLD_GROUP)
 	root.add_child(world)
-	var material := _first_with(v.model, &"_Tolerance")
+	var asset := _asset_of(v.model, "_Tolerance")
+	var material := _first_with(v.model, &"_Tolerance", asset)
 	var original: Variant = material.get_shader_parameter(&"_Tolerance") if material != null else null
-	var probe := _tolerance_probe()
+	var probe := _tolerance_probe(asset)
 	v.events.append(probe)
 	var game := Game.new()
 	root.add_child(game)
@@ -638,8 +647,29 @@ func _scenes_in(world: Node) -> int:
 	return n
 
 
-func _first_with(model: RefCounted, name: StringName) -> ShaderMaterial:
-	for built: Dictionary in (model as Model).materials:
+## A bundle path for the first material whose shader declares `property` ("" when none does).
+## Turret Orchestra's bundle lists only its prefabs by path, so the material is listed here as a
+## map's SetMaterialProperty would name it.
+func _asset_of(model: RefCounted, property: String) -> String:
+	var sidecar := (model as Model).sidecar
+	var materials: Array = sidecar.get("materials", [])
+	for i in materials.size():
+		var shader: Dictionary = (materials[i] as Dictionary).get("shader", {})
+		for p: Dictionary in shader.get("properties", []):
+			if p.get("name") == property:
+				var path := "assets/kenbu test/%d.mat" % i
+				(sidecar.get_or_add("by_path", {}) as Dictionary)[path] = {"material": i}
+				return path
+	return ""
+
+
+## The first pass declaring uniform `name`, in the material of bundle path `asset` when one is given.
+func _first_with(model: RefCounted, name: StringName, asset: String = "") -> ShaderMaterial:
+	var built_materials: Array = (model as Model).materials
+	if not asset.is_empty():
+		var entry: Dictionary = ((model as Model).sidecar.get("by_path", {}) as Dictionary).get(asset, {})
+		built_materials = [built_materials[int(entry.get("material", 0))]]
+	for built: Dictionary in built_materials:
 		var m: Material = built.get("material")
 		while m != null:
 			if m is ShaderMaterial and (m as ShaderMaterial).shader != null:

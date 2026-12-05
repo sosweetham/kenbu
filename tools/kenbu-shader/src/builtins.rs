@@ -61,7 +61,11 @@ pub fn computed(name: &str) -> Option<Computed> {
         }
         "unity_LODFade" => c("vec4", 0, "vec4(1.0, 1.0, 0.0, 0.0)"),
         "unity_RenderingLayer" => c("vec4", 0, "vec4(0.0)"),
-        "unity_StereoEyeIndex" => c("int", 0, "0"),
+        // Godot draws both eyes of a headset in one multiview pass, each view with its own matrices.
+        "unity_StereoEyeIndex" => c("int", 0, "int(VIEW_INDEX)"),
+        // Vivify's MultipassKeywordController sets the camera's Camera.MonoOrStereoscopicEye: Left 0,
+        // Right 1, Mono 2. Kenbu's desktop view is drawn as Godot's left (mono) view.
+        "_StereoActiveEye" => c("float", 0, "(VIEW_INDEX == VIEW_RIGHT ? 1.0 : 0.0)"),
         "unity_StereoMatrixVP" => c("mat4", 2, "mat4[2](MATRIX_VP_, MATRIX_VP_)"),
         "unity_StereoMatrixV" => c("mat4", 2, "mat4[2](MATRIX_V_, MATRIX_V_)"),
         "unity_StereoMatrixInvV" => c("mat4", 2, "mat4[2](MATRIX_INV_V_, MATRIX_INV_V_)"),

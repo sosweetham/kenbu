@@ -4,7 +4,7 @@
 use crate::analysis::Ty;
 use crate::dxbc::{self, Comps, Stage, op, reg};
 use crate::emit::{self, StageContext};
-use crate::pass;
+use crate::{builtins, pass};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -499,4 +499,10 @@ fn gles_programs_become_godot_shaders() {
     assert!(c.contains("POSITION = KENBU_GODOT_FROM_GL * kenbu_Position;"), "{c}");
     assert!(!c.contains("return;"), "Godot refuses return in vertex(): {c}");
     assert!(c.contains("ALBEDO = kenbu_glowing(SV_Target0.rgb, KENBU_GLOW(SV_Target0));"), "{c}");
+}
+
+#[test]
+fn the_eye_index_follows_the_view() {
+    assert_eq!(builtins::expression("unity_StereoEyeIndex").as_deref(), Some("int(VIEW_INDEX)"));
+    assert!(builtins::expression("_StereoActiveEye").unwrap().contains("VIEW_RIGHT"));
 }

@@ -92,6 +92,15 @@ const MAIN_TEXTURES: PackedStringArray = ["_MainTex", "_Tex", "_MainTexture", "_
 	"_AlphaTexture", "_AlphaTex", "_Alphatexture", "_Texture1"]
 const MAIN_COLORS: PackedStringArray = ["_Color", "_TintColor", "_MainColor", "_BaseColor", "_AlbedoColor",
 	"_Tint", "_DiffCol", "_Diff"]
+## The uniforms of Kenbu's own family shaders (content/shaders.gd) that stand for a Unity property, so
+## a property set at play time (a Vivify map's SetMaterialProperty) reaches a material built from a
+## family. A direction ("direction") is a Unity world direction, turned into Kenbu's world.
+const FAMILY_UNIFORMS: Dictionary = {
+	&"_Color": [&"color", ""], &"_TintColor": [&"tint", ""], &"_Glow": [&"glow", ""], &"_Bloom": [&"bloom", ""],
+	&"_GlowColor": [&"glow_color", ""], &"_Alpha": [&"alpha", ""], &"_Cutout": [&"cutout", ""],
+	&"_Cutoff": [&"cutoff", ""], &"_Strength": [&"strength", ""], &"_Ambient": [&"ambient", ""],
+	&"_LightDir": [&"light_dir", "direction"],
+}
 const GLOWS: PackedStringArray = ["_Glow", "_Bloom", "_GlowIntensity", "_BloomIntensity", "_Glowness", "_glow"]
 const MATCAPS: PackedStringArray = ["_MatCapImage", "_MatCapTexture", "_Matcap", "_MatCap", "_MatcapTex"]
 const BRIGHTNESS: PackedStringArray = ["_Brightness", "_ColourIntensity", "_ColorIntensity", "_EmissionStrength",
@@ -563,6 +572,20 @@ static func parse_queue(tag: String) -> int:
 ## Whether a saber's material takes the saber colour, by CustomSabersLite 1.0.3's rule
 ## (CustomTrailUtils.cs 41-50): the shader declares _Color and either _CustomColors > 0, or, with no
 ## _CustomColors, _Glow > 0 or _Bloom > 0.
+## The family uniform standing for Unity property `unity` and how its value converts: [name, kind],
+## or [] (FAMILY_UNIFORMS).
+static func family_uniform(unity: StringName) -> Array:
+	return FAMILY_UNIFORMS.get(unity, [])
+
+
+## A Unity property's value as a family uniform of `kind` takes it.
+static func family_value(value: Variant, kind: String) -> Variant:
+	if kind == "direction" and value is Vector4:
+		var v: Vector4 = value
+		return Space.world_direction([v.x, v.y, v.z])
+	return value
+
+
 static func colorable(entry: Dictionary) -> bool:
 	var p := Props.new(entry, [], [])
 	if not p.has("_Color"):
