@@ -195,6 +195,8 @@ class ObjectData:
 
 var beatmap: Beatmap = null
 var v2: bool = false
+## maps/vivify.gd reads Vivify's events (v3 only).
+var _vivify: bool = false
 var _reader: Reader = null
 ## The version's colour and light id keys, which most events carry and nothing else.
 var _color_key: String = "color"
@@ -237,6 +239,7 @@ static func create(beatmap_: Beatmap, difficulty: Difficulty, v2_: bool, reader:
 	chroma._bases = _base_colors(difficulty)
 	chroma._noodle = noodle_on
 	chroma._chroma = chroma_on
+	chroma._vivify = difficulty != null and difficulty.vivify and not v2_
 	var definitions: Variant = top.get("_pointDefinitions" if v2_ else "pointDefinitions")
 	if definitions != null:
 		chroma._read_point_definitions(definitions)
@@ -1013,7 +1016,8 @@ func _custom_event(type: String, data: Dictionary, beat: float) -> Beatmap.Track
 	if NOODLE_EVENTS.has(type):
 		_ignore("Noodle Extensions custom events ignored", type)
 	elif VIVIFY_EVENTS.has(type):
-		_ignore("Vivify custom events ignored", type)
+		if not _vivify:
+			_ignore("Vivify custom events ignored", type)
 	else:
 		_ignore("custom events Kenbu does not play", type)
 	return null

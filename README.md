@@ -116,7 +116,7 @@ to run wherever Godot and OpenXR run.
 | Avatar and body calibration | Checked in the desktop preview and against recorded play. Known issues are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). |
 | Avatars and platforms from BeatMods | Avatars can be used as your body, with known issues. Platforms stand in place of Kenbu's stand in the menus and in play; animations and particles inside them are not played. |
 | Map videos (Cinema) | Works in the desktop preview; not yet tried in a headset. The mod's changes to the game's own environment are not played. |
-| Vivify | Not supported. A map that needs it plays with its Chroma and Noodle parts. |
+| Vivify | The newest part; tried in the desktop preview only. Prefabs, their tracks, material and global properties and note prefabs from the map's own bundle; post-processing (Blit), cameras, animators and saber prefabs are not played yet and are listed on the map's notes. |
 
 Known issues and gaps are listed part by part in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Planned work is tracked in the repository's [issues](https://github.com/sosweetham/kenbu/issues).

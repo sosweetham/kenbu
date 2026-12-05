@@ -875,8 +875,8 @@ func _check_odd_level(folder: String) -> void:
 	_expect_eq("odd requirements", weird.requirements, PackedStringArray(["Mapping Extensions", "Noodle Extensions"]))
 	_expect_eq("odd unsupported", weird.unsupported_requirements(), PackedStringArray())
 	var vivify := Difficulty.new()
-	vivify.requirements = PackedStringArray(["Chroma", "Noodle Extensions", "Vivify"])
-	_expect_eq("Vivify unsupported", vivify.unsupported_requirements(), PackedStringArray(["Vivify"]))
+	vivify.requirements = PackedStringArray(["Chroma", "Noodle Extensions", "Vivify", "Cinema"])
+	_expect_eq("only Cinema unsupported", vivify.unsupported_requirements(), PackedStringArray(["Cinema"]))
 	_expect(weird.one_saber == 1 and weird.uses_one_saber(), "odd: _oneSaber true not read")
 	_expect_colors("odd (non-overriding scheme, two-channel colour ignored)", weird, Color(1.0, 0.0, 0.0), null,
 		Color(0.5, 0.5, 0.5, 0.25))

@@ -527,3 +527,5 @@ var track_parents: Array[TrackParent] = []
 ## Problems found while loading that did not stop it, and data Kenbu does not play (Noodle Extensions,
 ## Vivify), with counts, for the stats screen and logs.
 var warnings: PackedStringArray = PackedStringArray()
+## Vivify's events and bundle (maps/vivify.gd) when the difficulty requires Vivify, else null.
+var vivify: RefCounted = null

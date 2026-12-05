@@ -368,7 +368,19 @@ func _check_mod_badges(menu: Menu, songs: Array[Song]) -> void:
 				_expect(badges.contains("Required · supported"),
 					"%s / %s: badges %s" % [song.title, difficulty.name, badges])
 			print("     badges of %s / %s: %s" % [song.title, difficulty.name, badges])
-	_expect(seen_unsupported, "no difficulty in the library needs an unsupported mod")
+	# Every mod the library needs may be supported: a requirement no mod has stands in for one.
+	if not seen_unsupported and not songs.is_empty() and not songs[0].difficulties.is_empty():
+		var difficulty := songs[0].difficulties[0]
+		var kept := difficulty.requirements
+		difficulty.requirements = PackedStringArray(["Unknown Test Mod"])
+		# The menu reads requirements from the difficulty's stats once it has them.
+		(menu.get(&"_stats") as Dictionary).clear()
+		menu.select_song(songs[0])
+		menu.select_difficulty(difficulty)
+		var badges := " | ".join(menu.badge_texts())
+		_expect(badges.contains("Unknown Test Mod: Required · not supported yet"), "made-up mod: badges %s" % badges)
+		_expect(not _button(menu, "Play").disabled, "a map needing an unknown mod cannot be played")
+		difficulty.requirements = kept
 
 
 func _check_covers_and_preview(menu: Menu, songs: Array[Song]) -> void:

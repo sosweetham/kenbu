@@ -13,6 +13,7 @@ const Space = preload("res://game/space.gd")
 const Reader = preload("res://maps/reader.gd")
 const Chroma = preload("res://maps/chroma.gd")
 const Noodle = preload("res://maps/noodle.gd")
+const Vivify = preload("res://maps/vivify.gd")
 const EventBoxes = preload("res://maps/event_boxes.gd")
 const Cinema = preload("res://maps/cinema.gd")
 
@@ -295,6 +296,16 @@ static func load_beatmap(song: Song, difficulty: Difficulty, event_boxes: bool =
 		if noodle != null:
 			noodle.read_player_tracks(top.get("_customEvents" if form == 2 else "customEvents"), beatmap.tempo)
 			noodle.finish()
+		if difficulty.vivify:
+			if form == 2:
+				beatmap.warnings.append("requires Vivify, which reads only v3 files: its events ignored")
+			else:
+				var vivify := Vivify.read(top.get("customEvents"), beatmap, song.folder, song.asset_bundles,
+					heck.points)
+				beatmap.vivify = vivify
+				beatmap.warnings.append_array(vivify.skipped_lines())
+				if String(vivify.bundle_file()[0]).is_empty():
+					beatmap.warnings.append("Vivify: the song folder has no bundle Kenbu reads, nothing of it is shown")
 	elif form == 4:
 		if data.has("customData") or reader.v4_custom > 0:
 			beatmap.warnings.append("customData ignored: mods read no custom data from v4 files")
@@ -338,6 +349,7 @@ static func _read_info_v2(info: Dictionary, song: Song, files: Dictionary) -> vo
 	song.cover_path = _resolve(song.folder, files, _text(info.get("_coverImageFilename")))
 	song.environment = _text(info.get("_environmentName"))
 	_set_contributors(song, files, _list(_dict(info, "_customData"), "_contributors"), "_")
+	song.asset_bundles = _checksums(_dict(_dict(info, "_customData"), "_assetBundle"))
 	var schemes := _list(info, "_colorSchemes")
 	var environments := _list(info, "_environmentNames")
 	for set_item: Variant in _list(info, "_difficultyBeatmapSets"):
@@ -404,6 +416,7 @@ static func _read_info_v4(info: Dictionary, song: Song, files: Dictionary) -> vo
 		song.environment = _text(environments[0])
 	var info_custom := _dict(info, "customData")
 	_set_contributors(song, files, _list(info_custom, "contributors"), "")
+	song.asset_bundles = _checksums(_dict(info_custom, "assetBundle"))
 	for item: Variant in _list(info_custom, "characteristicData"):
 		if item is Dictionary:
 			_set_characteristic_info(song, files, _label(item.get("characteristic")),
@@ -450,6 +463,16 @@ static func _read_info_v4(info: Dictionary, song: Song, files: Dictionary) -> vo
 
 ## Info-level credits: v2 keys carry a leading underscore, v4 keys do not (SongCore README
 ## L104-111, BeatSaver infoSchema2.kt L303-321).
+## Vivify's bundle checksums: key -> CRC-32, numbers only.
+static func _checksums(entries: Dictionary) -> Dictionary:
+	var out := {}
+	for key: Variant in entries:
+		var crc: Variant = entries[key]
+		if key is String and crc is float and crc >= 0.0:
+			out[String(key).trim_prefix("_")] = int(crc)
+	return out
+
+
 static func _set_contributors(song: Song, files: Dictionary, entries: Array, prefix: String) -> void:
 	for item: Variant in entries:
 		if not item is Dictionary:
@@ -514,6 +537,7 @@ static func _set_custom_info(d: Difficulty, custom: Dictionary, prefix: String) 
 	d.information = _strings(custom.get(prefix + "information"))
 	d.chroma = d.declares_chroma()
 	d.noodle = d.requirements.has(Difficulty.NOODLE_CAPABILITY)
+	d.vivify = d.requirements.has(Difficulty.VIVIFY_CAPABILITY)
 	var one_saber: Variant = custom.get(prefix + "oneSaber")
 	if one_saber is bool:
 		d.one_saber = 1 if one_saber else 0

@@ -21,6 +21,7 @@ const Media = preload("res://maps/media.gd")
 const Song = preload("res://maps/song.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
 const Beatmap = preload("res://maps/beatmap.gd")
+const VivifyBundle = preload("res://game/vivify/bundle.gd")
 const Game = preload("res://game/game.gd")
 const Blade = preload("res://game/blade.gd")
 const Autoplay = preload("res://game/autoplay.gd")
@@ -254,6 +255,7 @@ func _process(delta: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_load_task)
 		_load_task = -1
 		_load_read = true
+		_finish_vivify(_load_out.get("beatmap"))
 	if _load_read and _content_pending == 0:
 		_load_read = false
 		_on_load_done()
@@ -290,6 +292,7 @@ func _exit_tree() -> void:
 			WorkerThreadPool.wait_for_task_completion(task)
 	_scan_task = -1
 	_load_task = -1
+	VivifyBundle.release()
 
 
 ## Reads the songs folder on a worker thread, then shows the song list. SONGS_DIR in the
@@ -393,6 +396,15 @@ func _read_content(options: Dictionary) -> void:
 		Sabers.load_async(Sabers.folder(saber_dir), _on_content_read)
 
 
+## A Vivify map's bundle, read on the map loader's worker (game/vivify/bundle.gd), is finished over
+## frames here, so the play's build (game/vivify/scene.gd) finds its textures and materials made.
+func _finish_vivify(beatmap: Beatmap) -> void:
+	if beatmap == null or beatmap.vivify == null or beatmap.vivify.model == null:
+		return
+	_content_pending += 1
+	ContentLoader.finish_over_frames(beatmap.vivify.model, _on_content_read)
+
+
 ## A model that cannot be read is left to the play's build, which says so as before.
 func _on_content_read(_made: Variant) -> void:
 	_content_pending -= 1
@@ -415,6 +427,8 @@ func _scan_folder(dir: String, out: Dictionary) -> void:
 func _load_level(song: Song, difficulty: Difficulty, sounds: bool, videos: bool,
 		out: Dictionary) -> void:
 	out["beatmap"] = Loader.load_beatmap(song, difficulty, true)
+	if out["beatmap"] != null:
+		VivifyBundle.prepare((out["beatmap"] as Beatmap).vivify)
 	out["audio"] = Media.load_audio(song.audio_path)
 	out["video"] = Decoder.video_option(song.cinema, song.folder) if videos else {}
 	if sounds:

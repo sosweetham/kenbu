@@ -31,6 +31,7 @@ const ChromaTint = preload("res://game/chroma_tint.gd")
 const Points = preload("res://maps/points.gd")
 const ObjectAnimation = preload("res://game/heck/animation.gd")
 const Frames = preload("res://game/heck/frames.gd")
+const VivifyData = preload("res://maps/vivify.gd")
 
 enum Kind { NOTE, LINK, BOMB, WALL }
 enum State { WAITING, FLYING, HIT, MISSED, GONE }
@@ -187,6 +188,11 @@ var lane_targets: PackedFloat64Array = PackedFloat64Array()
 var cutoff: float = INF
 
 var _looks: Looks
+## game/vivify/scene.gd, when the map assigns Vivify note prefabs (AssignObjectPrefab); set by the
+## game before the first spawn.
+var note_prefabs: Node = null
+## Per object, the AssignObjectPrefab entry it shows (game/vivify/scene.gd `prefab_for`), or -1.
+var _prefab_of: PackedInt32Array = PackedInt32Array()
 var _beatmap: Beatmap = null
 var _points: Array = []
 var _bpm: float = 120.0
@@ -637,6 +643,8 @@ func _add_note(note: Beatmap.Note, fake: bool) -> void:
 	leaves_debris[id] = 0 if note.no_debris else 1
 	_take_motion(id, note.noodle, note.rotation, note.tracks, fake)
 	_rest_object(id, note.x, note.y)
+	if _beatmap.vivify != null:
+		_prefab_of[id] = (_beatmap.vivify as VivifyData).prefab_for(note.tracks, spawn_times[id])
 
 
 func _add_link(link: Beatmap.ChainLink, fake: bool) -> void:
@@ -1169,6 +1177,7 @@ func _add(kind: int, time: float, end: float) -> int:
 	_motion.append(0)
 	_offsets.append(Vector3.ZERO)
 	_definites.append(Vector3.ZERO)
+	_prefab_of.append(-1)
 	return kinds.size() - 1
 
 
@@ -1187,6 +1196,8 @@ func _dress(id: int) -> Node3D:
 				cutout)
 			note.set_tint(tints[id], appears)
 			note.set_born(spawn_times[id], speeds[id])
+			if _prefab_of[id] >= 0 and note_prefabs != null:
+				_show_prefab(note, id)
 			return note
 		Kind.LINK:
 			var link := _take_object()
@@ -1198,6 +1209,11 @@ func _dress(id: int) -> Node3D:
 	bomb.show_bomb(_looks)
 	bomb.set_tint(tints[id])
 	return bomb
+
+
+func _show_prefab(note: ObjectView, id: int) -> void:
+	var entry := (_beatmap.vivify as VivifyData).object_prefabs[_prefab_of[id]]
+	note.show_prefab(note_prefabs, _prefab_of[id], colors[id], cut_vectors[id] == Vector2.ZERO, entry.additive)
 
 
 func _dress_tint(id: int) -> void:
@@ -1223,6 +1239,7 @@ func _release(id: int) -> void:
 	else:
 		# Its custom note goes back to game/looks.gd's pool, which is sized for the notes in flight.
 		(view as ObjectView).drop_custom()
+		(view as ObjectView).drop_prefab()
 		if _objects_free == _object_pool.size():
 			_object_pool.append(view as ObjectView)
 		else:

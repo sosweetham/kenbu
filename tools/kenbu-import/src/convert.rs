@@ -239,6 +239,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         }
     }
     c.resolve_components();
+    let by_path = c.container_assets(&container_entries(&b)?);
     let content_type = content_type(&container_names, &c.components, package.is_some());
     let descriptor = c.descriptor(package.as_ref());
 
@@ -272,6 +273,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         "type_tree": b.file.m_EnableTypeTree,
         "compression": b.compression,
         "serialized": b.serialized_name,
+        "crc": b.crc,
         "container": container_names,
         "externals": b.file.m_Externals.iter().map(|e| e.pathName.clone()).collect::<Vec<_>>(),
     });
@@ -307,6 +309,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         "textures": c.tables.textures,
         "assets": c.assets,
         "humanoids": humanoids,
+        "by_path": by_path,
         "warnings": warnings,
         "stats": summary,
     });
@@ -314,9 +317,9 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
     Ok(Outcome { summary })
 }
 
-/// The prefab the bundle was built for: its AssetBundle's container lists it
-/// ("assets/_customsaber.prefab", ...); the mods load the GameObject named there.
-fn main_prefab(b: &Bundle) -> Result<(Vec<String>, i64)> {
+/// The AssetBundle's container: each asset path ("assets/notes/arrow.prefab") with the object it
+/// names, in the bundle's order.
+fn container_entries(b: &Bundle) -> Result<Vec<(String, i64)>> {
     let ab = b.of_class(ClassId(ASSET_BUNDLE)).next().ok_or_else(|| anyhow!("no AssetBundle object"))?;
     let Dyn(v) = b.read::<Dyn>(ab)?;
     let mut entries: Vec<(String, i64)> = Vec::new();
@@ -325,6 +328,13 @@ fn main_prefab(b: &Bundle) -> Result<(Vec<String>, i64)> {
             entries.push((name, p));
         }
     }
+    Ok(entries)
+}
+
+/// The prefab the bundle was built for: its AssetBundle's container lists it
+/// ("assets/_customsaber.prefab", ...); the mods load the GameObject named there.
+fn main_prefab(b: &Bundle) -> Result<(Vec<String>, i64)> {
+    let entries = container_entries(b)?;
     let names: Vec<String> = entries.iter().map(|e| e.0.clone()).collect();
     let prefabs: Vec<&(String, i64)> = entries
         .iter()
@@ -421,6 +431,28 @@ fn fin(x: f32, fallback: f32) -> f32 {
 }
 
 impl Converter<'_> {
+    /// What the container names by path, as a Vivify map asks for it (Vivify's `asset` keys): a
+    /// prefab's glTF node, a material's sidecar index (converted here when no renderer uses it, as a
+    /// Blit or SetMaterialProperty target may not be). Other classes are listed by class alone.
+    fn container_assets(&mut self, entries: &[(String, i64)]) -> Value {
+        let mut out = serde_json::Map::new();
+        for (path, id) in entries {
+            let class = self.b.class_of(*id).map(|c| c.0);
+            let value = match class {
+                Some(GAME_OBJECT) => self.node_of_go.get(id).map(|&n| json!({"prefab": n})),
+                Some(materials::MATERIAL) => {
+                    self.tables.material(PPtr { m_FileID: 0, m_PathID: *id }).map(|m| json!({"material": m}))
+                }
+                Some(other) => Some(json!({"class": other})),
+                None => None,
+            };
+            if let Some(v) = value {
+                out.insert(path.clone(), v);
+            }
+        }
+        Value::Object(out)
+    }
+
     /// Adds a transform and everything under it, depth first; returns its node.
     fn add_tree(&mut self, root_transform: i64) -> Result<usize> {
         let mut stack: Vec<(i64, Option<usize>, usize)> = vec![(root_transform, None, 1)];

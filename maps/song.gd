@@ -34,6 +34,9 @@ var contributors: Array[Dictionary] = []
 var characteristic_info: Dictionary = {}
 ## The map's video (its `cinema-video.json`), or null when it has none.
 var cinema: Cinema = null
+## Vivify's bundle checksums from the info's custom data (`_assetBundle`, v4 `assetBundle`): key
+## ("windows2019") -> CRC-32.
+var asset_bundles: Dictionary = {}
 
 
 func characteristics() -> PackedStringArray:

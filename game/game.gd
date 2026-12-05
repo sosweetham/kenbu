@@ -23,6 +23,7 @@ const PlayFrame = preload("res://game/play_frame.gd")
 const Frames = preload("res://game/heck/frames.gd")
 const Debris = preload("res://game/debris.gd")
 const Sfx = preload("res://game/sfx.gd")
+const VivifyScene = preload("res://game/vivify/scene.gd")
 
 ## Keys: score, max_score, accuracy (0..1), rank ("S".."D", "F" when failed), max_combo, hits,
 ## misses, bad_cuts, bombs_hit, failed, full_combo.
@@ -105,6 +106,9 @@ var _steps: Array[Callable] = []
 ## `start_over_frames`: autoplay plans on a worker, as task `_plan_task` (-1 when none runs).
 var _plan_on_worker: bool = false
 var _plan_task: int = -1
+## What a Vivify map builds from its bundle (game/vivify/scene.gd), in the world beside the Chroma
+## stage, from `start` to the end of the play.
+var vivify: Node3D = null
 
 
 ## `options`: autoplay (bool; implies no_fail), no_fail (bool), latency_offset (seconds added to
@@ -166,8 +170,8 @@ func _prepare(
 	_one_saber = difficulty.uses_one_saber()
 	_rig = rig
 	_find_rig_parts()
-	_steps = [_build_looks, _plan_spawns, _build_views, _build_frame, _build_autoplay, _build_hud, _build_blades,
-		_build_cutter]
+	_steps = [_build_looks, _plan_spawns, _build_views, _build_frame, _start_vivify, _build_autoplay,
+		_build_hud, _build_blades, _build_cutter]
 
 
 func _build_looks() -> void:
@@ -444,6 +448,7 @@ func _finish() -> void:
 	_phase = Phase.DONE
 	_clock.stop()
 	_end_world()
+	_end_vivify()
 	_release_rig()
 	finished.emit(_score.result(_max_score))
 
@@ -468,6 +473,7 @@ func _teardown() -> void:
 	_world_begun = false
 	_plan_on_worker = false
 	_steps.clear()
+	_end_vivify()
 	_release_rig()
 	_play_frame = null
 	if _clock != null:
@@ -501,6 +507,27 @@ func _begin_world() -> void:
 	var options := _options.duplicate()
 	options["song_length"] = _length
 	world.call(&"begin_song", _beatmap, _difficulty, song_time, options)
+
+
+## Built here, before the music, so play makes nothing; it stands in the world, as the Chroma stage
+## does, so the player's ride carries the player past it.
+func _start_vivify() -> void:
+	if _beatmap.vivify == null:
+		return
+	var holder: Node = get_tree().get_first_node_in_group(WORLD_GROUP) if is_inside_tree() else null
+	vivify = VivifyScene.start(holder as Node3D if holder is Node3D else self, _beatmap, song_time,
+		_looks.colors)
+	_spawner.note_prefabs = vivify
+	for warning in (vivify.get(&"warnings") as PackedStringArray):
+		print("Kenbu: ", warning)
+
+
+func _end_vivify() -> void:
+	if vivify != null and is_instance_valid(vivify):
+		vivify.call(&"finish")
+	vivify = null
+	if _spawner != null and is_instance_valid(_spawner):
+		_spawner.note_prefabs = null
 
 
 func _end_world() -> void:
