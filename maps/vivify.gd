@@ -139,14 +139,15 @@ func bundle_file() -> Array:
 
 
 ## The AssignObjectPrefab entry a note on `tracks` that appears at `time` shows, or -1: the latest
-## assignment before it on one of its tracks (AssignObjectPrefab.cs keeps one per track).
+## assignment before it on one of its tracks (AssignObjectPrefab.cs keeps one per track). Latest
+## by time, then by place in the file: Heck does not ask for customEvents in time order.
 func prefab_for(tracks: PackedInt32Array, time: float) -> int:
 	var found := -1
 	if tracks.is_empty():
 		return found
 	for p in object_prefabs.size():
 		var entry := object_prefabs[p]
-		if entry.time > time:
+		if entry.time > time or (found >= 0 and entry.time < object_prefabs[found].time):
 			continue
 		for track in tracks:
 			if entry.tracks.has(track):

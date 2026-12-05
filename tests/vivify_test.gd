@@ -118,6 +118,10 @@ func _check_reader() -> void:
 	_expect_eq("note before the second assignment", v.prefab_for(PackedInt32Array([0]), 3.0), 0)
 	_expect_eq("note after the second assignment", v.prefab_for(PackedInt32Array([0]), 5.0), 1)
 	_expect_eq("note on another track", v.prefab_for(PackedInt32Array([1]), 5.0), -1)
+	# customEvents need not be in time order: the later assignment in time wins, not the later in the file.
+	var unsorted := Vivify.read([events[5], events[4]], beatmap, "/nowhere", {}, _points) as Vivify
+	_expect_eq("unsorted: before the later assignment", unsorted.prefab_for(PackedInt32Array([0]), 3.0), 1)
+	_expect_eq("unsorted: after it", unsorted.prefab_for(PackedInt32Array([0]), 5.0), 0)
 	for key: String in ["Blit", "SetRenderingSettings", "AssignObjectPrefab saber", "texture properties", "keyword properties"]:
 		_expect(v.skipped.has(key), "skipped lists " + key)
 	_expect_eq("no bundle in the folder", v.bundle_file()[0], "")
