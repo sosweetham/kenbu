@@ -140,6 +140,9 @@ var wall_frame: bool = true
 ## The player's avatar: an installed BeatMods avatar's MD5 (content/avatars/avatars.gd), "" for
 ## Kenbu's own body. Kept under [models], where content/beatmods.gd keeps each kind's choice.
 var avatar_model: String = ""
+## The platform the player stands on, in the menus and in play: an installed BeatMods platform's MD5
+## (content/platforms/platforms.gd), "" for Kenbu's own stand.
+var platform_model: String = ""
 ## One of AVATAR_PREVIEWS.
 var avatar_preview: String = "standing"
 ## Avatar MD5 (OWN_AVATAR for Kenbu's own) -> its height against the player's (`avatar_height`),
@@ -232,6 +235,7 @@ func load() -> Error:
 		notes_headset_only)
 	wall_frame = _flag(file.get_value("models", "wall_frame", wall_frame), wall_frame)
 	avatar_model = _md5(file.get_value("models", "avatar_model", avatar_model))
+	platform_model = _md5(file.get_value("models", "platform_model", platform_model))
 	avatar_preview = _choice(file.get_value("models", "avatar_preview", avatar_preview),
 		AVATAR_PREVIEWS, avatar_preview)
 	avatar_heights.clear()
@@ -285,6 +289,7 @@ func save() -> Error:
 	file.set_value("models", "notes_headset_only", notes_headset_only)
 	file.set_value("models", "wall_frame", wall_frame)
 	file.set_value("models", "avatar_model", avatar_model)
+	file.set_value("models", "platform_model", platform_model)
 	file.set_value("models", "avatar_preview", avatar_preview)
 	for key: String in avatar_heights:
 		file.set_value("avatar_height", key, avatar_heights[key])

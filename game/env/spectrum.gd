@@ -1,5 +1,6 @@
 ## Audio levels of the Music bus in three bands (bass, mids, treble), each 0..1 and smoothed, from
-## an AudioEffectSpectrumAnalyzer the bus carries. `ensure_bus` creates the bus and the analyser
+## an AudioEffectSpectrumAnalyzer the bus carries; with `with_bands`, also BAND_COUNT narrow bands
+## for a custom platform's spectrograms (content/platforms/platform.gd). `ensure_bus` creates the bus and the analyser
 ## when missing; game/game.gd plays the song on that bus.
 extends RefCounted
 
@@ -9,10 +10,21 @@ const BAND_EDGES: PackedFloat32Array = [30.0, 180.0, 2200.0, 12000.0]
 const FLOOR_DB: float = -46.0
 const RISE: float = 30.0
 const FALL: float = 5.0
+## The narrow bands: as many as the game's spectrogram has columns a side (CustomPlatforms'
+## Spectrogram.cs draws 64), spaced evenly in pitch over the three bands' range.
+const BAND_COUNT: int = 64
 
 var bass: float = 0.0
 var mids: float = 0.0
 var treble: float = 0.0
+## The narrow bands, lowest first, each 0..1 and smoothed; filled while `with_bands`.
+var bands: PackedFloat32Array = PackedFloat32Array()
+var with_bands: bool = false:
+	set(value):
+		with_bands = value
+		bands.resize(BAND_COUNT if value else 0)
+		_band_edges = _narrow_edges() if value else PackedFloat32Array()
+var _band_edges: PackedFloat32Array = PackedFloat32Array()
 
 var _analyzer: AudioEffectSpectrumAnalyzerInstance = null
 
@@ -53,11 +65,26 @@ func update(delta: float) -> void:
 	bass = _follow(bass, _band(0), delta)
 	mids = _follow(mids, _band(1), delta)
 	treble = _follow(treble, _band(2), delta)
+	for k in bands.size():
+		bands[k] = _follow(bands[k], _level(_band_edges[k], _band_edges[k + 1]), delta)
+
+
+static func _narrow_edges() -> PackedFloat32Array:
+	var edges := PackedFloat32Array()
+	var low := BAND_EDGES[0]
+	var high := BAND_EDGES[BAND_EDGES.size() - 1]
+	for k in BAND_COUNT + 1:
+		edges.append(low * pow(high / low, float(k) / float(BAND_COUNT)))
+	return edges
 
 
 func _band(index: int) -> float:
+	return _level(BAND_EDGES[index], BAND_EDGES[index + 1])
+
+
+func _level(from_hz: float, to_hz: float) -> float:
 	var magnitude := _analyzer.get_magnitude_for_frequency_range(
-		BAND_EDGES[index], BAND_EDGES[index + 1], AudioEffectSpectrumAnalyzerInstance.MAGNITUDE_MAX)
+		from_hz, to_hz, AudioEffectSpectrumAnalyzerInstance.MAGNITUDE_MAX)
 	var level := maxf(magnitude.x, magnitude.y)
 	if level <= 0.0:
 		return 0.0

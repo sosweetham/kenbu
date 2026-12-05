@@ -956,7 +956,11 @@ Kenbu's own look; nothing is taken from any other game:
   placement, colours, marks, headset-only layers, pools that never grow during a play, the four
   CustomWalls walls (`WALLS_DIR`), and a play that scores the same with and without them.
   `NOTES_ALL=1` installs and builds every note set in the mirror.
-  These three read models from the local BeatMods mirror (`MODELSABER_DIR`, default
+- `platforms_test.gd`: Kenbu's raised stand, the saved choice, and five platforms (Timbaland V2,
+  SynthWave, Helix, Backstreet Graffiti, LiveStar Alpha) built and run: hide flags and the world
+  parts they hide, placement and layers, light kinds and colours, rings, spectrograms, handlers,
+  rotators, camera visibility, and the start state back after a song.
+  These four read models from the local BeatMods mirror (`MODELSABER_DIR`, default
   `~/projs/modelsaber`) and skip those checks without it; nothing of the mirror is in the
   repository.
 
@@ -964,6 +968,15 @@ Kenbu's own look; nothing is taken from any other game:
 
 `world.gd` is Kenbu's own world (built by `main.gd`), with an idle menu look and a song look.
 Nothing in it copies another game's environments; map lighting data drives Kenbu's own lights.
+- The player stands on a raised stand (`Stand`, `game/env/stand.gdshader`): a dark block 4.4 x 3.2 m
+  whose top is y = 0, the player's feet, reaching down to the ground `GROUND_DROP` (3 m) below,
+  where the floor, the standing blades and the ground strips are. In play a runway deck of the same
+  look runs from the stand's front edge down the lanes (`game/track.gd`, under the track so it turns
+  with rotated lanes). Both are on the platform layer and in the `kenbu_platform` group, so a Chroma
+  map that removes the player's place and a custom platform's `hideDefaultPlatform` /
+  `hideHighway` hide them. The drop is Kenbu's choice, in the range BeatMods platforms put their
+  ground at (most at 0 to 3.5 m below the player's feet); a custom platform is placed with its own
+  y = 0 at the same feet (see Platforms).
 - `func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, options: Dictionary) -> void`:
   `song_time` returns the current song time in seconds (`game.song_time`); `options` is the
   game's options (`reduce_flashing: bool`, `song_length: float` in seconds). `game.gd` calls it from
@@ -1174,7 +1187,7 @@ cite the classes they follow.
   glow fades below the horizon as above it (`sky.gdshader` `open_below`).
 - Not reproduced: the game's models (stand-in shapes, sizes and beam axes are Kenbu's); scale-only
   or track-only commands on a light rig; moves of spectrograms; fog other than on or off; geometry
-  below Kenbu's floor, which the floor hides (425d4's 72 lights, 2 m under and behind the player);
+  more than `GROUND_DROP` (3 m) below the player's feet, which the ground hides, or inside the stand;
   stand-in lasers and rings that turn; parts hidden one by one (a command on one numbered object of
   a rig hides the whole part or nothing).
 - `tools/chroma_shot.gd` renders a map's environment at chosen song times;
@@ -1293,10 +1306,8 @@ absorbed ModelSaber): `.saber`, `.whacker`, `.bloq`, `.pixie`, `.plat`, `.avatar
 AssetBundles (UnityFS, LZMA/LZ4, type trees present, D3D11-only shaders). Kenbu reads them itself
 and rebuilds what each Beat Saber mod does with them; it never redistributes them. Built: the
 importer and the loader, which import and draw any of them (`tools/content_shot.gd`), and their
-use in play for every kind but platforms: custom sabers with their trails and events, note sets
-and walls (the Models page below), and an imported avatar worn as the player's body in place of
-Kenbu's default one (see Avatar). Not built yet: platforms (they install and wait) and their
-events.
+use in play and in the menus: sabers, note sets, walls, avatars and platforms, each in its section
+below.
 
 ### Content (`tools/kenbu-import/`, `content/`)
 - `tools/kenbu-import/`: a Rust command-line importer (its own UnityFS reader, a vendored and
@@ -1467,9 +1478,9 @@ unless one is picked, and Kenbu's blades stay the default.
   gets goes into use as soon as it is installed. Using a model
   writes `saber_model`, `note_model` or `wall_model` in `ui/settings.gd` (section `[models]`,
   with `note_size`, `notes_headset_only` and `wall_frame`); `Settings.game_options` hands the
-  play `saber_dir`, `note_dir` and `wall_dir`. Using an avatar writes `avatar_model`, which
-  `main.gd` puts on between songs (`use_avatar`, `_follow_avatar_choice`; see Avatar). Platforms
-  install but cannot be used yet.
+  play `saber_dir`, `note_dir` and `wall_dir`. Using an avatar writes `avatar_model` and using a
+  platform writes `platform_model`; `main.gd` follows both between songs (`use_avatar`,
+  `_follow_avatar_choice`; see Avatar and Platforms).
 - `tools/models_play.gd` runs the whole path against beatmods.com and then an autoplay with the
   models; `tools/models_shot.gd`, `sabers_shot.gd`, `notes_shot.gd` and `shader_shot.gd` render
   the page and models beside their BeatMods previews. Their output shows third-party work and
@@ -1821,3 +1832,54 @@ Kenbu's own takes, and left for later:
 - With "Show avatar" off, a first-person desktop view still draws the parts of a BeatMods avatar
   made for first person only (Unity's first-person layer, `Layers.FIRST_PERSON_ONLY`, which
   imported sabers share); third-person views hide the whole avatar.
+
+### Platforms (`content/platforms/`)
+
+A `.plat` is shown as CustomPlatforms shows it (affederaffe/CustomPlatforms, read for behaviour
+only; GPL-3.0, no code copied), in the menus and in play, in place of Kenbu's stand.
+- Choice: the Models page's Platforms tab and the settings page's Platform row write
+  `platform_model` (`ui/settings.gd`, `[models]`; "" is Kenbu's stand). `main.gd`
+  `_follow_platform_choice` loads it on a worker (`Loader.load_async`) between songs only, builds it
+  (`content/platforms/platform.gd` `build`) and hands it to `World.set_platform`; a song keeps the
+  platform it started with, and one that cannot be read leaves Kenbu's stand with a warning.
+- Placement: the prefab at Kenbu's origin, turned by `content/space.gd` TURN to face the way the
+  player faces; its y = 0 is the player's feet on the stand (the mod spawns the prefab at its own
+  pose under the game's player, so a platform's floor height is the author's). Everything is drawn on
+  the platform layer, but renderers a `CameraVisibility` puts on the headset-only or
+  third-person-only layer.
+- Hide flags (`World.PLATFORM_HIDES`): `hideDefaultPlatform` the stand, `hideHighway` the runway
+  (the track's `kenbu_platform` nodes), `hideTowers` and `hideBackColumns` the shards,
+  `hideBackLasers`, `hideDoubleColorLasers` and `hideDoubleLasers` the fans, `hideRotatingLasers`
+  the standing blades, `hideTrackLights` the ground strips, `hideBigRings` the halo and the moon's
+  arcs, `hideEQVisualizer` the music reaction. `hideSmallRings` has no Kenbu part. The flags hold
+  over a Chroma map's stage (re-applied after it lays and restores its parts); the platform itself
+  stays shown with Chroma maps, as the mod has no Chroma rule.
+- Materials: `_dark_replace` is Kenbu's dark surface, `_glow_replace` and
+  `_transparent_glow_replace` its opaque and additive light shaders (`game/chroma/geo_light*`) in
+  the material's saved colour; other materials go through the content loader and translated shaders
+  as for any model.
+- TubeLight: with a mesh, the mesh in an opaque light material at 1.25 x the colour; without one, a
+  glowing bar `width` across and `length` long, `center` of the way up. `lightsID` 0 shows its own
+  colour; ID n follows event type n - 1 through the colour the world shows for that type's light
+  group (`Lights.GROUP_OF_TYPE`), so the menus' idle look and a song's lights, Chroma colours and
+  auto show alike, drive it; types with no Kenbu group keep their own colour. Lights inside ring
+  and spectrogram prefabs are lit in every copy.
+- TrackRings: `ringCount` copies of the prefab, turned (event 8: plus or minus 90 degrees and a
+  random step, travelling one ring a 0.02 s tick) and spread (event 9: min and max step in turn), as
+  the game's ring effects. Spectrogram: 64 columns each way along `separator`, as tall as
+  `game/env/spectrum.gd`'s 64 log-spaced bands (30 Hz to 12 kHz), the mod's fallback wave while
+  nothing plays. RotationEventEffect: value x 20 degrees a second about `rotationVector` from a random
+  start; 0 back to rest. Random draws are a hash of the event's place, so a song looks the same each
+  time.
+- Events: SongEventHandler (type and value, or `anyValue`; boosts by on or off) and EventManager
+  (light on in blue or red, slices, combo, multiplier, level start, finish and fail) run their
+  persistent calls through `content/avatars/events.gd` (SetActive, Renderer.enabled,
+  Renderer.material; others are logged once). ColorMaterial takes the play's note colours (saber
+  colours too, Kenbu's blades being the notes' colours) or the wall colour. The end of a song puts
+  back every GameObject, renderer, rotation and ring as the platform holds them.
+- Not shown: Animator and animation clips, particle systems, Unity lights, cameras and audio,
+  TrackMirror's reflections, PairRotationEventEffect, text and terrain; their renderers draw as
+  they stand (`unsupported` counts them). Map-requested platforms (SongCore), Chroma light IDs on a
+  platform's lights and Cinema's request for the default platform are not followed.
+- `tools/platforms_shot.gd` renders a platform (or Kenbu's stand) in the idle look and at song
+  times; `tests/platforms_test.gd` checks the above.

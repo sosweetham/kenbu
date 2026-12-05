@@ -57,9 +57,9 @@ const KIND_TEXT: Dictionary = {
 		"own_about": "The walls Kenbu was made with.", "own_use": "Use Kenbu's walls"},
 	"avatar": {"plural": "avatars", "use": "Wear this avatar", "own": "Kenbu's avatar",
 		"own_about": "The body Kenbu shows in the desktop view.", "own_use": "Use Kenbu's avatar"},
-	"platform": {"plural": "platforms", "use": "Use this platform", "own": "Kenbu's stage",
-		"own_about": "The stage Kenbu was made with.", "own_use": "Use Kenbu's stage",
-		"soon": "Kenbu can't build BeatMods platforms yet. This one is installed and will be ready the day it can."},
+	"platform": {"plural": "platforms", "use": "Use this platform", "own": "Kenbu's stand",
+		"own_about": "The stand Kenbu was made with, raised high over open ground under the moon.",
+		"own_use": "Use Kenbu's stand"},
 }
 const KIND_ICONS: Dictionary = {
 	"saber": "swords", "note": "box", "wall": "brick-wall", "avatar": "person-standing",

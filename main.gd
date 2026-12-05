@@ -36,6 +36,10 @@ const NoteSet = preload("res://content/notes/note_set.gd")
 const WallSet = preload("res://content/walls/wall_set.gd")
 const Sabers = preload("res://content/sabers/library.gd")
 const Sfx = preload("res://game/sfx.gd")
+const Platforms = preload("res://content/platforms/platforms.gd")
+const Platform = preload("res://content/platforms/platform.gd")
+const ContentLoader = preload("res://content/loader.gd")
+const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
 
 ## Panel distances from the eyes in VR, in metres.
 const SCREEN_DISTANCE: float = 2.1
@@ -149,6 +153,9 @@ var _avatar_share: float = 1.0
 var _offer_skipped: bool = false
 ## The avatar choice (ui/settings.gd `avatar_model`) last put on; NOT_CHOSEN before the first.
 var _avatar_choice: String = NOT_CHOSEN
+## The platform choice (ui/settings.gd `platform_model`) last stood in the world, or being loaded;
+## NOT_CHOSEN before the first.
+var _platform_choice: String = NOT_CHOSEN
 ## The play's blade of each hand, null without one (no play, or a one-blade map's left hand).
 var _blades: Array[Blade] = [null, null]
 var _head_sway: float = 0.0
@@ -175,6 +182,8 @@ func _ready() -> void:
 	world = World.new()
 	world.reduce_flashing = settings.reduce_flashing
 	add_child(world)
+	settings.saved.connect(_follow_platform_choice)
+	_follow_platform_choice()
 	spectator = Spectator.new()
 	spectator.setup(rig, settings)
 	add_child(spectator)
@@ -462,6 +471,7 @@ func _on_game_built() -> void:
 	if avatar != null and avatar.has_method(&"watch_score"):
 		avatar.call(&"watch_score", _game_score())
 		avatar.call(&"raise_event", "OnLevelStart")
+	world.watch_score(_game_score())
 	_set_state(State.PLAYING)
 	if not _focused:
 		_pause_game(false)
@@ -602,6 +612,7 @@ func _on_finished(result: Dictionary) -> void:
 	Scores.record(_song, _difficulty, outcome)
 	if avatar != null and avatar.has_method(&"raise_event"):
 		avatar.call(&"raise_event", "OnLevelFail" if bool(result.get("failed", false)) else "OnLevelFinish")
+	world.raise_platform_event("OnLevelFail" if bool(result.get("failed", false)) else "OnLevelFinish")
 	_free_game()
 	_hide_panels()
 	_set_state(State.RESULTS)
@@ -821,6 +832,7 @@ func _set_state(next: State) -> void:
 		_avatar_choice = NOT_CHOSEN
 	elif next == State.BROWSE or next == State.RESULTS:
 		_follow_avatar_choice()
+		_follow_platform_choice()
 	state_changed.emit(next)
 
 
@@ -854,6 +866,36 @@ func _follow_avatar_choice() -> void:
 		_on_avatar_worn(false, "it is not installed")
 	else:
 		avatar.call(&"wear_imported", Avatars.dir_of(md5))
+
+
+## Stands the platform the settings name in the world (Kenbu's own stand for none), between songs
+## only. It is read on a worker (content/loader.gd `load_async`) and built when ready; Kenbu's stand
+## or the last platform stays until then, and one that cannot be read leaves Kenbu's.
+func _follow_platform_choice() -> void:
+	if _in_song() or state == State.LOADING:
+		return
+	var md5 := settings.platform_model
+	if md5 == _platform_choice:
+		return
+	_platform_choice = md5
+	if md5.is_empty() or not Platforms.is_installed(md5):
+		world.set_platform(null)
+		return
+	ShaderPorts.register()
+	ContentLoader.load_async(Platforms.dir_of(md5), func(model: RefCounted) -> void:
+		# The choice moved on while this one loaded, or a song began: the next follow stands it.
+		if _platform_choice != md5 or _in_song() or state == State.LOADING:
+			if model != null:
+				model.call(&"release")
+			if _platform_choice == md5:
+				_platform_choice = NOT_CHOSEN
+			return
+		var built: Node3D = Platform.build(model) if model != null else null
+		if built == null:
+			push_warning("The platform %s cannot be shown; Kenbu's stand is in its place." % md5)
+			if model != null:
+				model.call(&"release")
+		world.set_platform(built))
 
 
 func _on_avatar_worn(ok: bool, message: String) -> void:
