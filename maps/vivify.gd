@@ -56,6 +56,10 @@ const ANIMATOR_TYPES: Dictionary = {
 ## 0.4 s long.
 const TRAIL_TOP: Vector3 = Vector3(0.0, 0.0, 1.0)
 const TRAIL_SECONDS: float = 0.4
+## FollowedSaberTrail.InitProperties: a trail's samples a second and cross-sections unless the map
+## sets trailSamplingFrequency and trailGranularity.
+const TRAIL_SAMPLES: int = 50
+const TRAIL_GRANULARITY: int = 60
 ## Events Vivify has that Kenbu does not play: none, now that post-processing (maps/vivify_post.gd)
 ## and Animators (game/vivify/animator.gd) are played.
 const UNPLAYED: PackedStringArray = []
@@ -125,6 +129,8 @@ class ObjectPrefab:
 	var top: Vector3 = TRAIL_TOP
 	var bottom: Vector3 = Vector3.ZERO
 	var seconds: float = TRAIL_SECONDS
+	var samples: int = TRAIL_SAMPLES
+	var granularity: int = TRAIL_GRANULARITY
 
 
 ## What an object shows: the prefabs (asset paths, sorted; for a trail, indices of the ObjectPrefab
@@ -531,6 +537,10 @@ func _assign_saber(entry: Dictionary, time: float, additive: bool) -> void:
 				trail.bottom = bottom
 			if entry.get("trailDuration") is float:
 				trail.seconds = entry["trailDuration"]
+			if entry.get("trailSamplingFrequency") is float:
+				trail.samples = int(entry["trailSamplingFrequency"])
+			if entry.get("trailGranularity") is float:
+				trail.granularity = int(entry["trailGranularity"])
 
 
 func _add_prefab(target: int, tracks: PackedInt32Array, asset: Variant, additive: bool, time: float) -> ObjectPrefab:

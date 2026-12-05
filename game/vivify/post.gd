@@ -22,10 +22,10 @@ const Layers = preload("res://game/layers.gd")
 ## Beat Saber's far plane is far past the skies Vivify maps place (a sphere 1000 m out); Kenbu's own
 ## world fits inside 600 m (xr/rig.gd FAR). Reversed-Z float depth keeps the precision.
 const FAR: float = 5000.0
-## Render layers Kenbu leaves free (game/layers.gd uses 0-15), one per culled set of tracks
+## Render layers Kenbu leaves free (game/layers.gd uses 0-15 and 19), one per culled set of tracks
 ## (CullingCameraController moves culled objects to Unity layer 22 while a camera renders).
-const CULL_LAYERS: PackedInt32Array = [1 << 16, 1 << 17, 1 << 18, 1 << 19]
-const CULL_ALL: int = (1 << 16) | (1 << 17) | (1 << 18) | (1 << 19)
+const CULL_LAYERS: PackedInt32Array = [1 << 16, 1 << 17, 1 << 18]
+const CULL_ALL: int = (1 << 16) | (1 << 17) | (1 << 18)
 const DEPTH_MODE: int = 1
 
 const DEPTH_REQUEST_SHADER: String = """shader_type spatial;

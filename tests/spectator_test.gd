@@ -317,7 +317,7 @@ func _check_masks() -> void:
 	var named: Array[int] = [Layers.WORLD, Layers.NOTES, Layers.WALLS, Layers.WALL_FRAMES,
 		Layers.DEBRIS, Layers.CUT_FX, Layers.BLADES, Layers.HUD, Layers.MENUS, Layers.PLATFORM,
 		Layers.AVATAR, Layers.THIRD_PERSON_ONLY, Layers.FIRST_PERSON_ONLY, Layers.HEADSET_ONLY,
-		Layers.SPECTATOR_ONLY, Layers.PREVIEW]
+		Layers.SPECTATOR_ONLY, Layers.PREVIEW, Layers.ON_MIRROR]
 	var union := 0
 	var distinct := true
 	for layer in named:

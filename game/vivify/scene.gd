@@ -28,12 +28,13 @@ const Animator = preload("res://game/vivify/animator.gd")
 const SaberTrail = preload("res://content/sabers/trail.gd")
 const Particles = preload("res://game/vivify/particles.gd")
 const Text = preload("res://game/vivify/text.gd")
+const Grass = preload("res://game/vivify/grass.gd")
 const Materials = preload("res://content/materials.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
 ## The stages of the build (`build_some`), in order.
-enum Stage { PREPARE, INSTANCES, CHANNELS, NOTES, DONE }
+enum Stage { PREPARE, GRASS, INSTANCES, CHANNELS, NOTES, DONE }
 
 ## Copies of each look made ahead per colour; more are made only if more fly at once.
 const NOTES_AHEAD: int = 12
@@ -55,6 +56,7 @@ const LOOK_PLAYERS: StringName = &"kenbu_vivify_players"
 const SUN: StringName = &"kenbu_vivify_sun"
 ## The mesh made for a TextMeshPro's text is marked with this meta.
 const TEXT: StringName = &"kenbu_vivify_text"
+const GRASS: StringName = &"kenbu_vivify_grass"
 ## A ParticleSystem's node keeps [system component, renderer component] under this meta.
 const PARTICLES: StringName = &"kenbu_vivify_particles"
 ## Components of a bundle Kenbu does not play, by what they show.
@@ -177,6 +179,8 @@ static var _falloff: Texture2D = null
 static var _cookie: Texture2D = null
 ## Particle systems playing: [game/vivify/particles.gd, the instance it is in].
 var _particles: Array = []
+## [node, game/vivify/grass.gd] for each grass renderer still growing its blades.
+var _grass: Array = []
 ## Looks' copies out for an object or a cut piece whose prefabs have Animators -> when it was taken.
 var _animated_looks: Dictionary = {}
 
@@ -255,12 +259,24 @@ func build_some(until_usec: int) -> bool:
 					_mark_lights()
 					_mark_particles()
 					_make_texts()
+					_find_grass()
 					_list_passes()
 					_tracks = _tracks_of(_build_map)
 					_animation = Animator.Library.new(model)
 					for hand in 2:
 						_saber_timelines[hand] = vivify.hand_timeline(Vivify.Target.LEFT_SABER + hand)
 						_trail_timelines[hand] = vivify.hand_timeline(Vivify.Target.LEFT_TRAIL + hand)
+					_next_stage()
+			Stage.GRASS:
+				if _build_at < _grass.size():
+					var entry: Array = _grass[_build_at]
+					if (entry[1] as Grass).grow_some(until_usec):
+						var blades: MultiMeshInstance3D = (entry[1] as Grass).instance()
+						blades.set_meta(GRASS, true)
+						(entry[0] as Node3D).add_child(blades)
+						_build_at += 1
+				else:
+					_grass.clear()
 					_next_stage()
 			Stage.INSTANCES:
 				if _build_at < vivify.events.size():
@@ -604,9 +620,53 @@ func _make_texts() -> void:
 		shown.name = "KenbuText"
 		shown.set_meta(TEXT, true)
 		shown.mesh = text_mesh
-		shown.set_surface_override_material(0, model.materials[material_index].get("material"))
+		shown.set_surface_override_material(0, _text_material(model.materials[material_index].get("material"), fields))
 		shown.visible = bool(entry.get("enabled", true))
 		node.add_child(shown)
+
+
+## The material a TextMeshPro draws with: its own copy whose _FaceColor is the component's faceColor
+## (`m_faceColor`, a Color32 packed r in the low byte), as TMP_Text.faceColor sets it on an instance
+## of the material. Beat Saber shows Lifelike's track text in that colour (white) although the shared
+## atlas material's own _FaceColor is near black.
+func _text_material(shared: Material, fields: Dictionary) -> Material:
+	var packed: Variant = fields.get("m_faceColor")
+	if shared == null or not packed is Dictionary or not (packed as Dictionary).has("rgba"):
+		return shared
+	var rgba := int((packed as Dictionary)["rgba"])
+	var face := Color8(rgba & 0xFF, (rgba >> 8) & 0xFF, (rgba >> 16) & 0xFF, (rgba >> 24) & 0xFF)
+	var own := shared.duplicate(true) as Material
+	var source := shared
+	var copied := own
+	while copied != null:
+		if copied is ShaderMaterial:
+			_adopt(source, copied as ShaderMaterial)
+		copied = copied.next_pass
+		source = source.next_pass if source != null else null
+	Translated.set_parameter(own, &"_FaceColor", face)
+	return own
+
+
+## Starts the blades of each renderer whose material is geometry-shader grass (game/vivify/grass.gd):
+## Godot draws its own stages of that shader as nothing, so the blades are grown here, under the
+## renderer's node, before the instances copy it.
+func _find_grass() -> void:
+	_grass.clear()
+	var materials: Array = model.sidecar.get("materials", [])
+	for r: Variant in model.sidecar.get("renderers", []):
+		if not r is Dictionary:
+			continue
+		var node := model.node(int((r as Dictionary).get("node", -1))) as MeshInstance3D
+		if node == null or node.get_children().any(func(child: Node) -> bool: return child.has_meta(GRASS)):
+			continue
+		for k: Variant in (r as Dictionary).get("materials", []):
+			var index := int(k) if k is float or k is int else -1
+			if index < 0 or index >= materials.size() or not Grass.grows(materials[index]):
+				continue
+			var grass := Grass.start(node.mesh, materials[index]) as Grass
+			if grass != null:
+				_grass.append([node, grass])
+			break
 
 
 ## Gives each particle system under `node` (in instance `owner`) its player.
@@ -1436,7 +1496,7 @@ func _show_trails(blade: Node, hand: int, look: int) -> void:
 				copied = copied.next_pass
 				source = source.next_pass if source != null else null
 			var trail := SaberTrail.new()
-			trail.setup(entry.seconds, own)
+			trail.setup(entry.seconds, own, float(entry.samples), entry.granularity)
 			trail.color = _colors[hand]
 			trail.layers = Layers.BLADES
 			# Unity's saber frame (+Z along the blade) in Kenbu's (-Z along it).

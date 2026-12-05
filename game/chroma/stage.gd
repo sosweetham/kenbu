@@ -20,6 +20,7 @@ const Tracks = preload("res://game/heck/tracks.gd")
 const Points = preload("res://maps/points.gd")
 const Layers = preload("res://game/layers.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
+const Mirror = preload("res://game/env/mirror.gd")
 
 ## Maps park what they hide tens of kilometres away; nothing whose nearest part may be further than
 ## this is drawn (`_out_of_reach`).
@@ -97,6 +98,10 @@ var _reaction_was: float = 1.0
 var _background_was: Color = Color.BLACK
 ## The map places or animates the moon itself: it stays through a cleared stage.
 var _moon_placed: bool = false
+## The map addresses the game's planar mirror; on a stage it clears, `_mirror` draws it instead of
+## Kenbu's floor.
+var _mirror_wanted: bool = false
+var _mirror: Mirror = null
 var _shown: PackedColorArray = PackedColorArray()
 var _last_time: float = -INF
 
@@ -398,6 +403,7 @@ func _enhance(command: Beatmap.EnvCommand) -> void:
 				_part_tracks.append([Enhance.Category.MOON, command.tracks, command.active != 0])
 			_moon_placed = _moon_placed or (not gone and (moved or command.has_scale or not command.tracks.is_empty()))
 		Enhance.Category.FLOOR:
+			_mirror_wanted = _mirror_wanted or target.name == "Mirror" or target.name == "TrackMirror"
 			# A floor the map lays out again is a floor that is there. Billie's waterfall is one only
 			# when a map lays it flat as its water (3833c, 38591); removing it removes no floor.
 			if gone:
@@ -557,11 +563,28 @@ func _settle_scenery() -> void:
 		_reaction_was = _world.get(&"music_reaction")
 		if cleared or _hidden.has(Enhance.Category.SPECTRUM):
 			_world.set(&"music_reaction", 0.0)
+	if cleared and _mirror_wanted:
+		_make_mirror()
 	# Nothing of Kenbu's stands behind a world the map builds alone: the game clears to black.
 	if cleared and _environment != null:
 		_background_was = _environment.background_color
 		_environment.background_color = Color.BLACK
 	_apply_fog()
+
+
+## A world the map builds alone shows the game's mirror as a mirror, not as Kenbu's floor: it stands
+## where the floor stands and shows when the floor would.
+func _make_mirror() -> void:
+	var floor_part := _touch(&"Floor")
+	_mirror = Mirror.new()
+	_mirror.layers = Layers.WORLD
+	_mirror.visible = not _hidden.has(Enhance.Category.FLOOR)
+	add_child(_mirror)
+	if floor_part != null:
+		_mirror.position = Vector3(0.0, floor_part.position.y, 0.0)
+		floor_part.visible = false
+		if not _kept_hidden.has(floor_part):
+			_kept_hidden.append(floor_part)
 
 
 ## The part follows a track of the map's (`_follow_part`), which may show it again.
@@ -686,6 +709,12 @@ func _follow_part(entry: Array) -> void:
 	if not _tracks.any_changed(tracks):
 		return
 	var found := _tracks.combine(tracks)
+	if category == Enhance.Category.FLOOR and _mirror != null:
+		if found & Tracks.HAS_SCALE and entry[2]:
+			_mirror.visible = _flat_axes(_tracks.scale) < 2
+		if found & Tracks.HAS_POSITION:
+			_mirror.position = _tracks.position
+		return
 	var part := _touch(&"Moon" if category == Enhance.Category.MOON else &"Floor")
 	if part == null:
 		return

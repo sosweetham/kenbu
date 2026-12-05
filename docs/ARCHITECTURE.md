@@ -1211,6 +1211,14 @@ cite the classes they follow.
   alone. A placed moon is drawn however far, sorted with the map's geometry (`moon.gdshader` `far`;
   38591 raises one 400 m across at 890 m behind its skyline). With the floor gone the sky's ground
   glow fades below the horizon as above it (`sky.gdshader` `open_below`).
+- On a cleared stage a "Mirror" or "TrackMirror" lookup is the game's planar mirror, not Kenbu's floor
+  (`game/env/mirror.gd`): a surface black but for the world drawn again from the eye mirrored below
+  it, into a 1024-texel picture 120 degrees wide from the middle of the head that both eyes read
+  through its projection, only while it shows; it follows the floor's tracks (visibility and
+  position). Godot has no oblique near plane, so the clip at the plane is a near plane at the closest
+  the surface comes in view and, while it shows, the world's surfaces lying wholly under 0.15 m above
+  it move to `Layers.ON_MIRROR`, which its camera leaves out (Lifelike's water lies 0.1 m above its
+  mirror and is not in the reflection). Kenbu's score plates and panels are not reflected.
 - Not reproduced: the game's models (stand-in shapes, sizes and beam axes are Kenbu's); scale-only
   or track-only commands on a light rig; moves of spectrograms; fog other than on or off; geometry
   more than `GROUND_DROP` (10 m) below the player's feet, which the ground hides, or inside the stand;
@@ -1320,7 +1328,9 @@ redistributes nothing.
   (`Vivify.look_for`, `hand_timeline`). Each look and colour has a pool made while the scene loads;
   objects in flight take their look again when an assignment changes, dots break into the colour
   notes' pieces, and `_Cutout`/`_ArrowCutout`/`_CutPlane` follow the dissolve and the cut.
-  `game/blade.gd` `show_vivify_saber` and `show_vivify_trails` mount the map's saber and trails.
+  `game/blade.gd` `show_vivify_saber` and `show_vivify_trails` mount the map's saber and trails; a
+  trail samples `trailSamplingFrequency` times a second (50 unless set) over `trailGranularity`
+  sections (60), FollowedSaberTrail's defaults, not the custom-saber mod's 120 and 45.
 - Animators (`game/vivify/animator.gd`, from the AnimationClips and AnimatorControllers kenbu-import
   writes into the sidecar): states, transitions, Any State, cross-fades, 1D blend trees and layers,
   played on song time from when the prefab was placed, with SetAnimatorProperty; seeking back resets
@@ -1344,7 +1354,7 @@ redistributes nothing.
   and depth. Screen textures and cameras' pictures reach spatial shaders that declare them as globals
   (the first eye's on the headset). SetCameraProperty: depthTextureMode asks Godot for its depth copy
   (an invisible triangle whose material reads it), clearFlags/backgroundColor set the world's
-  background, culling puts the tracks' prefab instances on a spare layer (16-19) the culling camera
+  background, culling puts the tracks' prefab instances on a spare layer (16-18) the culling camera
   leaves out or alone draws, bloomPrePass/mainEffect switch Kenbu's glow. While a Vivify scene plays,
   the world's cameras see to 5000 m (Beat Saber's skies stand 1000 m out). SetRenderingSettings'
   ambient colours and intensity become the Unity globals the translated shaders read (unity_Ambient*,
@@ -1361,12 +1371,20 @@ redistributes nothing.
 - Text (`game/vivify/text.gd`): a TextMeshPro gets glyph quads laid out from its font asset (face
   metrics, glyph and character tables, SDF atlas, which kenbu-import exports) in its RectTransform less
   the margins, wrapped and aligned, drawn with the component's own material (TextMeshPro/Distance Field
-  translated). Rich text tags, fallback fonts and UI text are not shown.
+  translated). The text's copy of that material takes the component's faceColor (`m_faceColor`) as
+  `_FaceColor`, as TMP_Text.faceColor does on an instance: Lifelike's atlas material keeps a near-black
+  face that Beat Saber shows white. Rich text tags, fallback fonts and UI text are not shown.
+- Grass (`game/vivify/grass.gd`): a renderer whose material is Bytesized/Grass (Roystan's tessellated
+  geometry-shader grass) grows its blades while the scene loads (stage GRASS, a time slice at a time):
+  the base triangles cut the Direct3D way into rings by the hull's factor, one blade per triangle at
+  its first corner with the geometry stage's random place, turn, bend, size and lean, drawn as one
+  MultiMesh whose vertex stage grows blades with distance as the geometry stage does. The wind is
+  left out.
 - A prefab placed on tracks keeps its own transform until one of its tracks is animated at or after its
   placement, as Heck's TransformController applies values only on a frame a track updated.
 - Not played, and listed in the warnings: texture and keyword properties, InstantiatePrefab's
-  `parentTrack`; video players, UI text, LineRenderer, TrailRenderer and audio inside prefabs; Beat
-  Saber's environment mirror under a scene; a material property on
+  `parentTrack`; video players, UI text, LineRenderer, TrailRenderer and audio inside prefabs; a
+  material property on
   a material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
   uniform names, so only translated shaders hear the map; SetRenderingSettings' fog, skybox, sun,
   reflections and quality settings.

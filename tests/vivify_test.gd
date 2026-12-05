@@ -25,6 +25,7 @@ const Post = preload("res://game/vivify/post.gd")
 const PostEffect = preload("res://game/vivify/post_effect.gd")
 const BlitShader = preload("res://game/vivify/blit_shader.gd")
 const Layers = preload("res://game/layers.gd")
+const ChromaStage = preload("res://game/chroma/stage.gd")
 
 const EPSILON: float = 0.001
 const CONTENT_DIR: String = "user://vivify_test_content"
@@ -412,8 +413,58 @@ func _check_lifelike_post(beatmap: Beatmap, v: Vivify) -> void:
 		_expect(warmth > 0.0, "the animated _Warmth reaches the program: %f" % warmth)
 	scene.advance(96.0)
 	_expect(post.plan.steps.is_empty(), "the filter ends after 160 beats")
+	_check_lifelike_text_and_grass(scene)
 	scene.finish()
 	_expect(holder.compositor == null, "finish takes the effect off the world")
+	world.free()
+
+
+## The track text shows in its component's faceColor (white), not the atlas material's near-black
+## _FaceColor; the grass grows its blades: 2048 base triangles, each cut into rings of 5 parts
+## (_MaxStages 2 + _BaseStages 3), 37 triangles and as many blades.
+func _check_lifelike_text_and_grass(scene: VivifyScene) -> void:
+	var texts := scene.find_children("KenbuText", "MeshInstance3D", true, false)
+	_expect(not texts.is_empty(), "Lifelike's track text is drawn")
+	for node: Node in texts:
+		var face: Variant = _face((node as MeshInstance3D).get_surface_override_material(0))
+		_expect(face is Color and (face as Color).is_equal_approx(Color.WHITE), "the text's face is its faceColor: %s" % str(face))
+	var grass := scene.find_children("KenbuGrass", "MultiMeshInstance3D", true, false)
+	_expect(not grass.is_empty(), "Lifelike's grass grows blades")
+	for node: Node in grass:
+		_expect_eq("blades on the grass", (node as MultiMeshInstance3D).multimesh.instance_count, 2048 * 37)
+
+
+static func _face(material: Material) -> Variant:
+	return (material as ShaderMaterial).get_shader_parameter(&"_FaceColor") if material is ShaderMaterial else null
+
+
+## Billie's "Mirror", which Lifelike turns on over its sunset (track "Mirror", beat 122 to 153.75), is a
+## planar mirror on the stage it clears, not Kenbu's floor.
+func _check_lifelike_mirror(beatmap: Beatmap) -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var holder := WorldEnvironment.new()
+	holder.name = "Environment"
+	holder.environment = Environment.new()
+	world.add_child(holder)
+	var floor_part := MeshInstance3D.new()
+	floor_part.name = "Floor"
+	world.add_child(floor_part)
+	var stage := ChromaStage.start(world, beatmap, null)
+	_expect(stage != null and bool(stage.get(&"cleared")), "Lifelike clears the stage")
+	var mirror := stage.find_child("Mirror", false, false) as Node3D if stage != null else null
+	_expect(mirror != null, "the stage draws the game's mirror")
+	if mirror != null:
+		_expect(not floor_part.visible, "Kenbu's floor stands down for the mirror")
+		_expect(not mirror.visible, "the mirror is flat before the sunset")
+		stage.call(&"advance", beatmap.tempo.seconds(130.0))
+		_expect(mirror.visible, "the mirror shows over the sunset")
+		_expect_near("the mirror's height", mirror.position.y, -0.11)
+		stage.call(&"advance", beatmap.tempo.seconds(160.0))
+		_expect(not mirror.visible, "the mirror goes after the sunset")
+	if stage != null:
+		stage.call(&"finish")
+	_expect(floor_part.visible, "the floor is back after the song")
 	world.free()
 
 
@@ -468,6 +519,11 @@ func _check_lifelike(songs_dir: String) -> void:
 		var saber: Array = v.hand_timeline(Vivify.Target.LEFT_SABER + hand)
 		_expect(int((saber.back() as Array)[1]) >= 0, "Lifelike gives hand %d a saber" % hand)
 	_expect_eq("Lifelike checksums", v.checksums.get("windows2019"), 2049252416)
+	_check_lifelike_mirror(beatmap)
+	for entry in v.object_prefabs:
+		if entry.target == Vivify.Target.LEFT_TRAIL or entry.target == Vivify.Target.RIGHT_TRAIL:
+			_expect(entry.samples == 50 and entry.granularity == 60,
+				"a trail samples 50 times a second over 60 sections, FollowedSaberTrail's defaults")
 	for line in v.skipped_lines():
 		_expect(beatmap.warnings.has(line), "warnings name " + line)
 	if not Vivify.has_bundle(v.folder):
