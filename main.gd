@@ -21,6 +21,7 @@ const Media = preload("res://maps/media.gd")
 const Song = preload("res://maps/song.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
 const Beatmap = preload("res://maps/beatmap.gd")
+const VivifyBundle = preload("res://game/vivify/bundle.gd")
 const Game = preload("res://game/game.gd")
 const Blade = preload("res://game/blade.gd")
 const Autoplay = preload("res://game/autoplay.gd")
@@ -267,6 +268,7 @@ func _exit_tree() -> void:
 			WorkerThreadPool.wait_for_task_completion(task)
 	_scan_task = -1
 	_load_task = -1
+	VivifyBundle.release()
 
 
 ## Reads the songs folder on a worker thread, then shows the song list. SONGS_DIR in the
@@ -360,6 +362,8 @@ func _scan_folder(dir: String, out: Dictionary) -> void:
 
 func _load_level(song: Song, difficulty: Difficulty, out: Dictionary) -> void:
 	out["beatmap"] = Loader.load_beatmap(song, difficulty, true)
+	if out["beatmap"] != null:
+		VivifyBundle.prepare((out["beatmap"] as Beatmap).vivify)
 	out["audio"] = Media.load_audio(song.audio_path)
 
 
