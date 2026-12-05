@@ -57,6 +57,11 @@ const PLATFORM_HIDES: Dictionary = {
 	"hideBigRings": [&"Halo"],
 }
 
+## What a video screen hides while it stands (unless its config's `disableDefaultModifications`):
+## the moon, its halo and their flare stand far behind the default screen and are HDR bright, so the
+## screen's soft additive blend lets them through even where the picture is bright.
+const SCREEN_HIDES: Array[StringName] = [&"Moon", &"Halo"]
+
 const BACKGROUND := Color("#0b0e1a")
 const ZENITH := Color("#05060f")
 const HAZE := Color("#151a38")
@@ -421,13 +426,16 @@ func raise_platform_event(event: String) -> void:
 		(platform.get(&"events") as RefCounted).call(&"raise", event)
 
 
-## Hides what the platform's flags name and shows again what it no longer does; the moon's halo arcs
-## are the big rings too.
+## Hides what the platform's flags name, and what a video screen standing clears, and shows again
+## what neither does any longer; the moon's halo arcs are the big rings too.
 func _apply_platform_hides() -> void:
 	var hides: PackedStringArray = platform.get(&"hides") if platform != null else PackedStringArray()
 	var hidden: Dictionary = {}
 	for flag in hides:
 		for part_name: StringName in PLATFORM_HIDES.get(flag, []):
+			hidden[part_name] = true
+	if _screen != null and _screen.cinema.default_modifications:
+		for part_name in SCREEN_HIDES:
 			hidden[part_name] = true
 	for part_name: StringName in _platform_hidden:
 		if not hidden.has(part_name):
@@ -474,13 +482,17 @@ func _begin_screen(t: float) -> void:
 	_screen = CinemaScreen.new()
 	_screen.setup(video["cinema"], video["path"], video["info"], video["ffmpeg"], t)
 	add_child(_screen)
+	_apply_platform_hides()
 
 
 func _end_screen() -> void:
 	_screen_video = {}
 	if _screen != null and is_instance_valid(_screen):
 		_screen.finish()
+	var had_screen := _screen != null
 	_screen = null
+	if had_screen:
+		_apply_platform_hides()
 
 
 func _end_stage() -> void:
@@ -986,7 +998,7 @@ func _lay_halo(rings: int, lights: int) -> void:
 			_arc_slots[a] = a if a < lights else -1
 		else:
 			_arc_slots[a] = a * lights / arcs
-	_halo.visible = arcs > 0
+	_halo.visible = arcs > 0 and not _platform_hidden.has(&"Halo")
 
 
 ## The ground lights as bars beside the runway: light s on side s % 2, its row s / 2 from the player

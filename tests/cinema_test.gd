@@ -1,10 +1,10 @@
 ## Checks of map videos (docs/ARCHITECTURE.md, "Map videos"): reading `cinema-video.json`
 ## (maps/cinema.gd) with its defaults, ranges and conversions, the library's maps that carry one, the
-## sync between song and video time (offset, speed, loop, end, fades), the screen's curve
-## (game/cinema/screen.gd), where a video is found, the downloader against stand-in yt-dlp programs
+## sync between song and video time (offset, speed, loop, end, fades), the screen's curve and the
+## lines it decodes (game/cinema/screen.gd), the moon and halo it clears, where a video is found, the downloader against stand-in yt-dlp programs
 ## (progress, failure, cancel, a missing program; maps/video_fetch.gd), and, where ffmpeg is
 ## installed, the decoder (game/cinema/decoder.gd) on a video whose every frame says its number:
-## the frame due at a time, pauses, seeks either way and the end.
+## the frame due at a time, mipmapped, pauses, seeks either way and the end.
 ## Run: godot --headless --xr-mode off --path . --script res://tests/cinema_test.gd
 ## SONGS_DIR names the songs folder (default ~/projs/bs-levels).
 extends SceneTree
@@ -17,6 +17,7 @@ const VideoFetch = preload("res://maps/video_fetch.gd")
 const Decoder = preload("res://game/cinema/decoder.gd")
 const CinemaScreen = preload("res://game/cinema/screen.gd")
 const Settings = preload("res://ui/settings.gd")
+const World = preload("res://game/world.gd")
 
 const SCRATCH: String = "user://cinema_test"
 const FETCH_TIMEOUT_MS: int = 20000
@@ -45,6 +46,7 @@ func _run() -> void:
 	_check_library()
 	_check_sync()
 	_check_curve()
+	_check_clearing()
 	_check_paths()
 	_check_settings()
 	await _check_fetch()
@@ -126,6 +128,9 @@ func _check_full_config() -> void:
 			c.position)
 		_expect_eq("extra screen scale", c.extra_screens[1]["scale"], Vector3(2.0, 2.0, 1.0))
 	_expect_eq("environment keys are reported, not played", c.warnings.size(), 2)
+	_expect(not c.default_modifications, "disableDefaultModifications keeps the world as it is")
+	_expect((Cinema.from_dict({"videoID": "x"}) as Cinema).default_modifications,
+		"by default the world clears what shows through the screen")
 
 
 func _check_bad_values() -> void:
@@ -237,6 +242,23 @@ func _check_curve() -> void:
 		"curvature 0 is flat and full width: %s" % flat_points)
 
 
+## A screen standing hides the moon and its halo, which shine through it, and shows them again when
+## it goes; a config that disables the default modifications keeps them.
+func _check_clearing() -> void:
+	var world := World.new()
+	root.add_child(world)
+	var moon := world.part(&"Moon") as Node3D
+	for keep: bool in [false, true]:
+		var screen := CinemaScreen.new()
+		screen.cinema = Cinema.from_dict({"videoID": "x", "disableDefaultModifications": keep}) as Cinema
+		world._screen = screen
+		world._apply_platform_hides()
+		_expect(moon.visible == keep, "a screen with disableDefaultModifications %s: moon shown %s" % [keep, moon.visible])
+		world._end_screen()
+		_expect(moon.visible, "the moon is back once the screen goes")
+	world.free()
+
+
 func _check_paths() -> void:
 	var folder := ProjectSettings.globalize_path(SCRATCH.path_join("song"))
 	DirAccess.make_dir_recursive_absolute(folder)
@@ -336,9 +358,22 @@ func _check_decoder() -> void:
 		and absf(float(info.get("duration", 0.0)) - TEST_SECONDS) < 0.1, "probe: %s" % info)
 	_expect_eq("a tall video decodes at 1080 lines", Decoder.decoded_size(3840, 2160), Vector2i(1920, 1080))
 	_expect_eq("odd sizes decode even", Decoder.decoded_size(853, 479), Vector2i(854, 480))
+	var far := Cinema.from_dict({"videoID": "x"}) as Cinema
+	var lines := CinemaScreen.lines_for(far)
+	_expect(lines >= 480 and lines <= 520, "the default screen, 21 degrees tall, decodes about 500 lines: %d" % lines)
+	_expect_eq("a 1080p video for it", Decoder.decoded_size(1920, 1080, lines).y, lines)
+	var near := Cinema.from_dict({"videoID": "x", "screenPosition": {"x": 0, "y": 2, "z": 5}}) as Cinema
+	_expect_eq("a screen filling the view decodes the most lines", CinemaScreen.lines_for(near), Decoder.MAX_LINES)
+	var tiny := Cinema.from_dict({"videoID": "x", "screenHeight": 1}) as Cinema
+	_expect_eq("a tiny screen decodes the fewest", CinemaScreen.lines_for(tiny), CinemaScreen.MIN_LINES)
+	var copies := Cinema.from_dict({"videoID": "x", "additionalScreens": [
+		{"position": {"x": 0, "y": 2, "z": 5}}]}) as Cinema
+	_expect_eq("the nearest copy decides", CinemaScreen.lines_for(copies), Decoder.MAX_LINES)
 	var decoder := Decoder.new()
 	decoder.open(ffmpeg, path, info, 1.0)
 	await _expect_frame(decoder, 1.0, "the first frame is the one at the start time")
+	_expect(decoder.plane_y.has_mipmaps() and decoder.plane_u.has_mipmaps(),
+		"frames come mipmapped, as the screen shrinks them")
 	await _expect_frame(decoder, 1.21, "moving on, half a frame early at most")
 	await _expect_frame(decoder, 1.21, "held while paused")
 	await _expect_frame(decoder, 0.2, "a seek back restarts there")

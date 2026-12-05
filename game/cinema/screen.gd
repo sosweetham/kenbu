@@ -13,6 +13,13 @@ const SCREEN_SHADER: Shader = preload("res://game/cinema/screen.gdshader")
 ## never fights the screen for depth however far away the screen is (ScreenController.cs).
 const BODY_SHARE: float = 1.0 / 250.0
 const BODY_GAP: float = 0.05
+## Where the eyes are, about, when the screen is placed: over the stand's top, the world's origin.
+const EYE := Vector3(0.0, 1.7, 0.0)
+## Video lines decoded per degree of view the screen spans: a little over the ~20 pixels per degree
+## a Quest 3 eye shows, so the frame is never shrunk much. More lines would be shrunk away, cost
+## upload time every frame and, shrunk without care, shimmer.
+const LINES_PER_DEGREE: float = 24.0
+const MIN_LINES: int = 360
 
 var cinema: Cinema = null
 var decoder: Decoder = null
@@ -32,7 +39,8 @@ func setup(config: Cinema, path: String, info: Dictionary, ffmpeg: String, song_
 	name = "CinemaScreen"
 	cinema = config
 	decoder = Decoder.new()
-	decoder.open(ffmpeg, path, info, maxf(config.video_time(maxf(song_time, 0.0)), 0.0))
+	decoder.open(ffmpeg, path, info, maxf(config.video_time(maxf(song_time, 0.0)), 0.0),
+		lines_for(config))
 	_material = ShaderMaterial.new()
 	_material.shader = SCREEN_SHADER
 	_material.render_priority = 1
@@ -80,6 +88,21 @@ func advance(t: float) -> void:
 	_material.set_shader_parameter(&"level", level)
 	if _body != null:
 		_body.albedo_color.a = level
+
+
+## The lines to decode for `config`'s screens as seen from EYE: the screen that looks tallest wants
+## the most. The default screen (25 m tall, 68 m away) spans 21 degrees: 500 lines.
+static func lines_for(config: Cinema) -> int:
+	var degrees := _degrees_tall(config.height, config.position)
+	for extra: Dictionary in config.extra_screens:
+		degrees = maxf(degrees, _degrees_tall(config.height * absf((extra["scale"] as Vector3).y),
+			extra["position"]))
+	return clampi(ceili(degrees * LINES_PER_DEGREE), MIN_LINES, Decoder.MAX_LINES)
+
+
+static func _degrees_tall(tall: float, at: Vector3) -> float:
+	var distance := maxf(at.distance_to(EYE), 0.01)
+	return rad_to_deg(2.0 * atan(tall / 2.0 / distance))
 
 
 ## Makes the planes' textures one a frame, as advance first runs: uploading a 1080-line plane takes

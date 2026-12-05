@@ -1362,8 +1362,8 @@ as a suggestion.
   `vignette` (rectangular or elliptical, radius, softness) and `additionalScreens`. Not played, and
   listed in `Cinema.warnings`: `environment` (changes to the game's own objects; Kenbu's world is its
   own), `environmentName`, `allowCustomPlatform`, `mergePropGroups`,
-  `forceEnvironmentModifications`; `disableDefaultModifications` has nothing to undo, since Kenbu
-  moves nothing out of the screen's way. `configByMapper`, `bundledConfig`, `formatVersion` and
+  `forceEnvironmentModifications`. `disableDefaultModifications` keeps what the world otherwise
+  clears for the screen (`World.SCREEN_HIDES`: the moon and its halo, see the screen below). `configByMapper`, `bundledConfig`, `formatVersion` and
   `userSettings` do not change playback.
 - Time: video time = song time × `playbackSpeed` + `offset` (PlaybackController.cs
   GetReferenceTime). `frame_time(t, length)` is negative while nothing shows: before the song, before
@@ -1389,7 +1389,13 @@ as a suggestion.
   seeking it slowly, and a transcode would cost a second copy of every video on disk. Instead an
   ffmpeg process (`-hwaccel videotoolbox` on macOS) seeks to the frame (`-ss` before `-i`) and writes
   constant-rate planar YUV 4:2:0, at most 1080 lines and 60 frames a second, into a pipe; a thread
-  reads up to 6 frames ahead into R8 images, each with the video time it shows. `take(t)` on the main
+  reads up to 6 frames ahead into R8 images, mipmapped there, each with the video time it shows.
+  The screen asks for as many lines as it spans degrees of view times 24 (`Screen.lines_for`, from
+  the eyes over the stand, the tallest-looking copy deciding; 360 to 1080), a little over the ~20
+  pixels per degree a Quest 3 eye shows: the default screen, 25 m tall 68 m away, spans 21 degrees
+  and decodes 496 lines. A 1080-line frame drawn there was shrunk 2.4 times with no mipmap, which
+  shimmered and crawled as the head moved, and that noise is what the headset's video stream
+  encodes worst; the shader samples with trilinear filtering. `take(t)` on the main
   thread hands over the newest frame due by `t` (from half a frame before it); a time behind what is
   held (more than 0.25 s), or beyond what is decoded (more than 1.5 s), restarts ffmpeg there, and a
   restart's frames carry its generation so none of an older one shows. Measured on this Mac
@@ -1411,16 +1417,20 @@ as a suggestion.
   dark parts of the video let the world through, as the mod's screen does. `transparency: false` puts
   a black body behind the screen, fading with it, so nothing shines through. `bloom` lifts bright
   pixels above 1 (by 0.35 at bloom 1) for the world's glow, whose threshold is 1. The screen is
-  unshaded, without fog, and drawn after the world's transparent parts.
+  unshaded, without fog, and drawn after the world's transparent parts. While it stands the world
+  hides its moon and halo (`World.SCREEN_HIDES`, through the platforms' part hiding), unless the
+  config sets `disableDefaultModifications`: they stand behind the default screen and are HDR
+  bright, so the soft blend let the eclipse, its rings and its flare through even bright parts of
+  the picture, as the mod's own default changes clear the game's objects behind its screen.
 - `ui/video_card.gd`, on the song page under the mod badges for a map with a video: its title and
   uploader, and Download (with progress and Cancel) or Remove; what to install when yt-dlp or ffmpeg
   is missing, and the download's error.
 - Tools: `tools/cinema_shot.gd` renders the world with a map's video at chosen song times (downloading
   it first when needed) and prints the frame time due against the one shown.
-- Not done: the mod's environment changes (Kenbu's world is its own) and its per-environment screen
-  placements (Kenbu has one world, so the solo default stands), the in-game offset editor and video
-  search, playlists' `customData.cinema`, a video in the menu's song preview, and a screen that
-  dims and slows with a failed song (Kenbu ends the play instead).
+- Not done: the mod's environment changes beyond the default clearing (Kenbu's world is its own)
+  and its per-environment screen placements (Kenbu has one world, so the solo default stands), the
+  in-game offset editor and video search, playlists' `customData.cinema`, a video in the menu's song
+  preview, and a screen that dims and slows with a failed song (Kenbu ends the play instead).
 
 ## BeatSaver browser (`maps/beatsaver.gd`, `ui/`)
 

@@ -76,6 +76,9 @@ var gamma: float = 1.0
 var vignette_elliptical: bool = false
 var vignette_radius: float = 1.0
 var vignette_softness: float = DEFAULT_SOFTNESS
+## Whether the world clears what would show through the screen (game/world.gd SCREEN_HIDES), as the
+## mod moves the game's own objects out of its way unless `disableDefaultModifications` says not to.
+var default_modifications: bool = true
 ## Copies of the screen showing the same video: {"position": Vector3, "rotation": Quaternion,
 ## "scale": Vector3}, from `additionalScreens`.
 var extra_screens: Array[Dictionary] = []
@@ -158,6 +161,7 @@ func _read(data: Dictionary) -> void:
 					"rotation": Points.unity_euler(_vector(entry.get("rotation"), Vector3.ZERO)),
 					"scale": _vector(entry.get("scale"), Vector3.ONE),
 				})
+	default_modifications = data.get("disableDefaultModifications") != true
 	_note_unplayed(data)
 
 

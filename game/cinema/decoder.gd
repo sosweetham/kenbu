@@ -16,7 +16,8 @@ const VideoFetch = preload("res://maps/video_fetch.gd")
 ## Frames decoded ahead of the one on show.
 const AHEAD: int = 6
 ## The tallest frame decoded; a taller video is scaled down (a screen tens of metres away never shows
-## more), and the fastest rate.
+## more, and the screen asks for fewer still: game/cinema/screen.gd `lines_for`), and the fastest
+## rate.
 const MAX_LINES: int = 1080
 const MAX_FPS: float = 60.0
 ## How far behind the newest frame decoded the asked time may run before ffmpeg is restarted there,
@@ -102,9 +103,10 @@ static func probe(ffprobe: String, path: String) -> Dictionary:
 		"duration": String(format.get("duration", "0")).to_float()}
 
 
-## The size a `w` x `h` video is decoded at: at most MAX_LINES tall, both even (4:2:0 halves them).
-static func decoded_size(w: int, h: int) -> Vector2i:
-	var scale := minf(1.0, float(MAX_LINES) / float(h))
+## The size a `w` x `h` video is decoded at: at most `lines` (and MAX_LINES) tall, both even (4:2:0
+## halves them).
+static func decoded_size(w: int, h: int, lines: int = MAX_LINES) -> Vector2i:
+	var scale := minf(1.0, float(mini(lines, MAX_LINES)) / float(h))
 	return Vector2i(maxi(2, roundi(w * scale / 2.0) * 2), maxi(2, roundi(h * scale / 2.0) * 2))
 
 
@@ -116,18 +118,19 @@ static func _rate(text: String) -> float:
 	return text.to_float()
 
 
-## Starts decoding `path` (described by `info`, from probe()) from video time `at`.
-func open(ffmpeg: String, path: String, info: Dictionary, at: float = 0.0) -> void:
+## Starts decoding `path` (described by `info`, from probe()) from video time `at`, at most `lines`
+## tall.
+func open(ffmpeg: String, path: String, info: Dictionary, at: float = 0.0, lines: int = MAX_LINES) -> void:
 	_ffmpeg = ffmpeg
 	_path = path
-	var size := decoded_size(int(info.get("width", 0)), int(info.get("height", 0)))
+	var size := decoded_size(int(info.get("width", 0)), int(info.get("height", 0)), lines)
 	width = size.x
 	height = size.y
 	fps = minf(float(info.get("fps", 30.0)), MAX_FPS)
 	length = float(info.get("duration", 0.0))
-	plane_y = Image.create_empty(width, height, false, Image.FORMAT_R8)
-	plane_u = Image.create_empty(width / 2, height / 2, false, Image.FORMAT_R8)
-	plane_v = Image.create_empty(width / 2, height / 2, false, Image.FORMAT_R8)
+	plane_y = Image.create_empty(width, height, true, Image.FORMAT_R8)
+	plane_u = Image.create_empty(width / 2, height / 2, true, Image.FORMAT_R8)
+	plane_v = Image.create_empty(width / 2, height / 2, true, Image.FORMAT_R8)
 	_restart(maxf(at, 0.0))
 	_thread = Thread.new()
 	_thread.start(_run)
@@ -247,6 +250,10 @@ func _run() -> void:
 			bytes.slice(y_size, y_size + c_size))
 		var v := Image.create_from_data(width / 2, height / 2, false, Image.FORMAT_R8,
 			bytes.slice(y_size + c_size))
+		# The screen shrinks the frame in the headset however it is decoded (a far screen, a turned
+		# head); without mipmaps that shimmers, and the shimmer is what streams worst.
+		for plane: Image in [y, u, v]:
+			plane.generate_mipmaps()
 		var time := from + float(index) / fps
 		index += 1
 		_lock.lock()

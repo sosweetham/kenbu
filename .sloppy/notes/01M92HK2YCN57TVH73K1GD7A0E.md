@@ -10,7 +10,7 @@ tags:
   - game
   - ui
 created: 2026-12-05T07:27:11.000Z
-updated: 2026-12-05T07:27:11.000Z
+updated: 2026-12-05T12:00:00.000Z
 appearance:
   ring_weight: hairline
   ring_style: open
@@ -38,6 +38,13 @@ The brief for this work asked for yt-dlp downloads that never block the main thr
 ## Held by
 
 `tests/cinema_test.gd`: every config key with its default, range and conversion, the library's four maps, the sync and fade arithmetic, the screen's curve, where the video is found, the downloader against stand-in yt-dlp programs, and the decoder on a generated video whose frames carry their number (the frame due, pauses, seeks either way, the end). `tools/cinema_shot.gd` renders the screen with the frame due.
+
+<!-- block 01M92R0MAXT82YGAV9HXQQA7ZA -->
+
+## The screen clears the moon, and decodes only the lines it shows
+
+- The world's moon, its halo rings and its flare stand behind the default screen and are HDR bright, so the soft additive blend let them through even bright parts of the picture; in dark scenes the eclipse all but covered the video (Mephisto, reviewed in rendered frames). While a screen stands the world hides them (`World.SCREEN_HIDES` in [game/world.gd](code:game/world.gd#SCREEN_HIDES), through the platforms' part hiding), as the mod's default environment changes clear the game's objects behind its screen; a config with `disableDefaultModifications` keeps them. This is the one environment change Kenbu plays, and it is Kenbu's own world it changes.
+- The player reported heavy artifacting in the headset while a video played. Decoded at 1080 lines with no mipmaps, the default screen (25 m tall, 68 m away, 21 degrees of view) was shrunk about 2.4 times on a Quest 3, which shimmers and crawls as the head moves, and that noise is what OpenLoop's video stream encodes worst. The decoder now mipmaps each frame on its thread and the shader filters trilinearly, and [the screen](code:game/cinema/screen.gd#lines_for) asks for 24 lines per degree it spans (496 for the default placement, 360 to 1080), which also cuts what the main thread uploads per video frame by about four. OpenLoop's own part in the artifacting is looked at there, not here.
 
 <!-- block 01M92HK2YC3F1A3GJMM7N2AQR2 -->
 

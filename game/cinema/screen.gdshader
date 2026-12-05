@@ -6,9 +6,10 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, fog_disabled, depth_draw_never, shadows_disabled;
 
-uniform sampler2D plane_y : filter_linear, repeat_disable;
-uniform sampler2D plane_u : filter_linear, repeat_disable;
-uniform sampler2D plane_v : filter_linear, repeat_disable;
+// Mipmapped (game/cinema/decoder.gd): a screen far away shrinks the frame, which shimmers without.
+uniform sampler2D plane_y : filter_linear_mipmap, repeat_disable;
+uniform sampler2D plane_u : filter_linear_mipmap, repeat_disable;
+uniform sampler2D plane_v : filter_linear_mipmap, repeat_disable;
 uniform float level = 0.0;
 uniform float blend = 1.0;
 uniform float bloom = 1.0;
