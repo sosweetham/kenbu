@@ -36,6 +36,10 @@ const ONE_MINUS_SRC_ALPHA: int = 10
 const MASK_ALPHA: int = 1
 ## ColorWriteMask's Red, Green and Blue.
 const MASK_RGB: int = 14
+## The light's falloff and cookie a ForwardAdd pass samples (AutoLight.cginc), which
+## game/vivify/scene.gd sets: linear values, read past their edge as their edge.
+const LIGHT_TEXTURES: PackedStringArray = ["_LightTexture0", "_LightTextureB0"]
+const LIGHT_TEXTURE_HINTS: String = "hint_default_black, filter_linear, repeat_disable"
 
 ## Folder -> its index, for every model whose materials were attached.
 static var _indexes: Dictionary = {}
@@ -144,6 +148,8 @@ static func _order(entries: Array[Dictionary], dir: String) -> void:
 		var states: Array = tag.get("states", [])
 		var blended := false
 		for k in passes.size():
+			if is_light_pass(passes[k]):
+				continue
 			var state: Variant = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
 			blended = blended or bool(header_for(state).blended)
 		if not blended:
@@ -195,8 +201,10 @@ static func for_entry(entry: Dictionary) -> Dictionary:
 
 
 ## Builds the material for a sidecar material that has a translation: what content/materials.gd
-## `build` returns, plus "translated": true, "uniforms" (Unity property -> shader parameter) and
-## "unsupported" (features the translation leaves out). {} when there is no translation.
+## `build` returns, plus "translated": true, "uniforms" (Unity property -> shader parameter),
+## "unsupported" (features the translation leaves out) and "light_passes" (light type -> the
+## material's ForwardAdd pass for one such light, filled but not in the chain: game/vivify/scene.gd
+## links one per light it plays). {} when there is no translation.
 static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Dictionary:
 	var found := for_entry(entry)
 	if found.is_empty():
@@ -205,6 +213,7 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var states: Array = found.get("states", [])
 	var passes: Array = t.get("passes", [])
 	var materials: Array[ShaderMaterial] = []
+	var light_passes: Dictionary = {}
 	var uniforms: Dictionary = {}
 	var unsupported: PackedStringArray = []
 	var transparent := false
@@ -219,13 +228,16 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		var mat := ShaderMaterial.new()
 		var samplers := _fill(mat, p.get("uniforms", []), entry, textures, texture_info)
 		var header := header_for(state)
-		transparent = transparent or bool(header.blended)
 		mat.shader = Shaders.shader(complete(source, header, samplers))
 		if queue >= 2501 or bool(header.blended):
 			mat.render_priority = clampi(first + k, Material.RENDER_PRIORITY_MIN, Material.RENDER_PRIORITY_MAX)
 		for u: Variant in p.get("uniforms", []):
 			if String(u.get("role", "")) == "property":
 				uniforms[String(u.unity)] = StringName(String(u.name))
+		if is_light_pass(p):
+			light_passes[String(p.get("light", ""))] = mat
+			continue
+		transparent = transparent or bool(header.blended)
 		for f: Variant in p.get("unsupported", []):
 			if not unsupported.has(String(f)):
 				unsupported.append(String(f))
@@ -244,7 +256,13 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		"translated": true,
 		"uniforms": uniforms,
 		"unsupported": unsupported,
+		"light_passes": light_passes,
 	}
+
+
+## Whether a translated pass is a ForwardAdd pass, drawn once per point or spot light.
+static func is_light_pass(pass_entry: Dictionary) -> bool:
+	return String(pass_entry.get("light_mode", "")) == "FORWARDADD"
 
 
 ## Sets a uniform on every pass of a (translated) material chain.
@@ -449,7 +467,7 @@ static func _fill(mat: ShaderMaterial, uniforms: Array, entry: Dictionary, textu
 					tex = _default_texture(default, ty)
 				if tex != null:
 					mat.set_shader_parameter(uname, tex)
-				samplers[String(uname)] = _hints(info, ty, default)
+				samplers[String(uname)] = LIGHT_TEXTURE_HINTS if LIGHT_TEXTURES.has(unity) else _hints(info, ty, default)
 	return samplers
 
 

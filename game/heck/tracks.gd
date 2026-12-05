@@ -277,6 +277,23 @@ func any_changed(tracks: PackedInt32Array) -> bool:
 	return false
 
 
+## Any property of the tracks was animated at or after song time `since`: an event of it runs now,
+## or ran (part of) its course from then on. Heck's TransformController follows its tracks only on
+## a frame they update (TransformController.cs `Update`, UpdatedThisFrame), never on being made.
+func animated_since(tracks: PackedInt32Array, since: float) -> bool:
+	for track in tracks:
+		for property in Property.COUNT:
+			var channel := _channel_of[track * Property.COUNT + property]
+			if channel < 0 or _cursor[channel] < 0:
+				continue
+			if _settled[channel] == 0:
+				return true
+			var event := _order[_first[channel] + _cursor[channel]]
+			if _ev_time[event] + _ev_duration[event] * float(_ev_repeat[event] + 1) >= since:
+				return true
+	return false
+
+
 ## The track's path colour at an object's own path time `u` (0..1); alpha below 0 when it has none.
 ## PointDefinitionInterpolation.cs: while an assignment's duration runs the path is the blend of the
 ## previous path and the new one; a null on either side is not blended.

@@ -1349,8 +1349,24 @@ redistributes nothing.
   the world's cameras see to 5000 m (Beat Saber's skies stand 1000 m out). SetRenderingSettings'
   ambient colours and intensity become the Unity globals the translated shaders read (unity_Ambient*,
   the flat probe unity_SHA*, glstate_lightmodel_ambient); its other keys are counted as not played.
+- Lights (`scene.gd` `_mark_lights`, `_make_light_slots`, `_play_lamps`): the brightest directional
+  Light is the main light (`_WorldSpaceLightPos0`, `_LightColor0`, Unity's linear colour times
+  intensity). Point and spot Lights that are not ForceVertex each get a Godot light that only carries
+  their values (cull mask 0); kenbu-shader translates a shader's ForwardAdd pass once for POINT and
+  once for SPOT, and each built material gains up to four copies per type chained after its passes,
+  additive as Unity draws them. Each frame the copies take the lights that would light the player's
+  eye most (Unity's falloff, the light's colour and range, `unity_WorldToLight`, a soft disc for a
+  spot's cookie), so Animators that drive a light's intensity, range, angle, colour or enabled flag
+  show. Shadows and real cookies are not drawn.
+- Text (`game/vivify/text.gd`): a TextMeshPro gets glyph quads laid out from its font asset (face
+  metrics, glyph and character tables, SDF atlas, which kenbu-import exports) in its RectTransform less
+  the margins, wrapped and aligned, drawn with the component's own material (TextMeshPro/Distance Field
+  translated). Rich text tags, fallback fonts and UI text are not shown.
+- A prefab placed on tracks keeps its own transform until one of its tracks is animated at or after its
+  placement, as Heck's TransformController applies values only on a frame a track updated.
 - Not played, and listed in the warnings: texture and keyword properties, InstantiatePrefab's
-  `parentTrack`; particle systems, text, video players and audio inside prefabs; a material property on
+  `parentTrack`; video players, UI text, LineRenderer, TrailRenderer and audio inside prefabs; Beat
+  Saber's environment mirror under a scene; a material property on
   a material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
   uniform names, so only translated shaders hear the map; SetRenderingSettings' fog, skybox, sun,
   reflections and quality settings.

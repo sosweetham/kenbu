@@ -6,7 +6,7 @@
 //!    "materials": {"<material unity id>": {"name", "shader", "shader_id", "translation",
 //!                  "states": [the render state of each pass, property names resolved]}},
 //!    "translations": {"<hash>": {"shader", "keywords", "queue", "warnings",
-//!                  "passes": [{"file", "light_mode", "state", "uniforms", "variants", "profiles",
+//!                  "passes": [{"file", "light_mode", "light", "state", "uniforms", "variants", "profiles",
 //!                              "warnings", "unsupported"}]}},
 //!    "shaders": {"<shader unity id>": {"name", "translations": [...], "error"}}}
 //! A translation's hash is FNV-1a over its generated code, so equal programs share a file.
@@ -122,7 +122,7 @@ fn translation_json(t: &Translated, files: &[String]) -> Value {
                 })
                 .collect();
             json!({
-                "file": f, "light_mode": p.light_mode, "state": p.state, "uniforms": uniforms,
+                "file": f, "light_mode": p.light_mode, "light": p.light, "state": p.state, "uniforms": uniforms,
                 "variants": p.variants.iter().map(|(s, k)| json!({"stage": s, "keywords": k})).collect::<Vec<_>>(),
                 "profiles": p.shader.profiles, "warnings": p.shader.warnings,
                 "unsupported": p.shader.unsupported.iter().collect::<Vec<_>>(),
@@ -327,7 +327,7 @@ pub fn gles_pairs(path: &Path, out_dir: &Path) -> Result<Value> {
             .iter()
             .filter(|p| p.kind == 0 && shader::FORWARD.contains(&shader::light_mode(p).as_str()))
             .collect();
-        for (k, tp) in t.passes.iter().enumerate() {
+        for (k, tp) in t.passes.iter().filter(|tp| tp.light.is_empty()).enumerate() {
             let Some(gp) = gpasses.get(k) else { continue };
             let mut enabled: BTreeSet<String> = m.keywords.iter().cloned().collect();
             if tp.light_mode == "FORWARDBASE" {

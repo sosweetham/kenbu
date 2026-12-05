@@ -45,9 +45,9 @@ const QUALITY_SETTINGS: PackedStringArray = ["anisotropicFiltering", "antiAliasi
 	"shadowProjection", "shadowResolution", "shadows", "softParticles"]
 const XR: String = "xrSettings"
 const XR_SETTINGS: PackedStringArray = ["useOcclusionMesh"]
-## Unity's default scene's sky ambient, linear (kenbu-shader builtins.rs `global_default`): what
-## ambientIntensity scales when the map gives no ambient colour.
-const DEFAULT_AMBIENT := Color(0.2122, 0.2270, 0.2587, 1.0)
+## What ambientIntensity scales when the map gives no ambient colour: Beat Saber's scene ambient,
+## black (game/vivify/scene.gd AMBIENT_START).
+const DEFAULT_AMBIENT := Color(0.0, 0.0, 0.0, 1.0)
 
 
 ## A Blit: from `time` for `duration` seconds (0: the one frame it fires on), `asset`'s material

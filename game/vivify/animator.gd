@@ -850,10 +850,25 @@ func _write() -> void:
 					if not light.has_meta(&"kenbu_rest_energy"):
 						light.set_meta(&"kenbu_rest_energy", light.light_energy)
 					var base := float(light.get_meta(&"kenbu_rest_energy"))
-					if template.names[target] == &"m_Intensity":
-						light.light_energy = base * (v / rest) if rest != 0.0 else v
-					elif template.names[target] == &"m_Range" and light is OmniLight3D:
-						(light as OmniLight3D).omni_range = v
+					match template.names[target]:
+						&"m_Intensity":
+							light.light_energy = base * (v / rest) if rest != 0.0 else v
+						&"m_Range":
+							if light is OmniLight3D:
+								(light as OmniLight3D).omni_range = v
+							elif light is SpotLight3D:
+								(light as SpotLight3D).spot_range = v
+						&"m_SpotAngle":
+							if light is SpotLight3D:
+								(light as SpotLight3D).spot_angle = v * 0.5
+						&"m_Enabled":
+							light.visible = v > 0.5
+						&"m_Color.r":
+							light.light_color.r = v
+						&"m_Color.g":
+							light.light_color.g = v
+						&"m_Color.b":
+							light.light_color.b = v
 			Kind.BLEND_SHAPE:
 				var mesh := _nodes[target] as MeshInstance3D
 				if mesh != null and mesh.mesh != null:

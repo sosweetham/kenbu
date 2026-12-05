@@ -242,8 +242,8 @@ func _check_post_reader() -> void:
 		var by_name := {}
 		for property in settings.properties:
 			by_name[String(property.name)] = property.value
-		_expect_near("ambient intensity scales the probe", (by_name.get("unity_SHAr", Vector4.ZERO) as Vector4).w,
-			VivifyPost.DEFAULT_AMBIENT.r * 2.0)
+		_expect_near("ambient intensity alone keeps Beat Saber's black ambient",
+			(by_name.get("unity_SHAr", Vector4.ONE) as Vector4).w, 0.0)
 		var equator: Color = by_name.get("unity_AmbientEquator", Color.BLACK)
 		_expect_near("equator colour made linear", equator.r, Color(0.5, 0.5, 0.5).srgb_to_linear().r)
 	for key: String in ["SetRenderingSettings renderSettings.skybox", "SetRenderingSettings qualitySettings.shadows"]:

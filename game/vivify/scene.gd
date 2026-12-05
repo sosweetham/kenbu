@@ -27,6 +27,7 @@ const Post = preload("res://game/vivify/post.gd")
 const Animator = preload("res://game/vivify/animator.gd")
 const SaberTrail = preload("res://content/sabers/trail.gd")
 const Particles = preload("res://game/vivify/particles.gd")
+const Text = preload("res://game/vivify/text.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
@@ -51,14 +52,30 @@ const ASSET: StringName = &"kenbu_vivify_asset"
 const LOOK_PLAYERS: StringName = &"kenbu_vivify_players"
 ## A directional Light of the bundle keeps its _LightColor0 under this meta on its node.
 const SUN: StringName = &"kenbu_vivify_sun"
+## The mesh made for a TextMeshPro's text is marked with this meta.
+const TEXT: StringName = &"kenbu_vivify_text"
 ## A ParticleSystem's node keeps [system component, renderer component] under this meta.
 const PARTICLES: StringName = &"kenbu_vivify_particles"
 ## Components of a bundle Kenbu does not play, by what they show.
-const UNDRAWN: Dictionary = {"VideoPlayer": "video (VideoPlayer)", "TMPro.TextMeshPro": "text (TextMeshPro)",
-	"TMPro.TextMeshProUGUI": "text (TextMeshPro)", "TextMesh": "text (TextMesh)", "LineRenderer": "LineRenderer",
+const UNDRAWN: Dictionary = {"VideoPlayer": "video (VideoPlayer)", "TMPro.TextMeshProUGUI": "text (TextMeshPro UI)", "TextMesh": "text (TextMesh)", "LineRenderer": "LineRenderer",
 	"TrailRenderer": "TrailRenderer"}
-## Unity's LightType.Directional.
+## Unity's LightType.
+const SPOT: int = 0
 const DIRECTIONAL: int = 1
+const POINT: int = 2
+## Unity's LightRenderMode.ForceVertex: a light Unity never draws per pixel.
+const FORCE_VERTEX: int = 2
+## A point or spot Light of the bundle is played as a Godot light under its node that lights nothing
+## (light_cull_mask 0), marked with this meta, for the Animators to drive; `_play_lamps` draws it.
+const LAMP: StringName = &"kenbu_vivify_lamp"
+## The most point and spot lights drawn per pixel at once: QualitySettings.pixelLightCount of Unity's
+## higher quality levels. Unity picks them per renderer; Kenbu picks them for the whole scene, the
+## brightest at the player first.
+const PIXEL_LIGHTS: int = 4
+## The light passes' falloff and cookie textures (AutoLight.cginc).
+const LIGHT_FALLOFF: StringName = &"_LightTexture0"
+const SPOT_FALLOFF: StringName = &"_LightTextureB0"
+const LIGHT_MATRIX: StringName = &"unity_WorldToLight"
 ## The ambient light uniforms (UnityShaderVariables.cginc) and where Beat Saber's scene has them:
 ## a skybox ambient at intensity 0, black, until SetRenderingSettings raises it (maps/vivify_post.gd).
 const AMBIENT_START: Dictionary = {
@@ -137,6 +154,25 @@ var _suns: Array[Node3D] = []
 var _lit: Array[ShaderMaterial] = []
 var _sun_color: Vector4 = Vector4(-1.0, 0.0, 0.0, 0.0)
 var _sun_place: Vector4 = Vector4.ZERO
+## The instances' point and spot lights, and the light passes drawn for them: per slot, its light
+## type, the passes (copies included) and what they were last given ([colour, place, matrix]).
+var _lamps: Array[Light3D] = []
+var _slot_types: PackedInt32Array = PackedInt32Array()
+var _slots: Array = []
+var _slot_shown: Array = []
+## Light pass -> its slot; and each material chain's last pass before the slots, to unlink them.
+var _slot_of: Dictionary = {}
+var _slot_tails: Array[Material] = []
+## Per frame: the lamp each slot shows (-1: none).
+var _slot_lamps: PackedInt32Array = PackedInt32Array()
+var _lamp_types: PackedInt32Array = PackedInt32Array()
+## Point and spot Lights of the bundle Unity may draw per pixel, by type.
+var _lamp_counts: Dictionary = {}
+## The player's eyes (xr/rig.gd `head`), whose lights are drawn first.
+var _eye: Node3D = null
+var _eye_sought: bool = false
+static var _falloff: Texture2D = null
+static var _cookie: Texture2D = null
 ## Particle systems playing: [game/vivify/particles.gd, the instance it is in].
 var _particles: Array = []
 ## Looks' copies out for an object or a cut piece whose prefabs have Animators -> when it was taken.
@@ -213,8 +249,9 @@ func build_some(until_usec: int) -> bool:
 		match _stage:
 			Stage.PREPARE:
 				if ContentLoader.finish_some(model, until_usec):
-					_mark_suns()
+					_mark_lights()
 					_mark_particles()
+					_make_texts()
 					_list_passes()
 					_tracks = _tracks_of(_build_map)
 					_animation = Animator.Library.new(model)
@@ -273,20 +310,28 @@ func advance(t: float) -> void:
 		for channel in _channels:
 			channel.cursor = -1
 	_last_time = t
+	_tracks.advance(t)
 	for i in _pivots.size():
 		var shows := 1 if t >= _starts[i] and t < _ends[i] else 0
 		if shows != _shown[i]:
 			_shown[i] = shows
 			_pivots[i].visible = shows == 1
-	_tracks.advance(t)
+			if shows == 1 and not _instance_tracks[i].is_empty():
+				_pivots[i].transform = Transform3D(Basis(_rest_turns[i]) * Basis.from_scale(_rest_sizes[i]), _rest_places[i])
+				if _tracks.animated_since(_instance_tracks[i], _starts[i]):
+					_follow(i)
+	# An instance takes its tracks' values only as they update while it is there: values a track was
+	# left with before the instance was made do not move it (Heck TransformController.cs).
 	for i in _tracked:
-		if _tracks.any_changed(_instance_tracks[i]):
+		if _shown[i] == 1 and _tracks.any_changed(_instance_tracks[i]) \
+				and _tracks.animated_since(_instance_tracks[i], _starts[i]):
 			_follow(i)
 	for channel in _channels:
 		_play(channel, t)
 	_animate(t)
 	_animate_looks(t)
 	_play_sun()
+	_play_lamps()
 	for entry: Array in _particles:
 		var owner := int(entry[1])
 		if _shown[owner] == 1:
@@ -309,6 +354,9 @@ func finish() -> void:
 		m.set_shader_parameter(LIGHT_COLOR, null)
 		m.set_shader_parameter(LIGHT_PLACE, null)
 	_lit.clear()
+	for tail in _slot_tails:
+		tail.next_pass = null
+	_slot_tails.clear()
 	for pass_entry: Array in _passes:
 		for name: StringName in AMBIENT_START:
 			if (pass_entry[1] as Dictionary).has(name):
@@ -450,7 +498,7 @@ func _make_instance(event: Vivify.Event) -> void:
 			if not event.tracks.is_empty():
 				_tracked.append(index)
 			_start_animators_of(copy, event.asset, event.time, index)
-			_find_suns(copy)
+			_find_lights(copy)
 			_find_particles(copy, index)
 			for id in event.ids:
 				var list: PackedInt32Array = _by_id.get(id, PackedInt32Array())
@@ -519,6 +567,43 @@ func _mark_particles() -> void:
 		var node := model.node(node_index)
 		if node != null:
 			node.set_meta(PARTICLES, PackedInt32Array([i, int(renderer_of.get(node_index, -1))]))
+
+
+## Gives each TextMeshPro of the bundle the mesh of its text (game/vivify/text.gd) under its node, drawn
+## with its material. The model is kept for a retry; making them again changes nothing.
+func _make_texts() -> void:
+	var assets: Array = model.sidecar.get("assets", [])
+	for c: Variant in model.sidecar.get("components", []):
+		if not c is Dictionary or String((c as Dictionary).get("class", "")) != "TMPro.TextMeshPro":
+			continue
+		var entry: Dictionary = c
+		var node := model.node(int(entry.get("node", -1)))
+		if node == null or node.get_children().any(func(child: Node) -> bool: return child.has_meta(TEXT)):
+			continue
+		var fields: Dictionary = entry.get("fields") if entry.get("fields") is Dictionary else {}
+		var font_ref: Variant = fields.get("m_fontAsset")
+		var font_index := int((font_ref as Dictionary).get("asset", -1)) if font_ref is Dictionary else -1
+		var font: Variant = (assets[font_index] as Dictionary).get("font") if font_index >= 0 and font_index < assets.size() else null
+		var material_ref: Variant = fields.get("m_sharedMaterial")
+		var material_index := int((material_ref as Dictionary).get("material", -1)) if material_ref is Dictionary else -1
+		if not font is Dictionary or material_index < 0 or material_index >= model.materials.size():
+			_warn("Vivify: a TextMeshPro text has no font the bundle carries, not shown")
+			continue
+		var rect: Dictionary = {}
+		for k: Variant in model.node_info(int(entry.get("node", -1))).get("components", []):
+			var other := model.component(int(k))
+			if String(other.get("class", "")) == "RectTransform" and other.get("fields") is Dictionary:
+				rect = other.fields
+		var text_mesh := Text.mesh(fields, font, rect)
+		if text_mesh == null:
+			continue
+		var shown := MeshInstance3D.new()
+		shown.name = "KenbuText"
+		shown.set_meta(TEXT, true)
+		shown.mesh = text_mesh
+		shown.set_surface_override_material(0, model.materials[material_index].get("material"))
+		shown.visible = bool(entry.get("enabled", true))
+		node.add_child(shown)
 
 
 ## Gives each particle system under `node` (in instance `owner`) its player.
@@ -596,36 +681,63 @@ static func _unity_quad() -> ArrayMesh:
 
 # --- The main light -------------------------------------------------------------------------------
 
-## Marks the bundle's enabled directional Lights with their colour. The model is kept for a retry of
-## the map (game/vivify/bundle.gd); marking again changes nothing.
-func _mark_suns() -> void:
-	var others := false
+## Marks the bundle's enabled directional Lights with their colour, and gives each point and spot
+## Light that Unity may draw per pixel a Godot light (`LAMP`). The model is kept for a retry of the
+## map (game/vivify/bundle.gd); marking again changes nothing.
+func _mark_lights() -> void:
 	for c: Variant in model.sidecar.get("components", []):
 		if not c is Dictionary or String((c as Dictionary).get("class", "")) != "Light":
 			continue
 		var entry: Dictionary = c
 		var fields: Dictionary = entry.get("fields") if entry.get("fields") is Dictionary else {}
 		var node := model.node(int(entry.get("node", -1)))
-		if node == null or not bool(entry.get("enabled", true)):
+		if node == null:
 			continue
-		if int(Space.number(fields.get("m_Type"), 0.0)) != DIRECTIONAL:
-			others = true
-			continue
-		# Built-in pipeline in linear colour space with lightsUseLinearIntensity off: the light's
-		# gamma colour times its intensity, made linear.
+		var type := int(Space.number(fields.get("m_Type"), 0.0))
 		var color := Space.color(fields.get("m_Color"))
 		var intensity := Space.number(fields.get("m_Intensity"), 1.0)
-		var linear := Color(color.r * intensity, color.g * intensity, color.b * intensity).srgb_to_linear()
-		node.set_meta(SUN, Vector4(linear.r, linear.g, linear.b, 1.0))
-	if others:
-		_warn("Vivify: the bundle's point and spot Lights do not light it (no ForwardAdd pass)")
+		if type == DIRECTIONAL:
+			if bool(entry.get("enabled", true)):
+				node.set_meta(SUN, _light_linear(color, intensity))
+			continue
+		if (type != POINT and type != SPOT) or int(Space.number(fields.get("m_RenderMode"), 0.0)) == FORCE_VERTEX:
+			continue
+		_lamp_counts[type] = int(_lamp_counts.get(type, 0)) + 1
+		if node.get_children().any(func(child: Node) -> bool: return child.has_meta(LAMP)):
+			continue
+		var lamp: Light3D = OmniLight3D.new() if type == POINT else SpotLight3D.new()
+		lamp.name = "KenbuLamp"
+		lamp.set_meta(LAMP, type)
+		lamp.light_cull_mask = 0
+		lamp.shadow_enabled = false
+		lamp.light_bake_mode = Light3D.BAKE_DISABLED
+		lamp.light_color = color
+		lamp.light_energy = intensity
+		lamp.visible = bool(entry.get("enabled", true))
+		var reach := Space.number(fields.get("m_Range"), 10.0)
+		if lamp is OmniLight3D:
+			(lamp as OmniLight3D).omni_range = reach
+		else:
+			(lamp as SpotLight3D).spot_range = reach
+			(lamp as SpotLight3D).spot_angle = Space.number(fields.get("m_SpotAngle"), 30.0) * 0.5
+		node.add_child(lamp)
 
 
-func _find_suns(node: Node) -> void:
+## Built-in pipeline in linear colour space with lightsUseLinearIntensity off: a light's gamma colour
+## times its intensity, made linear.
+static func _light_linear(color: Color, intensity: float) -> Vector4:
+	var linear := Color(color.r * intensity, color.g * intensity, color.b * intensity).srgb_to_linear()
+	return Vector4(linear.r, linear.g, linear.b, 1.0)
+
+
+func _find_lights(node: Node) -> void:
 	if node.has_meta(SUN) and node is Node3D:
 		_suns.append(node as Node3D)
+	if node.has_meta(LAMP) and node is Light3D:
+		_lamps.append(node as Light3D)
+		_lamp_types.append(int(node.get_meta(LAMP)))
 	for child in node.get_children():
-		_find_suns(child)
+		_find_lights(child)
 
 
 ## Unity's main light for the forward base pass: the brightest directional Light active in the scene,
@@ -657,6 +769,163 @@ func _play_sun() -> void:
 		m.set_shader_parameter(LIGHT_PLACE, place)
 
 
+# --- Point and spot lights ----------------------------------------------------------------------
+
+## Links after each material's passes its light pass once per light drawn per pixel (`PIXEL_LIGHTS` of
+## each type the bundle has), each black until `_play_lamps` gives it a light: Unity's forward
+## renderer draws a ForwardAdd pass, added over the base, per pixel light reaching the renderer.
+func _make_light_slots() -> void:
+	for type: int in [POINT, SPOT]:
+		for k in mini(PIXEL_LIGHTS, int(_lamp_counts.get(type, 0))):
+			_slot_types.append(type)
+			_slots.append([])
+			_slot_shown.append([])
+	if _slots.is_empty():
+		return
+	_slot_lamps.resize(_slots.size())
+	_slot_lamps.fill(-1)
+	for built: Dictionary in model.materials:
+		var light_passes: Dictionary = built.get("light_passes", {})
+		var tail: Material = built.get("material")
+		if light_passes.is_empty() or tail == null:
+			continue
+		while tail.next_pass != null:
+			tail = tail.next_pass
+		var last := tail
+		for slot in _slots.size():
+			var prototype: ShaderMaterial = light_passes.get("POINT" if _slot_types[slot] == POINT else "SPOT")
+			if prototype == null:
+				continue
+			var light_pass := prototype.duplicate() as ShaderMaterial
+			_give_light(light_pass, [Vector4.ZERO, Vector4(0.0, 0.0, 0.0, 1.0), Projection.IDENTITY])
+			light_pass.set_shader_parameter(LIGHT_FALLOFF, _falloff_texture() if _slot_types[slot] == POINT else _cookie_texture())
+			light_pass.set_shader_parameter(SPOT_FALLOFF, _falloff_texture())
+			last.next_pass = light_pass
+			last = light_pass
+			(_slots[slot] as Array).append(light_pass)
+			_slot_of[light_pass] = slot
+			_passes.append([light_pass, _uniforms(light_pass)])
+		if last != tail:
+			_slot_tails.append(tail)
+
+
+## Gives each slot the brightest light at the player of its type that no slot before it shows.
+func _play_lamps() -> void:
+	if _slots.is_empty():
+		return
+	if not _eye_sought and is_inside_tree():
+		_eye_sought = true
+		for node in get_tree().root.find_children("*", "Node3D", true, false):
+			if node.has_method(&"head") and node.has_method(&"pose_head"):
+				_eye = node.call(&"head")
+				break
+	var eye := _eye.global_position if is_instance_valid(_eye) else Vector3.ZERO
+	for slot in _slots.size():
+		var best := -1
+		var best_score := 0.0
+		for i in _lamps.size():
+			var lamp := _lamps[i]
+			if _lamp_types[i] != _slot_types[slot] or not lamp.is_visible_in_tree() or lamp.light_energy <= 0.0:
+				continue
+			var taken := false
+			for earlier in slot:
+				taken = taken or _slot_lamps[earlier] == i
+			if taken:
+				continue
+			var reach := maxf(_lamp_range(lamp), 0.001)
+			var near := lamp.global_position.distance_squared_to(eye) / (reach * reach)
+			var score := lamp.light_color.get_luminance() * lamp.light_energy / (1.0 + 25.0 * near)
+			if score > best_score:
+				best_score = score
+				best = i
+		_slot_lamps[slot] = best
+		_show_lamp(slot, _lamps[best] if best >= 0 else null)
+
+
+func _show_lamp(slot: int, lamp: Light3D) -> void:
+	var color := Vector4.ZERO
+	var place := Vector4(0.0, 0.0, 0.0, 1.0)
+	var to_light := Projection.IDENTITY
+	if lamp != null:
+		color = _light_linear(lamp.light_color, lamp.light_energy)
+		var at := lamp.global_position
+		place = Vector4(at.x, at.y, -at.z, 1.0)
+		to_light = _world_to_light(lamp)
+	var shown: Array = _slot_shown[slot]
+	if not shown.is_empty() and shown[0] == color and shown[1] == place and shown[2] == to_light:
+		return
+	shown = [color, place, to_light]
+	_slot_shown[slot] = shown
+	for m: ShaderMaterial in _slots[slot]:
+		_give_light(m, shown)
+
+
+static func _give_light(m: ShaderMaterial, shown: Array) -> void:
+	m.set_shader_parameter(LIGHT_COLOR, shown[0])
+	m.set_shader_parameter(LIGHT_PLACE, shown[1])
+	m.set_shader_parameter(LIGHT_MATRIX, shown[2])
+
+
+static func _lamp_range(lamp: Light3D) -> float:
+	return (lamp as OmniLight3D).omni_range if lamp is OmniLight3D else (lamp as SpotLight3D).spot_range
+
+
+## Unity's unity_WorldToLight (AutoLight.cginc): Unity's world into the light's frame, unscaled, over
+## its range, so that dot(xyz, xyz) is the squared distance in ranges; a spot light's w also makes
+## xy / w its cookie's place, within +-0.5 inside the cone. Unity's world is Kenbu's with z mirrored
+## and the light's frame the glTF node's with x mirrored (content/space.gd).
+static func _world_to_light(lamp: Light3D) -> Projection:
+	var mirror_x := Basis(Vector3(-1.0, 0.0, 0.0), Vector3.UP, Vector3.BACK)
+	var mirror_z := Basis(Vector3.RIGHT, Vector3.UP, Vector3(0.0, 0.0, -1.0))
+	var at := lamp.global_position
+	var frame := (mirror_z * lamp.global_basis.orthonormalized() * mirror_x).transposed()
+	var shift := -(frame * Vector3(at.x, at.y, -at.z))
+	var inv_reach := 1.0 / maxf(_lamp_range(lamp), 0.001)
+	var rows: Array[Vector4] = []
+	for i in 3:
+		rows.append(Vector4(frame.x[i], frame.y[i], frame.z[i], shift[i]) * inv_reach)
+	if lamp is SpotLight3D:
+		rows.append(rows[2] * (2.0 * tan(deg_to_rad((lamp as SpotLight3D).spot_angle))))
+	else:
+		rows.append(Vector4(0.0, 0.0, 0.0, 1.0))
+	return Projection(Vector4(rows[0].x, rows[1].x, rows[2].x, rows[3].x),
+		Vector4(rows[0].y, rows[1].y, rows[2].y, rows[3].y),
+		Vector4(rows[0].z, rows[1].z, rows[2].z, rows[3].z),
+		Vector4(rows[0].w, rows[1].w, rows[2].w, rows[3].w))
+
+
+## Unity's point light falloff by squared distance in ranges: 1 / (1 + 25 d^2), faded to 0 over the
+## last part of the range (from 0.8 of it).
+static func _falloff_texture() -> Texture2D:
+	if _falloff == null:
+		const SIZE: int = 256
+		var image := Image.create_empty(SIZE, 1, false, Image.FORMAT_RGBA8)
+		for x in SIZE:
+			var d2 := (float(x) + 0.5) / SIZE
+			var a := 1.0 / (1.0 + 25.0 * d2)
+			if d2 > 0.64:
+				a *= 1.0 - (d2 - 0.64) / 0.36
+			if x == SIZE - 1:
+				a = 0.0
+			image.set_pixel(x, 0, Color(a, a, a, a))
+		_falloff = ImageTexture.create_from_image(image)
+	return _falloff
+
+
+## A spot light's cookie when it has none: a disc, soft at its rim.
+static func _cookie_texture() -> Texture2D:
+	if _cookie == null:
+		const SIZE: int = 64
+		var image := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+		for y in SIZE:
+			for x in SIZE:
+				var r := Vector2((float(x) + 0.5) / SIZE - 0.5, (float(y) + 0.5) / SIZE - 0.5).length() * 2.0
+				var a := clampf((1.0 - r) / 0.2, 0.0, 1.0)
+				image.set_pixel(x, y, Color(a, a, a, a))
+		_cookie = ImageTexture.create_from_image(image)
+	return _cookie
+
+
 # --- Material and global properties ---------------------------------------------------------------
 
 func _list_passes() -> void:
@@ -672,6 +941,7 @@ func _list_passes() -> void:
 					if uniforms.has(name):
 						(m as ShaderMaterial).set_shader_parameter(name, _shaped(AMBIENT_START[name], int(uniforms[name])))
 			m = m.next_pass
+	_make_light_slots()
 
 
 static func _uniforms(material: ShaderMaterial) -> Dictionary:
@@ -917,6 +1187,12 @@ func _adopt(source: Material, copy: ShaderMaterial) -> void:
 		_made.append(copy)
 	if post != null:
 		post.adopt_reader(source, copy)
+	if _slot_of.has(source):
+		var slot := int(_slot_of[source])
+		(_slots[slot] as Array).append(copy)
+		var shown: Array = _slot_shown[slot]
+		if not shown.is_empty():
+			_give_light(copy, shown)
 	if source is ShaderMaterial and _lit.has(source as ShaderMaterial):
 		_lit.append(copy)
 		if _sun_color.x >= 0.0:
@@ -1165,6 +1441,8 @@ func _release(parts: Array) -> void:
 					channel.targets.remove_at(k)
 					channel.originals.remove_at(k)
 		_lit.erase(copy)
+		for slot: Array in _slots:
+			slot.erase(copy)
 		if post != null:
 			post.forget_reader(copy)
 	parts[0] = []

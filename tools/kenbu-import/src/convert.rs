@@ -47,6 +47,13 @@ const SPRITE: i32 = 213;
 const RECT_TRANSFORM: i32 = 224;
 const ANIMATION_CLIP: i32 = 74;
 const ANIMATOR_CONTROLLER: i32 = 91;
+/// What a RectTransform keeps besides its Transform: the rectangle about its pivot.
+const RECT_FIELDS: [&str; 5] = ["m_AnchorMin", "m_AnchorMax", "m_AnchoredPosition", "m_SizeDelta", "m_Pivot"];
+/// What a TextMeshPro font asset (TMP_FontAsset, TextMeshPro 2.x and later) keeps that lays out and
+/// draws its text: the face's metrics, the glyphs' places in the SDF atlas, which glyph each
+/// character is, and the atlas.
+const FONT_FIELDS: [&str; 7] =
+    ["m_FaceInfo", "m_GlyphTable", "m_CharacterTable", "m_AtlasTextures", "m_AtlasWidth", "m_AtlasHeight", "m_AtlasPadding"];
 
 /// Fields that only the editor or the prefab system use.
 const NOISE: [&str; 11] = [
@@ -546,6 +553,16 @@ impl Converter<'_> {
         let mut entry = json!({"node": node, "unity_id": comp.to_string(), "class": class_name});
         if class == TRANSFORM || class == RECT_TRANSFORM {
             entry["engine"] = json!(true);
+            // A RectTransform's rectangle, which lays out what is drawn in it (TextMeshPro text).
+            if class == RECT_TRANSFORM
+                && let Ok(Dyn(Value::Object(fields))) = self.b.read::<Dyn>(comp)
+            {
+                let rect: Map<String, Value> = fields
+                    .into_iter()
+                    .filter(|(k, _)| RECT_FIELDS.contains(&k.as_str()))
+                    .collect();
+                entry["fields"] = Value::Object(rect);
+            }
             self.components.push(entry);
             return ci;
         }
@@ -1023,6 +1040,17 @@ impl Converter<'_> {
                 }
                 Err(e) => self.warnings.push(format!("animator controller {id}: {e:#}")),
             },
+            MONO_BEHAVIOUR => {
+                if let Ok(Dyn(Value::Object(fields))) = self.b.read::<Dyn>(id) {
+                    let script = fields.get("m_Script").and_then(PPtr::from_json).unwrap_or_default();
+                    if self.b.script(script).is_some_and(|s| s.m_ClassName == "TMP_FontAsset") {
+                        let font: Map<String, Value> =
+                            fields.into_iter().filter(|(k, _)| FONT_FIELDS.contains(&k.as_str())).collect();
+                        let font = self.resolve(Value::Object(font));
+                        self.assets[i]["font"] = font;
+                    }
+                }
+            }
             ANIMATION_CLIP => match self.b.read::<Dyn>(id) {
                 Ok(Dyn(fields)) => {
                     let names = self.animation_names();
