@@ -15,6 +15,10 @@
 ## Every path is kept as two cubic halves sharing their middle point, seven points in all, so one
 ## shader (game/fx/arc.gdshader) draws them all: a path without a mid-anchor is its cubic split at its
 ## middle (de Casteljau), which leaves the curve unchanged.
+##
+## A path that would sink into the ground keeps FLOOR_CLEARANCE above it (`_keep_above`). The game
+## stands the player on a platform raised over open space, so its arcs swing down below the platform
+## in view; Kenbu's ground lies at the player's feet (game/world.gd) and would cut them off.
 extends RefCounted
 
 const Beatmap = preload("res://maps/beatmap.gd")
@@ -41,14 +45,22 @@ const CUT_ANGLES: Array[float] = [180.0, 0.0, -90.0, 90.0, -135.0, 135.0, -45.0,
 const SAME_LINE_DEGREES: float = 0.001
 ## A path no longer than this (metres) has no extent and is not drawn.
 const MIN_EXTENT: float = 0.001
+## How far above the ground (y = 0) the spine of a path stays: the ribbon's half width
+## (game/arcs.gd HALF_WIDTH) and a margin, so no part of the band meets the floor.
+const FLOOR_CLEARANCE: float = 0.15
+## Samples per path when looking for its lowest point; the dip of a cubic is broad, so a sample's
+## miss is under a millimetre.
+const FLOOR_SAMPLES: int = 64
 
 
 ## Appends the seven points of `arc`'s path to `out` and returns true, or appends nothing and returns
 ## false when the path has no extent. `njs` sets how far apart in depth the ends lie (in a Noodle
 ## Extensions map the arc's own, SliderInitNoodlifier.GetCustomNjs); a Noodle map's ends rest at its row
-## heights (`noodle`, Space.noodle_row_height), as its notes do.
+## heights (`noodle`, Space.noodle_row_height), as its notes do, and its path is left as the mod builds
+## it, since a Noodle map moves its arcs' frames (game/arcs.gd) and its own y is not the ground's. Any
+## other path keeps above `floor_y` (`_keep_above`; -INF keeps the reconstruction as it is).
 static func append_path(arc: Beatmap.Arc, njs: float, eye_height: float, out: PackedVector3Array,
-		noodle: bool = false) -> bool:
+		noodle: bool = false, floor_y: float = FLOOR_CLEARANCE) -> bool:
 	var head := _end(arc.head_x, arc.head_y, eye_height, noodle)
 	var tail := _end(arc.tail_x, arc.tail_y, eye_height, noodle)
 	var head_way := Space.cut_vector(arc.head_cut, arc.head_angle)
@@ -89,7 +101,44 @@ static func append_path(arc: Beatmap.Arc, njs: float, eye_height: float, out: Pa
 			arc.mid_anchor == Beatmap.MidAnchor.CLOCKWISE, out)
 	else:
 		_append_split(p0, p1, p2, p3, out)
+	if not noodle and floor_y > -INF:
+		_keep_above(out, out.size() - POINTS, floor_y)
 	return true
+
+
+## The lowest height of the path whose seven points start at `points[first]`, sampled.
+static func lowest(points: PackedVector3Array, first: int) -> float:
+	var low := INF
+	for i in FLOOR_SAMPLES + 1:
+		low = minf(low, point_at(points, first, float(i) / FLOOR_SAMPLES).y)
+	return low
+
+
+## Lifts what of the path at `points[first]` dips below `floor_y`: every point's height is drawn
+## towards the straight line between the ends by the one share that brings the lowest sample to
+## `floor_y` (or to the lower end, when that already lies below it). The curve's height is linear in
+## its points' heights, so the dip shrinks by that share everywhere and the path keeps its shape,
+## leaving and entering its ends as before, only shallower; x and depth are untouched.
+static func _keep_above(points: PackedVector3Array, first: int, floor_y: float) -> void:
+	var head_y := points[first].y
+	var tail_y := points[first + POINTS - 1].y
+	var limit := minf(floor_y, minf(head_y, tail_y))
+	var share := 1.0
+	for i in FLOOR_SAMPLES + 1:
+		var u := float(i) / FLOOR_SAMPLES
+		var y := point_at(points, first, u).y
+		if y >= limit:
+			continue
+		var line := lerpf(head_y, tail_y, u)
+		share = minf(share, (line - limit) / (line - y))
+	if share >= 1.0:
+		return
+	# The straight line's own seven points lie evenly along it (each half a degree-raised line).
+	for k in POINTS:
+		var line := lerpf(head_y, tail_y, float(k) / (POINTS - 1))
+		var p := points[first + k]
+		p.y = line + (p.y - line) * share
+		points[first + k] = p
 
 
 ## The point at `u` along the path whose seven points start at `points[first]`: 0 is its earlier end,

@@ -569,6 +569,17 @@ so a note's spawner id is its index in `Beatmap.notes`, which is how an arc foll
   - Every path is kept as two cubic halves sharing their middle point, seven points in all;
     without an anchor it is the cubic split at its middle. `arc_curve.gd` and the shader evaluate
     it the same way.
+  - Kept above the ground: the game stands the player on a platform raised over open space, so
+    its arcs swing down below the platform in view, but Kenbu's ground (`game/world.gd`) lies at
+    the player's feet and would cut them off. A path whose spine would dip under
+    `FLOOR_CLEARANCE` (0.15 m: the ribbon's half width and a margin) has every point's height
+    drawn towards the straight line between its ends by the one share that brings its lowest
+    point (64 samples) to it, or to its lower end when that lies lower. Heights are linear in the
+    points, so the dip only gets shallower: ends, sideways course and depths are kept, and it still
+    leaves and enters its ends the same way. A Noodle Extensions map's paths are left as built (it
+    moves their frames). As the reconstruction builds them, 2,991 of the library's 9,989 arcs
+    reach below 0.15 m, and 2,464 of the 6,370 outside Noodle maps (39%) dip under the ground
+    itself, as far as 1.9 m; `tests/arcs_test.gd` holds every library arc clear of it.
 - Motion:
   - An arc moves as one piece, its earlier end at `space.depth_at` of that end's time, so both
     ends ride with their notes (which never move sideways: they unfold in place).
@@ -889,11 +900,13 @@ Kenbu's own look; nothing is taken from any other game:
 - `arcs_test.gd`: arc fields from synthetic v2.6.0, v3.2.0 and v4.1.0 files with odd data (and
   their warnings) and from arcs read by hand in the library; curve points at known parameters
   worked out by hand (plain, on notes, turned, mid-anchored both ways, from a dot, backwards,
-  without extent); through the spawner frame by frame at 90 Hz, both ends of an arc on their notes'
+  without extent); a path that would dip into the ground lifted to the clearance with its ends,
+  course and depths kept, one clear of it and a Noodle map's left as built, and an end under the
+  ground holding the path no lower; through the spawner frame by frame at 90 Hz, both ends of an arc on their notes'
   edges, its spawn and release times, a pool that never grows and is reused, the dissolve of an arc
   whose head note is missed, and `reduce_flashing`; an arc in a Noodle map on a turned lane riding
   its notes' edges at their own jump and row heights, its fades following its flight; every library
-  arc's path; and the arcs' cost per frame at the densest map. `maps_test.gd` also checks every library arc's times, beats,
+  arc's path, each clear of the ground; and the arcs' cost per frame at the densest map. `maps_test.gd` also checks every library arc's times, beats,
   colour, multipliers and mid-anchor mode against the raw file.
 - `sfx_test.gd`: the sounds' waveforms (length, peak, attack, band energy), the SFX bus, the
   perfect and weak rules, that the cutter reports each judgement once and where, the setting and
@@ -1266,9 +1279,11 @@ Models come from BeatMods (beatmods.com, which
 absorbed ModelSaber): `.saber`, `.whacker`, `.bloq`, `.pixie`, `.plat`, `.avatar`, all Unity
 AssetBundles (UnityFS, LZMA/LZ4, type trees present, D3D11-only shaders). Kenbu reads them itself
 and rebuilds what each Beat Saber mod does with them; it never redistributes them. Built: the
-importer and the loader, which import and draw any of them (`tools/content_shot.gd`). Not built
-yet: using them in play (saber colours and trails, note and wall swaps, platform events, an
-imported avatar on the player's body; the player's body is Kenbu's default avatar).
+importer and the loader, which import and draw any of them (`tools/content_shot.gd`), and their
+use in play for every kind but platforms: custom sabers with their trails and events, note sets
+and walls (the Models page below), and an imported avatar worn as the player's body in place of
+Kenbu's default one (see Avatar). Not built yet: platforms (they install and wait) and their
+events.
 
 ### Content (`tools/kenbu-import/`, `content/`)
 - `tools/kenbu-import/`: a Rust command-line importer (its own UnityFS reader, a vendored and
@@ -1434,8 +1449,9 @@ unless one is picked, and Kenbu's blades stay the default.
   gets goes into use as soon as it is installed. Using a model
   writes `saber_model`, `note_model` or `wall_model` in `ui/settings.gd` (section `[models]`,
   with `note_size`, `notes_headset_only` and `wall_frame`); `Settings.game_options` hands the
-  play `saber_dir`, `note_dir` and `wall_dir`. Avatars and platforms install but cannot be used
-  yet.
+  play `saber_dir`, `note_dir` and `wall_dir`. Using an avatar writes `avatar_model`, which
+  `main.gd` puts on between songs (`use_avatar`, `_follow_avatar_choice`; see Avatar). Platforms
+  install but cannot be used yet.
 - `tools/models_play.gd` runs the whole path against beatmods.com and then an autoplay with the
   models; `tools/models_shot.gd`, `sabers_shot.gd`, `notes_shot.gd` and `shader_shot.gd` render
   the page and models beside their BeatMods previews. Their output shows third-party work and

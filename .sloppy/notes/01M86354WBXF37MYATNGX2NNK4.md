@@ -17,7 +17,13 @@ appearance:
 
 ## What it decides
 
-Arcs come from v2.6.0 `_sliders`, v3 `sliders` and v4 `arcs` and are guides: never scored, not in the spawner's id arrays, so the cutter and autoplay never see them. The path ([game/arc\_curve.gd](code:game/arc_curve.gd)) is ArcViewer's reconstruction (ArcManager.cs, AllPoland/ArcViewer@a7b2d984), because "the game's curve code is not public": a cubic Bézier whose control points lie 2.5 m × their multiplier along each end's direction, an end on an object starting 0.225 m from its centre, and a mid-anchor through a point 2.5 m out. Every path is kept as two cubic halves, seven points, evaluated the same way in `arc_curve.gd` and `game/fx/arc.gdshader`.
+Arcs come from v2.6.0 `_sliders`, v3 `sliders` and v4 `arcs` and are guides: never scored, not in the spawner's id arrays, so the cutter and autoplay never see them. The path ([game/arc\_curve.gd](code:game/arc_curve.gd)) is ArcViewer's reconstruction (ArcManager.cs, AllPoland/ArcViewer@a7b2d984), because "the game's curve code is not public": a cubic Bézier whose control points lie 2.5 m × their multiplier along each end's direction, an end on an object starting 0.225 m from its centre, and a mid-anchor through a point 2.5 m out, lifted where it would dip into the ground (below). Every path is kept as two cubic halves, seven points, evaluated the same way in `arc_curve.gd` and `game/fx/arc.gdshader`.
+
+<!-- block 01M92GZ3QDK1BVSXAAT0N1PVFN -->
+
+## Kept above the ground
+
+The game stands the player on a platform raised over open space, so its arcs swing down below the platform in view. Kenbu's ground lies at the player's feet ([game/world.gd](code:game/world.gd)) and cut those arcs off: in the headset they went under the floor. As the reconstruction builds them, 2,464 of the 6,370 arcs outside Noodle maps (39%) dip under y = 0, as far as 1.9 m (a down note on the bottom row pulls its control point 2.5 m below it). So `_keep_above` ([game/arc\_curve.gd](code:game/arc_curve.gd#_keep_above)) lifts a path whose spine would come within `FLOOR_CLEARANCE` (0.15 m, the ribbon's half width and a margin) of the ground: every point's height is drawn towards the straight line between the ends by the one share that brings the lowest sample there. Heights are linear in the points, so only the dip changes: ends, sideways course and depths stay, and the arc still leaves and enters its ends the same way. A Noodle map's paths are left as built, since it moves their frames. [tests/arcs\_test.gd](code:tests/arcs_test.gd#_check_floor) checks it, and every library arc clear of the ground.
 
 <!-- block 01M86354WBP80BEH51WN8K5BMA -->
 

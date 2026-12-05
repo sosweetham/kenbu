@@ -1,11 +1,12 @@
 ## Arcs: what the loader keeps for their curves from v2.6, v3 and v4 files (control-point
 ## multipliers, mid-anchor mode, end directions and angle offsets, which ends land on an object), on
 ## synthetic files with odd data and on arcs read by hand from the library; game/arc_curve.gd's points
-## at known parameters, worked out by hand from ArcViewer's reconstruction (timing research §5.2); and
-## game/arcs.gd through the spawner: an arc flies with its notes, both ends on the notes' edges at
-## every moment, from a pool that never grows and is reused, dissolving when its head note is missed,
-## following reduce_flashing. It also builds every library arc's path and times the arcs of the
-## densest map (SONGS_DIR, default ~/projs/bs-levels; library parts are skipped for absent songs).
+## at known parameters, worked out by hand from ArcViewer's reconstruction (timing research §5.2),
+## and kept above the ground; and game/arcs.gd through the spawner: an arc flies with its notes, both
+## ends on the notes' edges at every moment, from a pool that never grows and is reused, dissolving
+## when its head note is missed, following reduce_flashing. It also builds every library arc's path,
+## each clear of the ground, and times the arcs of the densest map (SONGS_DIR, default
+## ~/projs/bs-levels; library parts are skipped for absent songs).
 ##   godot --headless --xr-mode off --path . --script res://tests/arcs_test.gd
 extends SceneTree
 
@@ -51,6 +52,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var start_ms := Time.get_ticks_msec()
 	_check_curves()
+	_check_floor()
 	_check_files()
 	_check_flight()
 	_check_noodle_flight()
@@ -163,6 +165,49 @@ func _check_curves() -> void:
 	_expect_near("angle of down-left turned -45", ArcCurve.direction_angle(Beatmap.Cut.DOWN_LEFT, -45.0), -90.0)
 	_expect(ArcCurve.same_line(180.0, -180.0) and ArcCurve.same_line(135.0, -45.0)
 		and not ArcCurve.same_line(135.0, 0.0), "same_line")
+
+
+# --- Floor ---------------------------------------------------------------------------------------
+
+## A path that would dip into the ground is lifted to FLOOR_CLEARANCE above it, ends, sideways line and
+## depths kept, still leaving its head downwards; one clear of the ground, and a Noodle map's, are left
+## as built; an end under the ground (Mapping Extensions) holds the path no lower than itself.
+func _check_floor() -> void:
+	var plain := _arc(1, 0, Beatmap.Cut.DOWN, 1, 2, Beatmap.Cut.UP, 0.0, 0.5)
+	var raw := _path(plain, 10.0, Space.REFERENCE_EYE_HEIGHT)
+	_expect(ArcCurve.lowest(raw, 0) < -0.4, "floor: the plain arc dips below the ground as built, %.3f" %
+		ArcCurve.lowest(raw, 0))
+	var kept := PackedVector3Array()
+	_expect(ArcCurve.append_path(plain, 10.0, Space.REFERENCE_EYE_HEIGHT, kept), "floor: a path")
+	_expect(absf(ArcCurve.lowest(kept, 0) - ArcCurve.FLOOR_CLEARANCE) <= 0.002,
+		"floor: lowest point %.4f, at the clearance" % ArcCurve.lowest(kept, 0))
+	_expect_vec("floor: head kept", ArcCurve.point_at(kept, 0, 0.0), Vector3(-0.3, 0.85, 0.0))
+	_expect_vec("floor: tail kept", ArcCurve.point_at(kept, 0, 1.0), Vector3(-0.3, 1.9, -5.0))
+	for u: float in [0.1, 0.25, 0.5, 0.75, 0.9]:
+		var a := ArcCurve.point_at(raw, 0, u)
+		var b := ArcCurve.point_at(kept, 0, u)
+		_expect(is_equal_approx(a.x, b.x) and is_equal_approx(a.z, b.z) and b.y >= a.y - EPSILON,
+			"floor: only lifted at %.2f, %s from %s" % [u, b, a])
+	var leaving := ArcCurve.point_at(kept, 0, 0.01) - ArcCurve.point_at(kept, 0, 0.0)
+	_expect(leaving.y < 0.0, "floor: still leaves its head downwards, %s" % leaving)
+
+	var clear := _arc(1, 1, Beatmap.Cut.UP, 1, 2, Beatmap.Cut.DOWN, 0.0, 0.5)
+	var as_built := _path(clear, 10.0, Space.REFERENCE_EYE_HEIGHT)
+	kept.clear()
+	ArcCurve.append_path(clear, 10.0, Space.REFERENCE_EYE_HEIGHT, kept)
+	_expect(kept == as_built, "floor: a path clear of the ground is unchanged")
+
+	kept.clear()
+	ArcCurve.append_path(plain, 10.0, Space.REFERENCE_EYE_HEIGHT, kept, true)
+	_expect(ArcCurve.lowest(kept, 0) < 0.0, "floor: a Noodle map's path is left as built, lowest %.3f" %
+		ArcCurve.lowest(kept, 0))
+
+	var sunk := _arc(1, -2, Beatmap.Cut.DOWN, 1, 2, Beatmap.Cut.UP, 0.0, 0.5)
+	kept.clear()
+	ArcCurve.append_path(sunk, 10.0, Space.REFERENCE_EYE_HEIGHT, kept)
+	var end_y := Space.row_height(-2.0, Space.REFERENCE_EYE_HEIGHT)
+	_expect(end_y < ArcCurve.FLOOR_CLEARANCE and ArcCurve.lowest(kept, 0) >= end_y - 0.002,
+		"floor: an end under the ground at %.3f holds the path to %.3f" % [end_y, ArcCurve.lowest(kept, 0)])
 
 
 # --- Files ---------------------------------------------------------------------------------------
@@ -319,6 +364,8 @@ func _check_library_paths(songs: Array[Song]) -> void:
 	var heads_on := 0
 	var tails_on := 0
 	var difficulties := 0
+	var lifted := 0
+	var raw := PackedVector3Array()
 	for song in songs:
 		for difficulty in song.difficulties:
 			var beatmap := Loader.load_beatmap(song, difficulty)
@@ -341,13 +388,20 @@ func _check_library_paths(songs: Array[Song]) -> void:
 				if not ArcCurve.append_path(arc, njs, Space.REFERENCE_EYE_HEIGHT, points):
 					continue
 				drawn += 1
+				raw.clear()
+				ArcCurve.append_path(arc, njs, Space.REFERENCE_EYE_HEIGHT, raw, false, -INF)
+				lifted += 1 if ArcCurve.lowest(raw, 0) < ArcCurve.FLOOR_CLEARANCE else 0
+				var low := ArcCurve.lowest(points, 0)
+				if low < minf(ArcCurve.FLOOR_CLEARANCE, minf(points[0].y, points[ArcCurve.POINTS - 1].y)) - 0.002:
+					_fail("%s %s: arc at %.3f s dips to %.3f m, into the ground" % [song.folder.get_file(),
+						difficulty.name, arc.head_time, low])
 				for p in points:
 					if not (p.is_finite() and absf(p.x) < 100.0 and absf(p.y) < 100.0 and p.z <= 0.0):
 						_fail("%s %s: arc at %.3f s has an odd point %s" % [song.folder.get_file(), difficulty.name,
 							arc.head_time, p])
 						break
-	print("library arcs: %d in %d difficulties, %d drawn; %d heads and %d tails on an object" % [
-		arcs, difficulties, drawn, heads_on, tails_on])
+	print("library arcs: %d in %d difficulties, %d drawn, %d lifted clear of the ground; %d heads and %d tails on an object" % [
+		arcs, difficulties, drawn, lifted, heads_on, tails_on])
 
 
 # --- Flight --------------------------------------------------------------------------------------
@@ -649,9 +703,10 @@ func _arc(head_x: float, head_y: float, head_cut: int, tail_x: float, tail_y: fl
 	return arc
 
 
+## The reconstruction as built, not yet kept above the floor (`_check_floor` checks that).
 func _path(arc: Beatmap.Arc, njs: float, eye_height: float) -> PackedVector3Array:
 	var points := PackedVector3Array()
-	if not ArcCurve.append_path(arc, njs, eye_height, points):
+	if not ArcCurve.append_path(arc, njs, eye_height, points, false, -INF):
 		_fail("no path for an arc at %.3f s" % arc.head_time)
 		points.resize(ArcCurve.POINTS)
 	return points
