@@ -379,8 +379,11 @@ func _notification(what: int) -> void:
 		_paused_by_tree = false
 		_set_paused(false)
 	elif what == NOTIFICATION_EXIT_TREE:
+		# Quit and Restart free a paused play without `_finish`: the Vivify scene stands in the
+		# world, not under the game, and holds the kept bundle's materials changed.
 		_wait_for_plan()
 		_end_world()
+		_end_vivify()
 		_release_rig()
 
 

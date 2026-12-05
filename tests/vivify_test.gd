@@ -3,7 +3,8 @@
 ## the library's two Vivify maps through the loader (SONGS_DIR, default ~/projs/bs-levels): what each
 ## asks for, Lifelike's missing bundle, and Turret Orchestra's bundle converted (tools/bin must be
 ## built), checked against its info checksum, its prefabs placed, shown and removed at their times and
-## moved by their tracks, a global property animated and put back, and its note prefabs pooled.
+## moved by their tracks, a global property animated and put back, its note prefabs pooled, and a
+## paused play quit taking its scene out of the world.
 ## Run: godot --headless --xr-mode off --path . --script res://tests/vivify_test.gd
 extends SceneTree
 
@@ -17,11 +18,16 @@ const ContentLoader = preload("res://content/loader.gd")
 const VivifyBundle = preload("res://game/vivify/bundle.gd")
 const VivifyScene = preload("res://game/vivify/scene.gd")
 const Model = preload("res://content/model.gd")
+const Game = preload("res://game/game.gd")
+const Song = preload("res://maps/song.gd")
 
 const EPSILON: float = 0.001
 const CONTENT_DIR: String = "user://vivify_test_content"
 const TURRET: String = "4a2b3"
 const LIFELIKE: String = "43a25"
+## The AudioServer lets a freed play's playback go on a later mix (tests/flow_test.gd); 250 ms left
+## it leaked at exit here, 500 ms did not in four runs (4.7.2 headless).
+const AUDIO_SETTLE_MS: int = 500
 
 var _failures: int = 0
 var _checks: int = 0
@@ -57,7 +63,7 @@ func _process(_delta: float) -> bool:
 	_check_turret(songs_dir)
 	_expect(_errors.count == 0, "%d script errors while testing" % _errors.count)
 	print("vivify_test: %d checks, %d failures" % [_checks, _failures])
-	quit(1 if _failures > 0 else 0)
+	create_timer(AUDIO_SETTLE_MS / 1000.0).timeout.connect(quit.bind(1 if _failures > 0 else 0))
 	return false
 
 
@@ -186,13 +192,14 @@ func _check_turret(songs_dir: String) -> void:
 	_expect(v.model != null, "Turret bundle loads: " + v.problem)
 	if v.model != null:
 		_check_turret_scene(beatmap, v)
+		_check_quit_paused(beatmap, v)
 	VivifyBundle.release()
 	ContentLoader.remove_tree(CONTENT_DIR)
 	ContentLoader.content_dir = "user://content"
 
 
-func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
-	# A global property on a uniform two of the bundle's translated shaders declare.
+## A global property on a uniform two of the bundle's translated shaders declare.
+func _tolerance_probe() -> Vivify.Event:
 	var probe := Vivify.Event.new()
 	probe.kind = Vivify.Kind.GLOBAL
 	probe.time = 1.0
@@ -202,6 +209,11 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	property.type = Vivify.Type.FLOAT
 	property.points = Points.compile([[0.0, 0.0], [1.0, 1.0]], Points.Kind.FLOAT, 1.0, {}, [])
 	probe.properties.append(property)
+	return probe
+
+
+func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
+	var probe := _tolerance_probe()
 	v.events.append(probe)
 	var holder := Node3D.new()
 	root.add_child(holder)
@@ -244,6 +256,41 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	else:
 		scene.finish()
 	holder.free()
+
+
+## A paused play quit or restarted (main.gd frees the game, `_finish` never runs) takes its scene
+## out of the world, where it stands, and puts the kept bundle's materials back.
+func _check_quit_paused(beatmap: Beatmap, v: Vivify) -> void:
+	var world := Node3D.new()
+	world.add_to_group(Game.WORLD_GROUP)
+	root.add_child(world)
+	var material := _first_with(v.model, &"_Tolerance")
+	var original: Variant = material.get_shader_parameter(&"_Tolerance") if material != null else null
+	var probe := _tolerance_probe()
+	v.events.append(probe)
+	var game := Game.new()
+	root.add_child(game)
+	game.start(Song.new(), Difficulty.new(), beatmap, AudioStreamWAV.new(), null, {"autoplay": true})
+	v.events.erase(probe)
+	_expect(_scenes_in(world) == 1, "a Vivify play stands its scene in the world")
+	# As the probe leaves it halfway through.
+	if material != null:
+		material.set_shader_parameter(&"_Tolerance", 0.5)
+	game.pause()
+	root.remove_child(game)
+	game.free()
+	_expect(_scenes_in(world) == 0, "a paused Vivify play quit leaves no scene in the world")
+	if material != null:
+		_expect_eq("quitting puts the bundle's value back", material.get_shader_parameter(&"_Tolerance"), original)
+	world.free()
+
+
+func _scenes_in(world: Node) -> int:
+	var n := 0
+	for child in world.get_children():
+		if child.get_script() == VivifyScene:
+			n += 1
+	return n
 
 
 func _first_with(model: RefCounted, name: StringName) -> ShaderMaterial:
