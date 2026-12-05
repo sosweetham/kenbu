@@ -1329,7 +1329,10 @@ redistributes nothing.
 - The library: Turret Orchestra (4a2b3) plays its whole Vivify world: test chambers, turrets, the
   elevator riding up with the player, the turret choir, the exit door and the outdoor ending, with
   companion-cube notes. Lifelike (43a25) ships no bundle (its BeatSaver zip has none either), so it
-  plays its Chroma and Noodle parts and says the bundle is missing.
+  plays its Chroma and Noodle parts and says the bundle is missing: on the song page its Vivify
+  badge reads "Required · bundle missing, its scene is not shown" in the warning colour
+  (`Vivify.has_bundle`), not "supported". What is left is mostly dark: the map's Chroma environment
+  moves the world away and builds a black room for the bundle's scene, and Kenbu plays it as written.
 - Tools: `tools/noodle_shot.gd` renders a Vivify map like any other (it plays through `main.gd`).
 
 ## Menu music, credits and settings (`ui/`)

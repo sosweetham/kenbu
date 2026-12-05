@@ -38,6 +38,7 @@ const SettingsScreen = preload("res://ui/settings_screen.gd")
 const Credits = preload("res://ui/credits.gd")
 const VideoCard = preload("res://ui/video_card.gd")
 const VideoFetch = preload("res://maps/video_fetch.gd")
+const Vivify = preload("res://maps/vivify.gd")
 
 const PAGES: PackedStringArray = ["songs", "beatsaver", "models", "settings", "credits"]
 ## `previewed_avatar` when no avatar is to be shown (ui/models_tab.gd NO_AVATAR).
@@ -100,6 +101,9 @@ const ACCENT_SECONDS: float = 0.4
 const FADE_SECONDS: float = 0.3
 const SKIPPED_EFFECTS := ("Kenbu plays this map with its notes, bombs and walls; effects that "
 	+ "need the mods marked \"not supported yet\" are skipped.")
+## A Vivify map whose folder lacks its bundle (maps/vivify.gd `has_bundle`): it plays, but shows
+## none of its scene. Downloading it again need not help: Lifelike's BeatSaver zip has none either.
+const VIVIFY_NO_BUNDLE: String = "bundle missing, its scene is not shown"
 
 var _settings: Settings = null
 var _songs: Array[Song] = []
@@ -1016,6 +1020,10 @@ func _show_mods() -> void:
 		for capability in required:
 			var supported := not unsupported.has(capability)
 			any_unsupported = any_unsupported or not supported
+			if capability == Difficulty.VIVIFY_CAPABILITY and supported and _song != null \
+					and not Vivify.has_bundle(_song.folder):
+				_add_badge(capability, true, false, VIVIFY_NO_BUNDLE)
+				continue
 			_add_badge(capability, true, supported)
 		for capability in _difficulty.suggestions:
 			if not required.has(capability):
@@ -1034,10 +1042,11 @@ func _supports(capability: String) -> bool:
 	return _support[capability]
 
 
-func _add_badge(capability: String, required: bool, supported: bool) -> void:
+## `why` stands in for "not supported yet" on a badge for a mod Kenbu cannot honour here.
+func _add_badge(capability: String, required: bool, supported: bool, why: String = "") -> void:
 	var tint := Style.TIDE if supported else (Style.CORE if required else Style.TEXT_MUTED)
 	var state := "%s · %s" % ["Required" if required else "Suggested",
-		"supported" if supported else "not supported yet"]
+		"supported" if supported else ("not supported yet" if why.is_empty() else why)]
 	var badge := PanelContainer.new()
 	badge.add_theme_stylebox_override("panel", Style.pill(Color(tint, 0.14), Color(tint, 0.65)))
 	var row := HBoxContainer.new()

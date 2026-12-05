@@ -128,6 +128,15 @@ static func read(raw_events: Variant, beatmap: Beatmap, folder_: String, checksu
 	return vivify
 
 
+## Whether the song folder `in_folder` holds a bundle Kenbu reads. A Vivify map without one shows
+## none of its scene, only the Chroma room it builds for it, often black: the download lost it.
+static func has_bundle(in_folder: String) -> bool:
+	for file in BUNDLE_FILES:
+		if FileAccess.file_exists(in_folder.path_join(file)):
+			return true
+	return false
+
+
 ## The bundle file to read and the checksum the info gives it (-1 for none), or ["", -1] when the
 ## folder holds none Kenbu can read.
 func bundle_file() -> Array:
