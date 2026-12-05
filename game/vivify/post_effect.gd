@@ -14,6 +14,7 @@
 extends CompositorEffect
 
 const BlitShader = preload("res://game/vivify/blit_shader.gd")
+const VivifyPost = preload("res://maps/vivify_post.gd")
 
 enum Mode { MAIN, CAPTURE }
 
@@ -62,16 +63,26 @@ void main() {
 	gl_Position = vec4(c * 2.0 - 1.0, 0.5, 1.0);
 }
 """
-## x: read upside down, y: colour scale. A half-float target overflows to infinity where Kenbu's glow
-## runs hot, and a filtered read of infinity is NaN: values are held to the largest half float.
+## x: read upside down, y: colour scale, z > 0: bound by `scene`. A half-float target overflows to
+## infinity where Kenbu's glow runs hot, and a filtered read of infinity is NaN: values are held to the
+## largest half float.
+## Bound by the scene, a blit's colour is held to max(the scene's own, 1): Beat Saber's bloom reads the
+## alpha the scene's shaders wrote, never a colour past 1 that a blit made (its camera image is read
+## back as a low range one), while Kenbu's glow is the energy past 1 its translated shaders give that
+## alpha (kenbu-shader `kenbu_glowing`), which must live through the blits.
 const COPY_FRAGMENT: String = """#version 450
 layout(location = 0) in vec2 uv;
 layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1) uniform sampler2D scene;
 layout(push_constant, std430) uniform Copy { vec4 how; };
 layout(location = 0) out vec4 colour;
 void main() {
-	vec4 c = texture(source, vec2(uv.x, how.x > 0.5 ? 1.0 - uv.y : uv.y));
+	vec2 at = vec2(uv.x, how.x > 0.5 ? 1.0 - uv.y : uv.y);
+	vec4 c = texture(source, at);
 	vec3 rgb = any(isnan(c.rgb)) ? vec3(0.0) : clamp(c.rgb, vec3(0.0), vec3(65504.0));
+	if (how.z > 0.5) {
+		rgb = min(rgb, max(texture(scene, at).rgb, vec3(1.0)));
+	}
 	colour = vec4(rgb * how.y, isnan(c.a) ? 1.0 : clamp(c.a, 0.0, 1.0));
 }
 """
@@ -146,6 +157,7 @@ var _rd: RenderingDevice = null
 var _copy_shader: RID = RID()
 var _copy_pipelines: Dictionary = {}
 var _copy_uniform: RDUniform = null
+var _copy_scene_uniform: RDUniform = null
 var _copy_push: PackedByteArray = PackedByteArray()
 var _draw_push: PackedByteArray = PackedByteArray()
 var _view_ubos: Array[RID] = []
@@ -221,6 +233,10 @@ func _post(buffers: RenderSceneBuffersRD, scene: RenderSceneData) -> void:
 		var main := _work_texture(size, WORK_FORMAT, view * 4)
 		var spare := _work_texture(size, WORK_FORMAT, view * 4 + 1)
 		_copy(color, main, true, scale)
+		var scene_image := RID()
+		if writes_main:
+			scene_image = _work_texture(size, WORK_FORMAT, view * 4 + 3)
+			_copy(main, scene_image, false, 1.0, false)
 		for step in plan.steps:
 			var swapped := _run(step, main, spare, declared, view)
 			if swapped:
@@ -228,7 +244,7 @@ func _post(buffers: RenderSceneBuffersRD, scene: RenderSceneData) -> void:
 				main = spare
 				spare = t
 		if writes_main:
-			_copy(main, color, true, 1.0 / scale)
+			_copy(main, color, true, 1.0 / scale, true, scene_image)
 		if view == 0 and exposes:
 			for id: String in declared:
 				plan.exposed[id] = (declared[id]["rids"] as Array)[0]
@@ -245,6 +261,7 @@ func _run(step: Step, main: RID, spare: RID, declared: Dictionary, view: int) ->
 	if step.source == "_Main" and step.destination == "_Main":
 		if step.passes.is_empty():
 			return false
+		_current["source_filter"] = -1
 		return _draw(step.passes, main, size, spare, size, view)
 	var source := main if step.source == "_Main" else _named(step.source, declared, view)
 	var source_size := size if step.source == "_Main" else _named_size(step.source, declared)
@@ -258,12 +275,15 @@ func _run(step: Step, main: RID, spare: RID, declared: Dictionary, view: int) ->
 		if step.passes.is_empty():
 			return false
 		var scratch := _work_texture(source_size, _rd.texture_get_format(source).format, view * 4 + 2)
+		_current["source_filter"] = _filter_of(step.source)
 		_draw(step.passes, source, source_size, scratch, source_size, view)
 		_copy(scratch, source, false, 1.0)
 		return false
+	var filter := _filter_of(step.source)
 	if step.passes.is_empty():
-		_copy(source, destination, false, 1.0)
+		_copy(source, destination, false, 1.0, filter != 0)
 	else:
+		_current["source_filter"] = filter
 		_draw(step.passes, source, source_size, destination, destination_size, view)
 	return false
 
@@ -306,6 +326,13 @@ func _named_size(id: String, declared: Dictionary) -> Vector2i:
 	if plan.cameras.has(camera_key):
 		return plan.cameras[camera_key]["size"]
 	return _current["size"]
+
+
+## A screen texture's filterMode (maps/vivify_post.gd Filter), or -1 for the camera's image or none.
+func _filter_of(id: String) -> int:
+	if not plan.textures.has(id):
+		return -1
+	return int((plan.textures[id] as Dictionary).get("filter", -1))
 
 
 ## CreateDeclaredTextures: (width or the image's) / ratio.
@@ -392,7 +419,7 @@ func _draw(passes: Array[Program], source: RID, source_size: Vector2i, destinati
 	return drew
 
 
-func _copy(source: RID, destination: RID, flip: bool, scale: float, linear: bool = true) -> void:
+func _copy(source: RID, destination: RID, flip: bool, scale: float, linear: bool = true, scene: RID = RID()) -> void:
 	var framebuffer := FramebufferCacheRD.get_cache_multipass([destination], [], 1)
 	var format := _rd.framebuffer_get_format(framebuffer)
 	var pipeline: RID = _copy_pipelines.get(format, RID())
@@ -404,9 +431,13 @@ func _copy(source: RID, destination: RID, flip: bool, scale: float, linear: bool
 	_copy_uniform.clear_ids()
 	_copy_uniform.add_id(_sampler(linear, false, false))
 	_copy_uniform.add_id(source)
-	var uniform_set := UniformSetCacheRD.get_cache(_copy_shader, 0, [_copy_uniform])
+	_copy_scene_uniform.clear_ids()
+	_copy_scene_uniform.add_id(_sampler(false, false, false))
+	_copy_scene_uniform.add_id(scene if scene.is_valid() else source)
+	var uniform_set := UniformSetCacheRD.get_cache(_copy_shader, 0, [_copy_uniform, _copy_scene_uniform])
 	_copy_push.encode_float(0, 1.0 if flip else 0.0)
 	_copy_push.encode_float(4, scale)
+	_copy_push.encode_float(8, 1.0 if scene.is_valid() else 0.0)
 	var list := _rd.draw_list_begin(framebuffer)
 	_rd.draw_list_bind_render_pipeline(list, pipeline)
 	_rd.draw_list_bind_uniform_set(list, uniform_set, 0)
@@ -462,9 +493,20 @@ func _uniform_set(program: Program, source: RID, view: int) -> RID:
 				texture = _named(String(s.name), declared, view)
 		if not texture.is_valid():
 			texture = s.texture if (s.texture as RID).is_valid() else (_black if String(s.hints).contains("black") else _white)
+		# A RenderTexture is sampled with its own filterMode (CreateScreenTexture's), whatever the
+		# shader's sampler would do with an ordinary texture.
+		var linear := bool(s.filter)
+		var filter := -1
+		match int(s.feed):
+			Feed.SOURCE:
+				filter = int(_current.get("source_filter", -1))
+			Feed.NAMED:
+				filter = _filter_of(String(s.name))
+		if filter >= 0:
+			linear = filter != VivifyPost.Filter.POINT
 		var u := program.uniforms[k + 2]
 		u.clear_ids()
-		u.add_id(_sampler(bool(s.filter), bool(s.repeat), bool(s.mipmaps)))
+		u.add_id(_sampler(linear, bool(s.repeat), bool(s.mipmaps)))
 		u.add_id(texture)
 	return UniformSetCacheRD.get_cache(program.shader, 0, program.uniforms)
 
@@ -507,6 +549,9 @@ func _ready_device() -> bool:
 	_copy_uniform = RDUniform.new()
 	_copy_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
 	_copy_uniform.binding = 0
+	_copy_scene_uniform = RDUniform.new()
+	_copy_scene_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
+	_copy_scene_uniform.binding = 1
 	_white = _solid(PackedByteArray([255, 255, 255, 255]), RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM)
 	_black = _solid(PackedByteArray([0, 0, 0, 255]), RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM)
 	# Godot's depth is reversed: 0 is the far plane.

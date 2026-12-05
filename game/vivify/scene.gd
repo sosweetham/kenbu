@@ -26,6 +26,7 @@ const Translated = preload("res://content/translated/translated.gd")
 const Post = preload("res://game/vivify/post.gd")
 const Animator = preload("res://game/vivify/animator.gd")
 const SaberTrail = preload("res://content/sabers/trail.gd")
+const Particles = preload("res://game/vivify/particles.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
@@ -34,6 +35,9 @@ enum Stage { PREPARE, INSTANCES, CHANNELS, NOTES, DONE }
 
 ## Copies of each look made ahead per colour; more are made only if more fly at once.
 const NOTES_AHEAD: int = 12
+## Seconds before its time an object may take its look (game/spawner.gd picks it at its spawn, and
+## again as prefabs are assigned while it flies): every look assigned this long before is made ahead.
+const LOOK_LEAD: float = 12.0
 ## Every scene playing is in it (spectator/scenery.gd keeps the desktop camera out of its walls).
 const GROUP: StringName = &"kenbu_vivify_scene"
 ## The note colour property Vivify sets on a note prefab's materials (NoteColorizer, heckdocs
@@ -43,6 +47,29 @@ const NOTE_COLOR: StringName = &"_Color"
 const PASSES: StringName = &"kenbu_vivify_passes"
 ## The asset a copy was made from.
 const ASSET: StringName = &"kenbu_vivify_asset"
+## A look's copy keeps the players of its prefabs' Animators under this meta.
+const LOOK_PLAYERS: StringName = &"kenbu_vivify_players"
+## A directional Light of the bundle keeps its _LightColor0 under this meta on its node.
+const SUN: StringName = &"kenbu_vivify_sun"
+## A ParticleSystem's node keeps [system component, renderer component] under this meta.
+const PARTICLES: StringName = &"kenbu_vivify_particles"
+## Components of a bundle Kenbu does not play, by what they show.
+const UNDRAWN: Dictionary = {"VideoPlayer": "video (VideoPlayer)", "TMPro.TextMeshPro": "text (TextMeshPro)",
+	"TMPro.TextMeshProUGUI": "text (TextMeshPro)", "TextMesh": "text (TextMesh)", "LineRenderer": "LineRenderer",
+	"TrailRenderer": "TrailRenderer"}
+## Unity's LightType.Directional.
+const DIRECTIONAL: int = 1
+## The ambient light uniforms (UnityShaderVariables.cginc) and where Beat Saber's scene has them:
+## a skybox ambient at intensity 0, black, until SetRenderingSettings raises it (maps/vivify_post.gd).
+const AMBIENT_START: Dictionary = {
+	&"unity_SHAr": Vector4.ZERO, &"unity_SHAg": Vector4.ZERO, &"unity_SHAb": Vector4.ZERO,
+	&"unity_AmbientSky": Color(0.0, 0.0, 0.0, 1.0), &"unity_AmbientEquator": Color(0.0, 0.0, 0.0, 1.0),
+	&"unity_AmbientGround": Color(0.0, 0.0, 0.0, 1.0), &"glstate_lightmodel_ambient": Color(0.0, 0.0, 0.0, 1.0),
+	&"unity_IndirectSpecColor": Color(0.0, 0.0, 0.0, 1.0),
+}
+## Unity's forward-rendering main light uniforms (UnityShaderVariables.cginc).
+const LIGHT_COLOR: StringName = &"_LightColor0"
+const LIGHT_PLACE: StringName = &"_WorldSpaceLightPos0"
 
 var vivify: Vivify = null
 var model: Model = null
@@ -84,6 +111,13 @@ var _trail_timelines: Array = [[], []]
 var _blades: Array = []
 var _saber_shown: Array = [-2, -2]
 var _trail_shown: Array = [-2, -2]
+## What each hand's shown saber and trail made, given up when it changes: [Animator entries of
+## `_players`, adopted material copies].
+var _saber_parts: Array = [[[], []], [[], []]]
+var _trail_parts: Array = [[[], []], [[], []]]
+## While a saber or trail is made, the copies `_adopt` takes are listed here too.
+var _made: Array = []
+var _making: bool = false
 ## Unity Animators playing: [player (game/vivify/animator.gd), start time, instance or -1, its
 ## SetAnimatorProperty events, the next of them].
 var _players: Array = []
@@ -98,6 +132,15 @@ var _build_map: Beatmap = null
 var _by_id: Dictionary = {}
 ## Blits, screen textures and cameras (game/vivify/post.gd), or null when the map has none.
 var post: Post = null
+## The instances' directional lights, and every pass that reads the main light, with what it shows.
+var _suns: Array[Node3D] = []
+var _lit: Array[ShaderMaterial] = []
+var _sun_color: Vector4 = Vector4(-1.0, 0.0, 0.0, 0.0)
+var _sun_place: Vector4 = Vector4.ZERO
+## Particle systems playing: [game/vivify/particles.gd, the instance it is in].
+var _particles: Array = []
+## Looks' copies out for an object or a cut piece whose prefabs have Animators -> when it was taken.
+var _animated_looks: Dictionary = {}
 
 
 ## One property on a set of materials, as SetMaterialProperty and SetGlobalProperty events leave it.
@@ -170,6 +213,8 @@ func build_some(until_usec: int) -> bool:
 		match _stage:
 			Stage.PREPARE:
 				if ContentLoader.finish_some(model, until_usec):
+					_mark_suns()
+					_mark_particles()
 					_list_passes()
 					_tracks = _tracks_of(_build_map)
 					_animation = Animator.Library.new(model)
@@ -240,6 +285,12 @@ func advance(t: float) -> void:
 	for channel in _channels:
 		_play(channel, t)
 	_animate(t)
+	_animate_looks(t)
+	_play_sun()
+	for entry: Array in _particles:
+		var owner := int(entry[1])
+		if _shown[owner] == 1:
+			(entry[0] as Particles).play(t - _starts[owner])
 	if not _blades.is_empty():
 		_follow_sabers(t)
 	if post != null:
@@ -254,9 +305,18 @@ func finish() -> void:
 			var target: Array = channel.targets[k]
 			(target[0] as ShaderMaterial).set_shader_parameter(channel.name, channel.originals[k])
 	_channels.clear()
+	for m in _lit:
+		m.set_shader_parameter(LIGHT_COLOR, null)
+		m.set_shader_parameter(LIGHT_PLACE, null)
+	_lit.clear()
+	for pass_entry: Array in _passes:
+		for name: StringName in AMBIENT_START:
+			if (pass_entry[1] as Dictionary).has(name):
+				(pass_entry[0] as ShaderMaterial).set_shader_parameter(name, null)
 	if post != null:
 		post.finish()
 	_players.clear()
+	_animated_looks.clear()
 	if get_parent() != null:
 		get_parent().remove_child(self)
 	queue_free()
@@ -282,6 +342,9 @@ func _start_post() -> void:
 	add_child(post)
 	post.setup(vivify, model, Callable(), _passes, instances_on)
 	post.attach(get_parent())
+	for source: Material in _copies:
+		for copy: ShaderMaterial in _copies[source]:
+			post.adopt_reader(source, copy)
 	for warning in post.warnings:
 		_warn(warning)
 
@@ -387,6 +450,8 @@ func _make_instance(event: Vivify.Event) -> void:
 			if not event.tracks.is_empty():
 				_tracked.append(index)
 			_start_animators_of(copy, event.asset, event.time, index)
+			_find_suns(copy)
+			_find_particles(copy, index)
 			for id in event.ids:
 				var list: PackedInt32Array = _by_id.get(id, PackedInt32Array())
 				list.append(index)
@@ -436,6 +501,162 @@ func _follow(index: int) -> void:
 	_pivots[index].transform = Transform3D(Basis(turn) * Basis.from_scale(size), place)
 
 
+# --- Particle systems -----------------------------------------------------------------------------
+
+func _mark_particles() -> void:
+	var renderer_of: Dictionary = {}
+	var components: Array = model.sidecar.get("components", [])
+	for i in components.size():
+		var type := String(components[i].get("class", "")) if components[i] is Dictionary else ""
+		if type == "ParticleSystemRenderer":
+			renderer_of[int(components[i].get("node", -1))] = i
+		elif UNDRAWN.has(type):
+			_warn("Vivify: the bundle's %s is not shown" % UNDRAWN[type])
+	for i in components.size():
+		if not components[i] is Dictionary or String(components[i].get("class", "")) != "ParticleSystem":
+			continue
+		var node_index := int(components[i].get("node", -1))
+		var node := model.node(node_index)
+		if node != null:
+			node.set_meta(PARTICLES, PackedInt32Array([i, int(renderer_of.get(node_index, -1))]))
+
+
+## Gives each particle system under `node` (in instance `owner`) its player.
+func _find_particles(node: Node, owner: int) -> void:
+	for child in node.get_children():
+		_find_particles(child, owner)
+	if not node.has_meta(PARTICLES):
+		return
+	var pair: PackedInt32Array = node.get_meta(PARTICLES)
+	var system := model.component(pair[0])
+	var renderer := model.component(pair[1]) if pair[1] >= 0 else {}
+	var fields: Dictionary = renderer.get("fields", {}) if renderer.get("fields") is Dictionary else {}
+	if renderer.is_empty() or not bool(renderer.get("enabled", true)):
+		return
+	var player := Particles.new()
+	player.name = "Particles"
+	var ok := player.setup(system.get("fields", {}) if system.get("fields") is Dictionary else {}, fields,
+		_particle_mesh(fields), _particle_material(fields), pair[0])
+	for w in player.warnings:
+		_warn(w)
+	if not ok:
+		player.free()
+		return
+	player.layers = Layers.WORLD
+	node.add_child(player)
+	_particles.append([player, owner])
+
+
+func _particle_material(fields: Dictionary) -> Material:
+	var list: Array = fields.get("m_Materials", []) if fields.get("m_Materials") is Array else []
+	if list.is_empty() or not list[0] is Dictionary:
+		return null
+	var index := int((list[0] as Dictionary).get("material", -1))
+	return model.materials[index].get("material") if index >= 0 and index < model.materials.size() else null
+
+
+## The renderer's mesh (Mesh mode) as some MeshRenderer of the bundle draws it, or Unity's built-in
+## quad (Billboard mode, or a Quad no renderer draws).
+func _particle_mesh(fields: Dictionary) -> Mesh:
+	var wanted := -1
+	if int(Space.number(fields.get("m_RenderMode"), 0.0)) == Particles.MESH and fields.get("m_Mesh") is Dictionary:
+		wanted = int(Space.number((fields["m_Mesh"] as Dictionary).get("mesh"), -1.0))
+	if wanted >= 0:
+		for r: Variant in model.sidecar.get("renderers", []):
+			if r is Dictionary and int((r as Dictionary).get("mesh", -2)) == wanted:
+				var drawn := model.node(int((r as Dictionary).get("instance", (r as Dictionary).get("node", -1))))
+				if drawn is MeshInstance3D and (drawn as MeshInstance3D).mesh != null:
+					return (drawn as MeshInstance3D).mesh
+		var meshes: Array = model.sidecar.get("meshes", [])
+		if wanted >= meshes.size() or String((meshes[wanted] as Dictionary).get("builtin", "")) != "Quad":
+			return null
+	return _unity_quad()
+
+
+## Unity's built-in Quad (1 m, facing -Z) in the glTF frame (x mirrored), drawn from both sides.
+static func _unity_quad() -> ArrayMesh:
+	var corners := [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var normals := PackedVector3Array()
+	for c: Vector2 in corners:
+		vertices.append(Vector3(-c.x, c.y, 0.0))
+		uvs.append(Vector2(c.x + 0.5, 0.5 - c.y))
+		normals.append(Vector3(0.0, 0.0, -1.0))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+# --- The main light -------------------------------------------------------------------------------
+
+## Marks the bundle's enabled directional Lights with their colour. The model is kept for a retry of
+## the map (game/vivify/bundle.gd); marking again changes nothing.
+func _mark_suns() -> void:
+	var others := false
+	for c: Variant in model.sidecar.get("components", []):
+		if not c is Dictionary or String((c as Dictionary).get("class", "")) != "Light":
+			continue
+		var entry: Dictionary = c
+		var fields: Dictionary = entry.get("fields") if entry.get("fields") is Dictionary else {}
+		var node := model.node(int(entry.get("node", -1)))
+		if node == null or not bool(entry.get("enabled", true)):
+			continue
+		if int(Space.number(fields.get("m_Type"), 0.0)) != DIRECTIONAL:
+			others = true
+			continue
+		# Built-in pipeline in linear colour space with lightsUseLinearIntensity off: the light's
+		# gamma colour times its intensity, made linear.
+		var color := Space.color(fields.get("m_Color"))
+		var intensity := Space.number(fields.get("m_Intensity"), 1.0)
+		var linear := Color(color.r * intensity, color.g * intensity, color.b * intensity).srgb_to_linear()
+		node.set_meta(SUN, Vector4(linear.r, linear.g, linear.b, 1.0))
+	if others:
+		_warn("Vivify: the bundle's point and spot Lights do not light it (no ForwardAdd pass)")
+
+
+func _find_suns(node: Node) -> void:
+	if node.has_meta(SUN) and node is Node3D:
+		_suns.append(node as Node3D)
+	for child in node.get_children():
+		_find_suns(child)
+
+
+## Unity's main light for the forward base pass: the brightest directional Light active in the scene,
+## and none (black) without one, as in Beat Saber, whose own lighting is no Unity Light. Without
+## this the translated shaders keep the Unity editor's default sun. _WorldSpaceLightPos0 points towards
+## the light, against its forward axis (+Z), in Unity's world (Godot's with z mirrored).
+func _play_sun() -> void:
+	if _lit.is_empty():
+		return
+	var color := Vector4.ZERO
+	var place := Vector4(0.0, 0.0, 1.0, 0.0)
+	var best := -1.0
+	for sun in _suns:
+		if not sun.is_visible_in_tree():
+			continue
+		var c: Vector4 = sun.get_meta(SUN)
+		var strength := c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+		if strength > best:
+			best = strength
+			color = c
+			var forward := sun.global_basis.z.normalized()
+			place = Vector4(-forward.x, -forward.y, forward.z, 0.0)
+	if color == _sun_color and place == _sun_place:
+		return
+	_sun_color = color
+	_sun_place = place
+	for m in _lit:
+		m.set_shader_parameter(LIGHT_COLOR, color)
+		m.set_shader_parameter(LIGHT_PLACE, place)
+
+
 # --- Material and global properties ---------------------------------------------------------------
 
 func _list_passes() -> void:
@@ -443,7 +664,13 @@ func _list_passes() -> void:
 		var m: Material = built.get("material")
 		while m != null:
 			if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
-				_passes.append([m, _uniforms(m as ShaderMaterial)])
+				var uniforms := _uniforms(m as ShaderMaterial)
+				_passes.append([m, uniforms])
+				if uniforms.has(LIGHT_COLOR) or uniforms.has(LIGHT_PLACE):
+					_lit.append(m as ShaderMaterial)
+				for name: StringName in AMBIENT_START:
+					if uniforms.has(name):
+						(m as ShaderMaterial).set_shader_parameter(name, _shaped(AMBIENT_START[name], int(uniforms[name])))
 			m = m.next_pass
 
 
@@ -594,20 +821,38 @@ static func _look_key(look: int, color: int) -> int:
 func _gather_looks() -> void:
 	var map := _build_map
 	var wanted: Dictionary = {}
+	var assigned := PackedFloat64Array()
+	for entry in vivify.object_prefabs:
+		if assigned.is_empty() or assigned[assigned.size() - 1] != entry.time:
+			assigned.append(entry.time)
 	for note in map.notes + map.fake_notes:
 		var target := Vivify.Target.CHAIN_HEADS if note.chain_head else (
 			Vivify.Target.ANY_DIRECTION if note.cut == Beatmap.Cut.ANY else Vivify.Target.COLOR_NOTES)
-		_want(wanted, vivify.look_for(target, note.tracks, note.time), note.color)
-		_want(wanted, vivify.look_for(Vivify.DEBRIS_OF[target], note.tracks, note.time), note.color)
+		_want(wanted, target, note.tracks, note.time, note.color, assigned)
+		_want(wanted, Vivify.DEBRIS_OF[target], note.tracks, note.time, note.color, assigned)
 	for link in map.chain_links + map.fake_chain_links:
-		_want(wanted, vivify.look_for(Vivify.Target.CHAIN_LINKS, link.tracks, link.time), link.color)
-		_want(wanted, vivify.look_for(Vivify.Target.CHAIN_LINK_DEBRIS, link.tracks, link.time), link.color)
+		_want(wanted, Vivify.Target.CHAIN_LINKS, link.tracks, link.time, link.color, assigned)
+		_want(wanted, Vivify.Target.CHAIN_LINK_DEBRIS, link.tracks, link.time, link.color, assigned)
 	for bomb in map.bombs + map.fake_bombs:
-		_want(wanted, vivify.look_for(Vivify.Target.BOMBS, bomb.tracks, bomb.time), 0)
+		_want(wanted, Vivify.Target.BOMBS, bomb.tracks, bomb.time, 0, assigned)
 	_look_queue = wanted.keys()
 
 
-func _want(wanted: Dictionary, look: int, color: int) -> void:
+## The looks an object of `target` at `time` may take: at its time, and around each assignment in
+## the LOOK_LEAD before it (`assigned`, the assignments' times in order).
+func _want(wanted: Dictionary, target: int, tracks: PackedInt32Array, time: float, color: int,
+		assigned: PackedFloat64Array) -> void:
+	if tracks.is_empty():
+		return
+	_want_look(wanted, vivify.look_for(target, tracks, time), color)
+	var k := assigned.bsearch(time - LOOK_LEAD)
+	while k < assigned.size() and assigned[k] <= time:
+		_want_look(wanted, vivify.look_for(target, tracks, assigned[k]), color)
+		_want_look(wanted, vivify.look_for(target, tracks, assigned[k] - 1e-4), color)
+		k += 1
+
+
+func _want_look(wanted: Dictionary, look: int, color: int) -> void:
 	if look >= 0:
 		wanted[_look_key(look, color)] = true
 
@@ -615,7 +860,7 @@ func _want(wanted: Dictionary, look: int, color: int) -> void:
 ## A look's copy in `color`: each of its prefabs, every material its own with the colour where its
 ## shader reads one (MaterialPropertyBlock _Color, NoteColorizer), and reached by the material events
 ## as the shared bundle material would be. Null when none of its prefabs is in the bundle.
-func _make_look(look: int, color: Color, layer: int) -> Node3D:
+func _make_look(look: int, color: Color, layer: int, of_object: bool = true) -> Node3D:
 	var holder := Node3D.new()
 	holder.name = "Look%d" % look
 	var passes: Array[ShaderMaterial] = []
@@ -634,6 +879,8 @@ func _make_look(look: int, color: Color, layer: int) -> Node3D:
 		return null
 	_own_materials(holder, color, passes)
 	holder.set_meta(PASSES, passes)
+	if of_object:
+		_bind_look_animators(holder)
 	return holder
 
 
@@ -666,6 +913,15 @@ func _adopt(source: Material, copy: ShaderMaterial) -> void:
 	var list: Array = _copies.get(source, [])
 	list.append(copy)
 	_copies[source] = list
+	if _making:
+		_made.append(copy)
+	if post != null:
+		post.adopt_reader(source, copy)
+	if source is ShaderMaterial and _lit.has(source as ShaderMaterial):
+		_lit.append(copy)
+		if _sun_color.x >= 0.0:
+			copy.set_shader_parameter(LIGHT_COLOR, _sun_color)
+			copy.set_shader_parameter(LIGHT_PLACE, _sun_place)
 	for channel in _channels:
 		for k in channel.targets.size():
 			if channel.targets[k][0] == source:
@@ -676,14 +932,14 @@ func _adopt(source: Material, copy: ShaderMaterial) -> void:
 				break
 
 
-func _make_look_pool(key: int) -> void:
+func _make_look_pool(key: int, ahead: int = NOTES_AHEAD) -> void:
 	var look := key / 2
 	var layer := Layers.DEBRIS if _is_debris(look) else Layers.NOTES
 	var prototype := _make_look(look, _colors[key % 2], layer)
 	_look_prototypes[key] = prototype
 	var pool: Array[Node3D] = []
 	if prototype != null:
-		for i in NOTES_AHEAD:
+		for i in ahead:
 			pool.append(_clone(prototype, _colors[key % 2]))
 	_look_pools[key] = pool
 
@@ -702,6 +958,7 @@ func _clone(prototype: Node3D, color: Color) -> Node3D:
 	var passes: Array[ShaderMaterial] = []
 	_own_materials(copy, color, passes)
 	copy.set_meta(PASSES, passes)
+	_bind_look_animators(copy)
 	return copy
 
 
@@ -709,7 +966,8 @@ func _clone(prototype: Node3D, color: Color) -> Node3D:
 func has_look(look: int, color: int) -> bool:
 	var key := _look_key(look, color)
 	if not _look_prototypes.has(key):
-		_make_look_pool(key)
+		# Not made ahead: made in play, so only as many as fly.
+		_make_look_pool(key, 0)
 	return _look_prototypes[key] != null
 
 
@@ -725,12 +983,16 @@ func take_look(look: int, color: int) -> Node3D:
 		return null
 	var key := _look_key(look, color)
 	var pool: Array[Node3D] = _look_pools[key]
-	if not pool.is_empty():
-		return pool.pop_back()
-	return _clone(_look_prototypes[key], _colors[clampi(color, 0, 1)])
+	var copy: Node3D = pool.pop_back() if not pool.is_empty() else _clone(_look_prototypes[key], _colors[clampi(color, 0, 1)])
+	if not (copy.get_meta(LOOK_PLAYERS, []) as Array).is_empty():
+		for player: Animator in copy.get_meta(LOOK_PLAYERS):
+			player.reset()
+		_animated_looks[copy] = _now()
+	return copy
 
 
 func give_look(look: int, color: int, node: Node3D) -> void:
+	_animated_looks.erase(node)
 	var key := _look_key(look, color)
 	if _look_pools.has(key):
 		(_look_pools[key] as Array[Node3D]).append(node)
@@ -753,6 +1015,40 @@ static func set_look_cut(node: Node3D, plane: Vector4, cutout: float) -> void:
 	for m: ShaderMaterial in node.get_meta(PASSES, [] as Array[ShaderMaterial]):
 		m.set_shader_parameter(&"_CutPlane", plane)
 		m.set_shader_parameter(&"_Cutout", cutout)
+
+
+## The Animators of a look's copy, bound to its own materials: a renderer they animate gets copies,
+## which take the place of the ones `set_look_cutout` sets.
+func _bind_look_animators(holder: Node3D) -> void:
+	var passes: Array[ShaderMaterial] = holder.get_meta(PASSES, [] as Array[ShaderMaterial])
+	var adopt := func(source: Material, copy: ShaderMaterial) -> void:
+		_adopt(source, copy)
+		var at := passes.find(source as ShaderMaterial)
+		if at >= 0:
+			passes[at] = copy
+	var players: Array = []
+	for child in holder.get_children():
+		if not child.has_meta(ASSET):
+			continue
+		var asset := String(child.get_meta(ASSET))
+		var entry: Variant = (model.sidecar.get("by_path", {}) as Dictionary).get(asset)
+		if not entry is Dictionary or not (entry as Dictionary).has("prefab"):
+			continue
+		for template: Animator.Template in Animator.templates_for(_animation, int(entry["prefab"]), _prefab(asset)):
+			players.append(Animator.play(template, child as Node3D, adopt))
+	holder.set_meta(LOOK_PLAYERS, players)
+
+
+## PrefabPool.Spawn: an object's prefab Animators start over (Rebind, Update(0.01)) when it takes the
+## prefab, then run at the song's pace (AnimatorSyncController).
+func _animate_looks(t: float) -> void:
+	for copy: Node3D in _animated_looks:
+		var local := t - float(_animated_looks[copy]) + 0.01
+		for player: Animator in copy.get_meta(LOOK_PLAYERS):
+			if local < player.time() - 1e-6:
+				player.reset()
+			player.advance(local - player.time())
+			player.apply()
 
 
 # --- Sabers and trails ----------------------------------------------------------------------------
@@ -792,19 +1088,25 @@ static func _at(timeline: Array, t: float) -> int:
 ## SaberModelControllerHijacker: the prefabs hang at the saber's root, each renderer's _Color the
 ## saber's colour (SetSaberManyColor), and the game's saber is hidden unless the set keeps null.
 func _show_saber(blade: Node, hand: int, look: int) -> void:
+	_release(_saber_parts[hand])
 	var node: Node3D = null
 	var hide := false
+	var players_before := _players.size()
+	_begin_making()
 	if look >= 0:
-		node = _make_look(look, _colors[hand], Layers.BLADES)
+		node = _make_look(look, _colors[hand], Layers.BLADES, false)
 		hide = node != null and vivify.look(look).hide_original
 		if node != null:
 			_start_animators(node, vivify.look(look).assets, _now())
+	_saber_parts[hand] = [_players.slice(players_before), _end_making()]
 	blade.call(&"show_vivify_saber", node, hide)
 
 
 ## FollowedSaberTrail: a trail of the bundle's material from the blade's base along
 ## trailBottomPos..trailTopPos (Unity's saber frame), `trailDuration` long, _Color the saber's.
 func _show_trails(blade: Node, hand: int, look: int) -> void:
+	_release(_trail_parts[hand])
+	_begin_making()
 	var trails: Array = []
 	var hide := false
 	if look >= 0:
@@ -832,7 +1134,41 @@ func _show_trails(blade: Node, hand: int, look: int) -> void:
 			# Unity's saber frame (+Z along the blade) in Kenbu's (-Z along it).
 			trails.append([trail, Vector3(entry.top.x, entry.top.y, -entry.top.z),
 				Vector3(entry.bottom.x, entry.bottom.y, -entry.bottom.z)])
+	_trail_parts[hand] = [[], _end_making()]
 	blade.call(&"show_vivify_trails", trails, hide)
+
+
+func _begin_making() -> void:
+	_made = []
+	_making = true
+
+
+func _end_making() -> Array:
+	_making = false
+	var made := _made
+	_made = []
+	return made
+
+
+## Stops what a saber or trail no longer shown made: its Animators, and its material copies in the
+## property channels, the main light and the global textures.
+func _release(parts: Array) -> void:
+	for entry: Array in parts[0]:
+		_players.erase(entry)
+	for copy: ShaderMaterial in parts[1]:
+		_copies.erase(copy)
+		for source: Material in _copies:
+			(_copies[source] as Array).erase(copy)
+		for channel in _channels:
+			for k in range(channel.targets.size() - 1, -1, -1):
+				if channel.targets[k][0] == copy:
+					channel.targets.remove_at(k)
+					channel.originals.remove_at(k)
+		_lit.erase(copy)
+		if post != null:
+			post.forget_reader(copy)
+	parts[0] = []
+	parts[1] = []
 
 
 # --- Animators -----------------------------------------------------------------------------------
@@ -845,7 +1181,7 @@ func _start_animators_of(copy: Node3D, asset: String, start: float, owner: int) 
 		return
 	var prefab := int(entry["prefab"])
 	for template: Animator.Template in Animator.templates_for(_animation, prefab, _prefab(asset)):
-		_players.append([Animator.play(template, copy), start, owner, [], 0])
+		_players.append([Animator.play(template, copy, _adopt), start, owner, [], 0, 0])
 
 
 func _start_animators(holder: Node3D, _assets: PackedStringArray, start: float) -> void:
@@ -870,7 +1206,10 @@ func _bind_animator_events() -> void:
 
 
 ## Animator time is song time since the prefab was placed (AnimatorSyncController sets the Animator's
-## speed to the song's pace); seeking back replays it from its start.
+## speed to the song's pace); seeking back replays it from its start. An event with a duration sets
+## its curve through it and its last point once it is over (SetAnimatorProperty.cs: Interpolate(1)
+## when startTime + duration < songTime), however the frames fall. Per player: [4] the next event
+## to start, [5] the first that may still be running.
 func _animate(t: float) -> void:
 	for entry: Array in _players:
 		var player: Animator = entry[0]
@@ -884,18 +1223,27 @@ func _animate(t: float) -> void:
 		if local < player.time() - 1e-6:
 			player.reset()
 			entry[4] = 0
+			entry[5] = 0
 		var events: Array = entry[3]
 		var next := int(entry[4])
 		while next < events.size() and (events[next] as Vivify.Event).time <= t:
 			var event: Vivify.Event = events[next]
 			player.advance(event.time - start - player.time())
-			_set_animator(player, event, event.time)
+			_set_animator(player, event, minf(t, event.time + event.duration))
 			next += 1
 		entry[4] = next
-		for k in next:
+		var settled := int(entry[5])
+		var running_before := false
+		for k in range(settled, next):
 			var running: Vivify.Event = events[k]
-			if running.duration > 0.0 and t < running.time + running.duration:
-				_set_animator(player, running, t)
+			var end := running.time + running.duration
+			if running.duration > 0.0:
+				_set_animator(player, running, minf(t, end))
+			if t < end and running.duration > 0.0:
+				running_before = true
+			elif not running_before:
+				settled = k + 1
+		entry[5] = settled
 		player.advance(local - player.time())
 		player.apply()
 

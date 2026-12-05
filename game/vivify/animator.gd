@@ -180,9 +180,12 @@ static func templates_for(library: Library, prefab: int, source: Node3D) -> Arra
 
 
 ## A player of `t` on `copy`, a duplicate of the prefab's source node; null when nothing binds.
-static func play(t: Template, copy: Node3D) -> RefCounted:
+## A renderer whose material properties it animates gets materials of its own; `adopt` is called
+## with each pass it copies and the copy (game/vivify/scene.gd `_adopt`), so the map's material and
+## global properties go on reaching it, as Unity's Animator only overrides the properties it animates.
+static func play(t: Template, copy: Node3D, adopt: Callable = Callable()) -> RefCounted:
 	var player: RefCounted = new()
-	player.call(&"_bind", t, copy)
+	player.call(&"_bind", t, copy, adopt)
 	return player
 
 
@@ -416,7 +419,7 @@ static func _component(v: Variant, component: String) -> float:
 
 # --- One Animator on one copy --------------------------------------------------------------------
 
-func _bind(t: Template, copy: Node3D) -> void:
+func _bind(t: Template, copy: Node3D, adopt: Callable) -> void:
 	template = t
 	_root = copy
 	_values = t.rest.duplicate()
@@ -432,6 +435,7 @@ func _bind(t: Template, copy: Node3D) -> void:
 		var materials: Array = revive[2]
 		for k in mini(materials.size(), instance.mesh.get_surface_count()):
 			instance.set_surface_override_material(k, materials[k])
+	var owned: Dictionary = {}
 	for i in t.kinds.size():
 		var kind := t.kinds[i]
 		if kind == Kind.ACTIVE:
@@ -445,15 +449,30 @@ func _bind(t: Template, copy: Node3D) -> void:
 		_nodes.append(n)
 		if kind == Kind.MATERIAL and n is MeshInstance3D:
 			var instance := n as MeshInstance3D
-			var own: Array = []
-			for s in instance.mesh.get_surface_count() if instance.mesh != null else 0:
-				var m := instance.get_surface_override_material(s)
-				if m != null:
-					m = m.duplicate(true) as Material
-					instance.set_surface_override_material(s, m)
-				own.append(m)
-			_materials[i] = own
+			if not owned.has(instance):
+				owned[instance] = _own_materials(instance, adopt)
+			_materials[i] = owned[instance]
 	reset()
+
+
+## Gives `instance` a copy of each of its materials, once however many curves animate it.
+static func _own_materials(instance: MeshInstance3D, adopt: Callable) -> Array:
+	var own: Array = []
+	for s in instance.mesh.get_surface_count() if instance.mesh != null else 0:
+		var m := instance.get_surface_override_material(s)
+		if m != null:
+			var copy := m.duplicate(true) as Material
+			var source := m
+			var walk := copy
+			while walk != null and source != null and adopt.is_valid():
+				if walk is ShaderMaterial:
+					adopt.call(source, walk)
+				walk = walk.next_pass
+				source = source.next_pass
+			instance.set_surface_override_material(s, copy)
+			m = copy
+		own.append(m)
+	return own
 
 
 ## Back to the controller's start: every layer in its default state at time 0, parameters at their

@@ -118,6 +118,21 @@ func setup(vivify: Vivify, model: Model, song_time: Callable, passes: Array, ins
 			plan.camera_names[camera.depth_texture] = [camera.id, true]
 
 
+## `copy`, a copy of the pass `source` (for an object, a saber, a trail or an Animator), reads the
+## global textures `source` reads: Shader.SetGlobalTexture reaches every material.
+func adopt_reader(source: Material, copy: ShaderMaterial) -> void:
+	for name: String in _readers:
+		var list: Array = _readers[name]
+		if list.has(source) and not list.has(copy):
+			list.append(copy)
+			copy.set_shader_parameter(name, _shown_textures.get(name))
+
+
+func forget_reader(copy: ShaderMaterial) -> void:
+	for name: String in _readers:
+		(_readers[name] as Array).erase(copy)
+
+
 ## Global texture names the map declares: screen textures and second cameras' pictures.
 func _named_textures() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -182,7 +197,8 @@ func advance(t: float) -> void:
 
 
 ## PostProcessingController.RenderImage in Unity's order of the frame: per order, highest priority
-## first, ties in the order they were applied (MaterialData.CompareTo, InsertIntoSortedList).
+## first, ties in the order they were applied (MaterialData.CompareTo puts a newer one before its
+## equals, and RenderImage walks the list from its end): by song time, then place in the file.
 func _plan_steps() -> void:
 	plan.steps.clear()
 	var order_of := func(a: int, b: int) -> bool:
@@ -192,6 +208,8 @@ func _plan_steps() -> void:
 			return x.order < y.order
 		if x.priority != y.priority:
 			return x.priority > y.priority
+		if x.time != y.time:
+			return x.time < y.time
 		return x.sequence < y.sequence
 	var running: Array[int] = []
 	for i in _active.size():
@@ -264,6 +282,12 @@ func _show_textures() -> void:
 				var list: Array = camera["depth"] if bool(pair[1]) else camera["color"]
 				rid = list[0] if not list.is_empty() else RID()
 		var shown: Texture2DRD = _shown_textures.get(name)
+		if not rid.is_valid() and shown != null:
+			# Released (DestroyTexture): Unity's readers fall back to the shader's default.
+			_shown_textures.erase(name)
+			for material: ShaderMaterial in _readers[name]:
+				material.set_shader_parameter(name, null)
+			continue
 		if rid.is_valid() and (shown == null or shown.texture_rd_rid != rid):
 			if shown == null:
 				shown = Texture2DRD.new()
