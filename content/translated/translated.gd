@@ -43,6 +43,8 @@ static var _by_hash: Dictionary = {}
 static var _code: Dictionary = {}
 static var _defaults: Dictionary = {}
 static var _version: String = ""
+## Workers and the main thread both ask for the version.
+static var _version_lock: Mutex = Mutex.new()
 
 
 static func translator_path() -> String:
@@ -50,12 +52,16 @@ static func translator_path() -> String:
 
 
 ## The translator's version line ("kenbu-shader 1.0.0"), or "" when it is not built.
+## It starts the translator the first time, so ask it on a worker (content/beatmods.gd does).
 static func translator_version() -> String:
+	_version_lock.lock()
 	if _version.is_empty():
 		var output: Array = []
 		if FileAccess.file_exists(translator_path()) and OS.execute(translator_path(), ["--version"], output) == 0:
 			_version = String(output[0]).strip_edges() if not output.is_empty() else ""
-	return _version
+	var version := _version
+	_version_lock.unlock()
+	return version
 
 
 ## Translates the shaders of `bundle` into `dir` (blocking). Returns the translator's summary:

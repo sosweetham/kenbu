@@ -648,9 +648,19 @@ func _check_pages(songs: Array[Song]) -> void:
 		_expect(all.contains(wanted), "the credits do not mention %s" % wanted)
 	_check_sizes(menu, "credits")
 
+	# Its script read on a loader thread (main.gd asks after a scan), the page is built once it is
+	# read, here the note that this menu has no BeatSaver client.
+	menu.preload_pages()
 	menu.show_page("beatsaver")
-	await _frames(2)
+	var unavailable := func() -> bool:
+		return menu.find_children("*", "Label", true, false).any(
+			func(label: Node) -> bool: return (label as Label).text == "The BeatSaver browser is not available")
+	for i in 600:
+		if unavailable.call():
+			break
+		await process_frame
 	_expect(menu.current_page() == "beatsaver", "the BeatSaver page does not open")
+	_expect(unavailable.call(), "the BeatSaver page was not built once its script was read")
 	menu.show_page("songs")
 	await _frames(2)
 	_expect(menu.selected_song() == colourful, "changing pages lost the selection")

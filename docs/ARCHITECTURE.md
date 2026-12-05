@@ -38,8 +38,13 @@ States: `BROWSE`, `LOADING`, `PLAYING`, `PAUSED`, `RESULTS`.
    `WorkerThreadPool` task (`maps/library.gd`), then hand the songs to the menu; an empty or
    missing folder still opens the menu. `menu.song_installed(folder)` (a BeatSaver download)
    loads that one folder (`main.add_song`) and adds it without a rescan.
-2. `menu.play_requested(song, difficulty)`: hide the menu, load the beatmap and the audio on a
-   worker (`maps/loader.gd`, `maps/media.gd`), then instance `game/game.gd` and `start(...)`.
+2. `menu.play_requested(song, difficulty)`: hide the menu, load the beatmap, the audio and (once a
+   run) the judgement sounds on a worker (`maps/loader.gd`, `maps/media.gd`, `game/sfx.gd`
+   `make_streams`) while the chosen custom notes, walls and sabers are read on workers and finished
+   over frames (`cache_async`, `load_async`), then instance `game/game.gd` and
+   `start_over_frames(...)`: one build step a frame, autoplay planned on a worker, the play hidden
+   until it begins (`built`), the loading notice up meanwhile. No step of loading holds a frame
+   for long: in the headset a long frame is a frozen picture. `tools/hitch_probe.gd` measures it.
 3. `game.finished(result)`: `main.gd` adds `autoplay: bool` to the result (autoplayed runs are
    shown but never become bests), saves the score (`ui/scores.gd`), shows `ui/results.gd`.
    `results.retry` restarts the same difficulty; `results.back` returns to the browser.
@@ -423,6 +428,11 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
   flow), `ride: int` (one of `game/heck/frames.gd` `Ride`, `FULL` when absent), `turn_lanes: bool`
   and `ride_fade: bool` (see Rotation and the play frame), `swing_grace: float` (seconds, see Swing
   grace; 0 when absent or negative, at most `Cutter.MAX_GRACE`, never under autoplay).
+- `func start_over_frames(...)`, the same arguments, with the game in the tree: the same play built
+  one step a frame (the looks, the spawner's plans, its views, the play frame, autoplay, the HUD,
+  the blades, the cutter, then the world's `begin_song` on a frame of its own), autoplay planning
+  on a worker meanwhile (it reads only the spawner's plans, which nothing changes until the play
+  begins); the game stays hidden until it begins, then `signal built`. `is_building()`.
 - `func play_frame() -> Transform3D`, `func lane_frame() -> Transform3D`, `func lane_yaw() -> float`:
   where the map has the player, that frame turned to the lanes, and the turn alone (world space,
   radians about up); identity and 0 in a map that neither moves the player nor turns its lanes.
@@ -660,7 +670,10 @@ Control-Command-F (and the window's green button) toggle fullscreen, for recordi
   back to system fonts that have the glyphs; the details scroll without a visible bar. Previews the
   song from its preview start. API: `set_songs(songs)`, `add_song(song)` (replaces one with the same
   id and keeps the selection), `set_music(music)`, `set_beatsaver(client, songs_dir)` (called again
-  after every scan), `set_xr(xr)`, `remove_song(song)`, `previewed_avatar()`; signals
+  after every scan), `set_xr(xr)`, `remove_song(song)`, `previewed_avatar()`, `preload_pages()`
+  (`main.gd` calls it after a scan: the BeatSaver page's, the models page's and the BeatMods
+  client's scripts are read on loader threads, so opening a page does not compile them in its
+  frame, and a page opened before its script is read is built once it is); signals
   `play_requested(song, difficulty)`, `song_installed(folder)`, `settings_changed`,
   `songs_dir_changed`, `song_delete_requested(song)`, `avatar_preview_changed`.
 - `results.gd`: `func show_result(song, difficulty, result: Dictionary, best: Dictionary) -> void`;
@@ -1293,7 +1306,9 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   with the importer's version (`Loader.install`; a folder made by another version is converted
   again; installs run one at a time).
 - `content/loader.gd`: loads an imported model on a worker thread (`load_async`; GLTFDocument
-  with flag 64, DDS via `Image.load_dds_from_buffer`, textures created on the main thread),
+  with flag 64, DDS via `Image.load_dds_from_buffer`, textures created on the main thread a few
+  milliseconds a frame, `finish_some`; `load_async` can run a `prepare` on the worker too, with
+  the glTF's own mesh arrays at hand),
   builds Kenbu materials from the sidecar (`content/materials.gd`, shader families in
   `content/shaders.gd`; a ColorMask 0 pass never draws; community shaders without source are
   approximated from their properties and marked so) and applies the node weights GLTFDocument
@@ -1394,13 +1409,16 @@ unless one is picked, and Kenbu's blades stay the default.
   changes no UVs, so a material that does not tile by the object's scale (the mod's
   `BeatSaber/Tiling` shaders do) stretches with a long wall, as MysticalSnowWalls' noise does.
 - One note set and one wall stay loaded for retries and are released when another is opened or
-  at quit; nothing static keeps a GPU resource past the RenderingServer.
+  at quit; nothing static keeps a GPU resource past the RenderingServer. `main.gd` reads the
+  chosen ones before a play is built (`cache_async`), so the build finds them kept.
 
 ### BeatMods browser (`content/beatmods.gd`, `ui/models_*.gd`)
 - The client asks only `GET /api/v3/assets?type=&page=&limit=100` and the file URLs in its
   answers, on beatmods.com only, one request at a time with pauses, as `Kenbu/0.1`. The API has
   no search or sort, so a kind's whole listing is kept for a day in `user://beatmods/` and
-  searched, sorted and filtered locally. Kinds: saber (`.saber` and unpaired `.whacker`), note,
+  searched, sorted and filtered locally (sorted by a key made once per model, `_sort_key`: a
+  comparison per pair took 50 ms on 2,000 sabers). The tools' versions, which decide what is
+  converted again, are asked on a worker: each asks starts the tool. Kinds: saber (`.saber` and unpaired `.whacker`), note,
   wall (BeatMods lists none), avatar, platform.
 - A type is read page after page until the pages hold the answer's `total`; in an answer without
   one, while pages come full. A page with no id not seen before (a server ignoring `page`) and 80
@@ -1550,7 +1568,11 @@ The rules below are what the code does about the avatar's requirements, and `tes
   worn: a capsule for each thigh and shin (its axis moved onto the middle of the vertices the bone
   carries, its radius 0.9 of their median distance, inside the skin), one between the hip joints with
   the thighs' radius (the hips' own vertices take in a skirt's top), and each bone's mesh reach (the
-  90th percentile of its vertices' distances from it). A component is kept out of each capsule its
+  90th percentile of its vertices' distances from it). It is measured on the worker that reads the
+  avatar (`content/avatars/wear.gd` `prepare`, after the rigid rest), from the glTF's own mesh
+  arrays with the weights as the built mesh keeps them (16-bit, truncated: `body_shape.gd`
+  `stored_weight`) and without the renderers under inactive objects, which finishing empties: the
+  same shapes as reading the built meshes back (`avatars_test`, Chocola and Miku V3); on the main thread that read and the vertex walk took 40 to 70 ms. A component is kept out of each capsule its
   rest shape, each segment as wide as its bones' mesh (never thinner than its particles), is clear
   of: a necktie lying on the hips or breasts in the chest are left to their author's colliders, and
   so is every chain that hangs from the pelvis and whose author already keeps it off the hips or

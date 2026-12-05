@@ -64,9 +64,28 @@ static func ensure_bus() -> int:
 
 static func stream(kind: int) -> AudioStreamWAV:
 	if _streams.is_empty():
-		for k in Synth.KINDS:
-			_streams.append(Synth.stream(k))
+		keep_streams(make_streams())
 	return _streams[kind]
+
+
+## Whether the sounds are made: making them takes tens of milliseconds, which main.gd spends on
+## the worker that reads the map (`make_streams`, then `keep_streams` on the main thread).
+static func has_streams() -> bool:
+	return not _streams.is_empty()
+
+
+## Every Kind's sound, by Kind; touches nothing shared, so it runs on any thread.
+static func make_streams() -> Array[AudioStreamWAV]:
+	var made: Array[AudioStreamWAV] = []
+	for k in Synth.KINDS:
+		made.append(Synth.stream(k))
+	return made
+
+
+## Keeps `made` (`make_streams`) as the sounds, unless some are kept already. Main thread.
+static func keep_streams(made: Array) -> void:
+	if _streams.is_empty() and made.size() == Synth.KINDS:
+		_streams.assign(made)
 
 
 ## The sound of a good note cut worth `points` (Rules.cut_score).

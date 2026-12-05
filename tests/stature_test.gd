@@ -616,6 +616,10 @@ func _check_main() -> void:
 	main.set(&"_difficulty", Difficulty.new())
 	count = fake.calibrations.size()
 	main.call(&"_start_game", Beatmap.new(), _silence(30.0))
+	for i in 600:
+		if main.state == Main.State.PLAYING:
+			break
+		await process_frame
 	var grid := float((main.get(&"_options") as Dictionary)["player_height"])
 	_expect(main.state == Main.State.PLAYING and fake.calibrations.size() == count + 1
 		and absf(grid - 1.8) < 0.002 and is_equal_approx(fake.calibrations[-1].x, grid),

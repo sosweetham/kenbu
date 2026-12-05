@@ -190,6 +190,7 @@ var _looks: Looks
 var _beatmap: Beatmap = null
 var _points: Array = []
 var _bpm: float = 120.0
+var _difficulty: Difficulty = null
 var _offset: float = 0.0
 var _order: PackedInt32Array = PackedInt32Array()
 var _next: int = 0
@@ -256,6 +257,14 @@ var _u: float = 0.0
 
 ## `bpm` is the map's info BPM, which times the jump for the whole map.
 func setup(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: float, bpm: float) -> void:
+	plan(beatmap, difficulty, looks, eye_height, bpm)
+	build_views()
+
+
+## The first half of `setup`: every object's plan, from the map (no nodes yet). game.gd builds a play
+## over frames and calls the halves on frames of their own.
+func plan(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: float, bpm: float) -> void:
+	_difficulty = difficulty
 	_looks = looks
 	_beatmap = beatmap
 	_points = beatmap.points
@@ -345,11 +354,15 @@ func setup(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: f
 		return times[a] < times[b] or (times[a] == times[b] and a < b))
 	_order = PackedInt32Array(order)
 	_build_lanes()
+
+
+## The second half of `setup`: the pooled object views and the arcs, after `plan`.
+func build_views() -> void:
 	_fill_pools()
 	arcs = Arcs.new()
 	add_child(arcs)
-	arcs.setup(beatmap, looks.colors, njs, half_jump_seconds, eye_height, _chroma_tint, _animation, _frames,
-		bpm, difficulty.start_offset)
+	arcs.setup(_beatmap, _looks.colors, njs, half_jump_seconds, _eye_height, _chroma_tint, _animation, _frames,
+		_bpm, _difficulty.start_offset)
 
 
 ## When the first of the map's own objects appears, or INF without any.

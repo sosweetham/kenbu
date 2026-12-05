@@ -13,7 +13,8 @@
 ## - the solver and the Dynamic Bones within 1.5 ms a frame on average, making no objects.
 ## Also: the sizing (the eyes at the player's height; in a T-pose the grips as far apart as the
 ## player's span asks, within a tenth; standing still, knees no more bent than standing asks; the
-## per-avatar height setting standing it straight for a player whose head is lower), the loading on a worker thread and the fallback to Kenbu's
+## per-avatar height setting standing it straight for a player whose head is lower), the loading on a worker thread (the body's shape
+## measured there as on the main thread) and the fallback to Kenbu's
 ## own body with a message, the setting and its page, main.gd's swap between songs, and what
 ## CustomAvatars' data does (exclusions, VRIK settings, closed hands, Dynamic Bones, events).
 ## The mirror beside the menu (avatar/showroom.gd) shows Miku V3 upright, arms hanging, with her
@@ -202,6 +203,7 @@ func _run() -> void:
 	await _check_skirt()
 	await _check_mirror()
 	await _check_loading()
+	await _check_prepared()
 	await _check_main()
 	var worst := ""
 	for id: String in _cost:
@@ -1208,6 +1210,37 @@ func _check_loading() -> void:
 		"an avatar too far from a person's build is refused and Kenbu's own body stays on: %s" % [heard])
 	avatar.queue_free()
 	await process_frame
+
+
+## Worn from a worker (avatar.gd `wear_imported`), the body's shape is measured on the worker that
+## reads the model (content/avatars/wear.gd `prepare`, from the glTF's own arrays): the same capsules
+## and reaches as measuring the built meshes on the main thread, and the model's textures and
+## materials all made, though over several frames.
+func _check_prepared() -> void:
+	for id: String in [SKIRT, TIE]:
+		var model := _load(id)
+		if model == null:
+			continue
+		var plain := _new_avatar()
+		_expect(Wear.put_on(plain, model, _work.path_join(id)).is_empty(), "%s is worn on the main thread" % id)
+		var avatar: Node3D = Avatar.new()
+		get_root().add_child(avatar)
+		avatar.wear_imported(_work.path_join(id))
+		await _until(func() -> bool: return avatar.imported != null, 600)
+		var loaded := avatar.imported as Model
+		_expect(loaded != null and loaded.prepared.has("body"), "%s is prepared on the worker" % id)
+		if loaded != null and plain.extras != null and avatar.extras != null:
+			var a := (avatar.extras.dynamic_bones as DynamicBones).body_shape
+			var b := (plain.extras.dynamic_bones as DynamicBones).body_shape
+			_expect(a.count() > 0 and a.bone == b.bone and a.from == b.from and a.to == b.to and a.radius == b.radius
+				and a.reach == b.reach, "%s: the body measured on the worker is the one measured on the main thread" % id)
+			_expect(loaded.textures.size() == (loaded.sidecar.get("textures", []) as Array).size()
+				and loaded.materials.size() == (loaded.sidecar.get("materials", []) as Array).size()
+				and loaded.renderers.size() == (loaded.sidecar.get("renderers", []) as Array).size(),
+				"%s: finished over frames, every texture, material and renderer is made" % id)
+		avatar.queue_free()
+		plain.queue_free()
+		await process_frame
 
 
 ## The setting, its page, and main.gd putting avatars on between songs only.
