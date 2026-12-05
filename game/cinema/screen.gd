@@ -33,14 +33,10 @@ func setup(config: Cinema, path: String, info: Dictionary, ffmpeg: String, song_
 	cinema = config
 	decoder = Decoder.new()
 	decoder.open(ffmpeg, path, info, maxf(config.video_time(maxf(song_time, 0.0)), 0.0))
-	_tex_y = ImageTexture.create_from_image(decoder.plane_y)
-	_tex_u = ImageTexture.create_from_image(decoder.plane_u)
-	_tex_v = ImageTexture.create_from_image(decoder.plane_v)
 	_material = ShaderMaterial.new()
 	_material.shader = SCREEN_SHADER
 	_material.render_priority = 1
-	for item: Array in [["plane_y", _tex_y], ["plane_u", _tex_u], ["plane_v", _tex_v],
-			["blend", 1.0 if config.color_blending else 0.0], ["bloom", config.bloom],
+	for item: Array in [["blend", 1.0 if config.color_blending else 0.0], ["bloom", config.bloom],
 			["brightness", config.brightness], ["contrast", config.contrast],
 			["saturation", config.saturation], ["hue", config.hue], ["exposure", config.exposure],
 			["gamma", config.gamma], ["vignette_elliptical", config.vignette_elliptical],
@@ -69,7 +65,13 @@ func advance(t: float) -> void:
 	level = cinema.level(t, length)
 	# Before the video starts the decoder waits on its first frame, so it shows the moment it is due.
 	var wanted := at if at >= 0.0 else maxf(cinema.video_time(maxf(t, 0.0)), 0.0)
-	if decoder.take(wanted):
+	var changed := decoder.take(wanted)
+	if not _make_textures():
+		_material.set_shader_parameter(&"level", 0.0)
+		if _body != null:
+			_body.albedo_color.a = 0.0
+		return
+	if changed:
 		_tex_y.update(decoder.plane_y)
 		_tex_u.update(decoder.plane_u)
 		_tex_v.update(decoder.plane_v)
@@ -78,6 +80,25 @@ func advance(t: float) -> void:
 	_material.set_shader_parameter(&"level", level)
 	if _body != null:
 		_body.albedo_color.a = level
+
+
+## Makes the planes' textures one a frame, as advance first runs: uploading a 1080-line plane takes
+## near 20 ms, which on the frame the play is built would freeze the headset (docs/ARCHITECTURE.md,
+## "Scene flow"). True once all three are made; the screen stays dark until then.
+func _make_textures() -> bool:
+	if _tex_y == null:
+		_tex_y = ImageTexture.create_from_image(decoder.plane_y)
+		_material.set_shader_parameter(&"plane_y", _tex_y)
+		return false
+	if _tex_u == null:
+		_tex_u = ImageTexture.create_from_image(decoder.plane_u)
+		_material.set_shader_parameter(&"plane_u", _tex_u)
+		return false
+	if _tex_v == null:
+		_tex_v = ImageTexture.create_from_image(decoder.plane_v)
+		_material.set_shader_parameter(&"plane_v", _tex_v)
+		return false
+	return true
 
 
 ## Stops decoding. The node frees itself.

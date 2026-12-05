@@ -40,8 +40,10 @@ States: `BROWSE`, `LOADING`, `PLAYING`, `PAUSED`, `RESULTS`.
    loads that one folder (`main.add_song`) and adds it without a rescan.
 2. `menu.play_requested(song, difficulty)`: hide the menu, load the beatmap, the audio and (once a
    run) the judgement sounds on a worker (`maps/loader.gd`, `maps/media.gd`, `game/sfx.gd`
-   `make_streams`) while the chosen custom notes, walls and sabers are read on workers and finished
-   over frames (`cache_async`, `load_async`), then instance `game/game.gd` and
+   `make_streams`), a Cinema video's details (`game/cinema/decoder.gd` `video_option`, ffprobe) and a
+   Vivify map's bundle (`game/vivify/bundle.gd` `prepare`) on a worker, while the chosen custom
+   notes, walls and sabers are read on workers and finished over frames (`cache_async`,
+   `load_async`), as is the Vivify bundle once read (`_finish_vivify`), then instance `game/game.gd` and
    `start_over_frames(...)`: one build step a frame, autoplay planned on a worker, the play hidden
    until it begins (`built`), the loading notice up meanwhile. No step of loading holds a frame
    for long: in the headset a long frame is a frozen picture. `tools/hitch_probe.gd` measures it.
@@ -430,7 +432,8 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
   and `ride_fade: bool` (see Rotation and the play frame), `swing_grace: float` (seconds, see Swing
   grace; 0 when absent or negative, at most `Cutter.MAX_GRACE`, never under autoplay).
 - `func start_over_frames(...)`, the same arguments, with the game in the tree: the same play built
-  one step a frame (the looks, the spawner's plans, its views, the play frame, autoplay, the HUD,
+  one step a frame (the looks, the spawner's plans, its views, the play frame, a Vivify map's
+  scene, autoplay, the HUD,
   the blades, the cutter, then the world's `begin_song` on a frame of its own), autoplay planning
   on a worker meanwhile (it reads only the spawner's plans, which nothing changes until the play
   begins); the game stays hidden until it begins, then `signal built`. `is_building()`.
@@ -1290,9 +1293,11 @@ redistributes nothing.
   The model is read off the GPU there and kept for a retry of the same map; `main.gd` frees it at quit.
   Android bundles carry GLSL ES programs only and are not tried; Turret Orchestra's Windows 2021
   bundle does not convert yet (its serialized file names a common string the type-tree table lacks).
-- The scene (`game/vivify/scene.gd`), built by `game.gd` `start` before the music, under the world
-  beside the Chroma stage (the player's ride carries the player past it): the model's textures and
-  materials are made, and every InstantiatePrefab becomes a pivot holding a copy of its prefab, turned
+- The scene (`game/vivify/scene.gd`), built by `game.gd` before the music (a step of its own in
+  `start_over_frames`), under the world beside the Chroma stage (the player's ride carries the player
+  past it): `main.gd` `_finish_vivify` has made the model's textures and materials over frames while
+  the play waited (content/loader.gd `finish_over_frames`; `start` alone finishes it there), and every
+  InstantiatePrefab becomes a pivot holding a copy of its prefab, turned
   by `content/space.gd` TURN, all made then and shown from the event's time until a DestroyObject of
   its id. A prefab on tracks follows them each frame as TransformController does (Heck's tracks from
   `game/heck/tracks.gd`, fed the transform events of tracks with `TRACK_VIVIFY`). Material and global
@@ -1392,9 +1397,13 @@ as a suggestion.
   main thread spends about 0.25 ms uploading a 1920 x 812 frame, once per video frame. `probe` reads
   the size, rate and length with ffprobe on the load worker (`video_option`, which `main.gd` calls
   beside the beatmap and audio; {} when the video or ffmpeg is missing, or the file holds no video).
-- `game/cinema/screen.gd` and `screen.gdshader`: `world.begin_song` builds the screen when the
-  game's options carry `video` (the setting `map_videos`, on by default, and a downloaded video);
-  `world.end_song` stops it. The mesh bends through the arc in `subsurfaces` strips about the
+- `game/cinema/screen.gd` and `screen.gdshader`: the world builds the screen on its first frame
+  after `begin_song` when the game's options carry `video` (the setting `map_videos`, on by default,
+  and a downloaded video), and the screen makes its three plane textures one a frame before it
+  shows. Built with the song, the screen took 13 to 25 ms of the main thread (about 18 ms of it the
+  textures; the rest came while its decoder started ffmpeg, though the screen's own work is under
+  1 ms), which beside the Chroma stage's setup made a frame long enough to freeze the headset
+  (Scene flow, step 2; `tools/hitch_probe.gd`). `world.end_song` stops it. The mesh bends through the arc in `subsurfaces` strips about the
   player's side, as CurvedSurface.cs does; extra screens share the mesh and material. The shader turns
   BT.709 limited-range YUV into colour, applies the colour correction in display space and the
   exposure in linear, and the vignette and fade. The mod's soft additive blending (on unless

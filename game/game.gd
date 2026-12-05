@@ -55,6 +55,10 @@ const ARC_BUZZ: float = 0.15
 const BUZZ_SECONDS: float = 0.1
 const BUZZ_OVERLAP: float = 0.03
 
+## Main-thread time a frame for a step that builds in shares (`_build_vivify`), as content/loader.gd
+## FINISH_SLICE_USEC.
+const BUILD_SLICE_USEC: int = 4000
+
 var _phase: int = Phase.IDLE
 var _paused: bool = false
 ## Paused because the scene tree was paused, so unpausing the tree resumes the play.
@@ -125,9 +129,9 @@ func start(
 	options: Dictionary,
 ) -> void:
 	_prepare(song, difficulty, beatmap, audio, rig, options)
-	for step in _steps:
-		step.call()
-	_steps.clear()
+	# A step may put another before the rest (`_build_vivify`).
+	while not _steps.is_empty():
+		(_steps.pop_front() as Callable).call()
 	_phase = Phase.READY
 	if is_inside_tree():
 		_begin()
@@ -515,8 +519,18 @@ func _start_vivify() -> void:
 	if _beatmap.vivify == null:
 		return
 	var holder: Node = get_tree().get_first_node_in_group(WORLD_GROUP) if is_inside_tree() else null
-	vivify = VivifyScene.start(holder as Node3D if holder is Node3D else self, _beatmap, song_time,
+	vivify = VivifyScene.begin(holder as Node3D if holder is Node3D else self, _beatmap, song_time,
 		_looks.colors)
+	_build_vivify()
+
+
+## A share of the Vivify scene's build: all of it under `start`, BUILD_SLICE_USEC of a frame under
+## `start_over_frames`, where it comes back as the next step until the scene is built.
+func _build_vivify() -> void:
+	var until := Time.get_ticks_usec() + BUILD_SLICE_USEC if _phase == Phase.BUILDING else -1
+	if not bool(vivify.call(&"build_some", until)):
+		_steps.push_front(_build_vivify)
+		return
 	_spawner.note_prefabs = vivify
 	for warning in (vivify.get(&"warnings") as PackedStringArray):
 		print("Kenbu: ", warning)

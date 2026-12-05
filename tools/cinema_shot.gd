@@ -77,6 +77,9 @@ func _run(query: String, moments: PackedFloat64Array) -> void:
 	var beatmap := Loader.load_beatmap(song, difficulty)
 	_time = maxf(moments[0] - RUN_UP, 0.0)
 	_world.begin_song(beatmap, difficulty, func() -> float: return _time, {"video": video})
+	# The world builds the screen on its next frame.
+	while _world.screen() == null:
+		await process_frame
 	var screen := _world.screen()
 	var tag := song.folder.get_file().get_slice(" ", 0)
 	for moment in moments:

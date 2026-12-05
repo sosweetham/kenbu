@@ -4,7 +4,9 @@
 ## SetMaterialProperty and SetGlobalProperty set and animate; and the note prefabs AssignObjectPrefab
 ## puts in place of Kenbu's notes (`take_note`, for game/spawner.gd). The bundle was read on the map
 ## loader's worker (game/vivify/bundle.gd); here it is finished on the main thread and every prefab
-## instance is made before the music starts, hidden until its time, so play makes nothing.
+## instance is made before the music starts, hidden until its time, so play makes nothing. `begin`
+## and `build_some` make it a few milliseconds a frame (game/game.gd `start_over_frames`), since a
+## long frame freezes the headset.
 ## Everything is a function of song time: seeking back replays from the start.
 ##
 ## Space: a prefab's glTF frame turns into Kenbu's by content/space.gd TURN, so an instance is a pivot
@@ -24,6 +26,9 @@ const Translated = preload("res://content/translated/translated.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
+## The stages of the build (`build_some`), in order.
+enum Stage { PREPARE, INSTANCES, CHANNELS, NOTES, DONE }
+
 ## Note prefabs made ahead per kind and colour; more are made only if more fly at once.
 const NOTES_AHEAD: int = 12
 ## The note colour property Vivify sets on a note prefab's materials (NoteColorizer, heckdocs
@@ -54,6 +59,13 @@ var _passes: Array = []
 var _note_prototypes: Dictionary = {}
 var _note_pools: Dictionary = {}
 var _colors: PackedColorArray = PackedColorArray([Color.RED, Color.BLUE])
+## Where `build_some` is: its stage, the next event or note prefab entry in it, and the beatmap
+## (for the tracks) until the build is done.
+var _stage: int = Stage.DONE
+var _build_at: int = 0
+var _build_map: Beatmap = null
+## InstantiatePrefab id -> the instances it made, while the instances are made.
+var _by_id: Dictionary = {}
 
 
 ## One property on a set of materials, as SetMaterialProperty and SetGlobalProperty events leave it.
@@ -80,14 +92,30 @@ class Channel:
 static func start(parent: Node3D, beatmap: Beatmap, song_time: Callable, colors: PackedColorArray) -> Node3D:
 	if beatmap == null or beatmap.vivify == null:
 		return null
+	var scene: Node3D = begin(parent, beatmap, song_time, colors)
+	while not scene.call(&"build_some", -1):
+		pass
+	return scene
+
+
+## `start` without the build: `build_some` makes the scene, and it plays once that returns true.
+static func begin(parent: Node3D, beatmap: Beatmap, song_time: Callable, colors: PackedColorArray) -> Node3D:
+	if beatmap == null or beatmap.vivify == null:
+		return null
 	var scene: Node3D = new()
 	scene.name = "VivifyScene"
 	parent.add_child(scene)
-	scene.call(&"build", beatmap, song_time, colors)
+	scene.call(&"_begin", beatmap, song_time, colors)
 	return scene
 
 
 func build(beatmap: Beatmap, song_time: Callable, colors: PackedColorArray) -> void:
+	_begin(beatmap, song_time, colors)
+	while not build_some(-1):
+		pass
+
+
+func _begin(beatmap: Beatmap, song_time: Callable, colors: PackedColorArray) -> void:
 	vivify = beatmap.vivify as Vivify
 	_song_time = song_time
 	if colors.size() >= 2:
@@ -97,18 +125,53 @@ func build(beatmap: Beatmap, song_time: Callable, colors: PackedColorArray) -> v
 	if model == null:
 		warnings.append("Vivify: nothing of the bundle is shown: " + vivify.problem)
 		return
-	if model.materials.size() < (model.sidecar.get("materials", []) as Array).size():
-		ContentLoader.finish(model)
-	_list_passes()
-	_tracks = _tracks_of(beatmap)
-	_make_instances()
-	_make_channels()
-	_make_note_prototypes()
-	advance(_now())
+	_build_map = beatmap
+	_stage = Stage.PREPARE
+	_build_at = 0
+
+
+## Builds a piece at a time until a piece ends past `until_usec` (Time.get_ticks_usec; -1 runs to the
+## end): the model finished, an instance, the channels, a note prefab's pool. True once built.
+func build_some(until_usec: int) -> bool:
+	while _stage != Stage.DONE:
+		match _stage:
+			Stage.PREPARE:
+				if ContentLoader.finish_some(model, until_usec):
+					_list_passes()
+					_tracks = _tracks_of(_build_map)
+					_next_stage()
+			Stage.INSTANCES:
+				if _build_at < vivify.events.size():
+					_make_instance(vivify.events[_build_at])
+					_build_at += 1
+				else:
+					_by_id.clear()
+					_next_stage()
+			Stage.CHANNELS:
+				_make_channels()
+				_next_stage()
+			Stage.NOTES:
+				# Per entry: left and right, each an arrow and a dot.
+				if _build_at < vivify.object_prefabs.size() * 4:
+					_make_note_prototype(_build_at / 4, (_build_at / 2) % 2, _build_at % 2 == 1)
+					_build_at += 1
+				else:
+					_next_stage()
+		if _stage == Stage.DONE:
+			_build_map = null
+			advance(_now())
+		elif until_usec >= 0 and Time.get_ticks_usec() >= until_usec:
+			break
+	return _stage == Stage.DONE
+
+
+func _next_stage() -> void:
+	_stage += 1
+	_build_at = 0
 
 
 func _process(_delta: float) -> void:
-	if _song_time.is_valid():
+	if _song_time.is_valid() and _stage == Stage.DONE:
 		advance(_now())
 
 
@@ -200,55 +263,53 @@ static func _on_layer(node: Node, layer: int) -> void:
 
 ## InstantiatePrefab.cs: the prefab's own root pose, then TransformData.Apply (world place and turn,
 ## then the local ones, which win with no parent, then the scale).
-func _make_instances() -> void:
-	var by_id: Dictionary = {}
-	for event in vivify.events:
-		match event.kind:
-			Vivify.Kind.INSTANTIATE:
-				var source := _prefab(event.asset)
-				var copy := _copy(event.asset)
-				if copy == null:
-					_warn("Vivify: prefab not in the bundle, not shown: " + event.asset)
-					continue
-				var root := source.transform
-				var turned := Transform3D(Space.TURN, Vector3.ZERO) * root * Transform3D(Space.TURN, Vector3.ZERO)
-				var place := turned.origin
-				var turn := turned.basis.get_rotation_quaternion()
-				var size := turned.basis.get_scale()
-				if event.has_position:
-					place = event.position
-				if event.has_rotation:
-					turn = event.rotation
-				if event.has_local_position:
-					place = event.local_position
-				if event.has_local_rotation:
-					turn = event.local_rotation
-				if event.has_scale:
-					size = event.scale
-				var pivot := Node3D.new()
-				pivot.name = "Instance%d" % _pivots.size()
-				pivot.transform = Transform3D(Basis(turn) * Basis.from_scale(size), place)
-				pivot.visible = false
-				pivot.add_child(copy)
-				add_child(pivot)
-				var index := _pivots.size()
-				_pivots.append(pivot)
-				_rests.append(pivot.transform)
-				_instance_tracks.append(event.tracks)
-				_starts.append(event.time)
-				_ends.append(INF)
-				_shown.append(0)
-				if not event.tracks.is_empty():
-					_tracked.append(index)
-				for id in event.ids:
-					var list: PackedInt32Array = by_id.get(id, PackedInt32Array())
-					list.append(index)
-					by_id[id] = list
-			Vivify.Kind.DESTROY:
-				for id in event.ids:
-					for index: int in by_id.get(id, PackedInt32Array()):
-						if _starts[index] <= event.time and _ends[index] == INF:
-							_ends[index] = event.time
+func _make_instance(event: Vivify.Event) -> void:
+	match event.kind:
+		Vivify.Kind.INSTANTIATE:
+			var source := _prefab(event.asset)
+			var copy := _copy(event.asset)
+			if copy == null:
+				_warn("Vivify: prefab not in the bundle, not shown: " + event.asset)
+				return
+			var root := source.transform
+			var turned := Transform3D(Space.TURN, Vector3.ZERO) * root * Transform3D(Space.TURN, Vector3.ZERO)
+			var place := turned.origin
+			var turn := turned.basis.get_rotation_quaternion()
+			var size := turned.basis.get_scale()
+			if event.has_position:
+				place = event.position
+			if event.has_rotation:
+				turn = event.rotation
+			if event.has_local_position:
+				place = event.local_position
+			if event.has_local_rotation:
+				turn = event.local_rotation
+			if event.has_scale:
+				size = event.scale
+			var pivot := Node3D.new()
+			pivot.name = "Instance%d" % _pivots.size()
+			pivot.transform = Transform3D(Basis(turn) * Basis.from_scale(size), place)
+			pivot.visible = false
+			pivot.add_child(copy)
+			add_child(pivot)
+			var index := _pivots.size()
+			_pivots.append(pivot)
+			_rests.append(pivot.transform)
+			_instance_tracks.append(event.tracks)
+			_starts.append(event.time)
+			_ends.append(INF)
+			_shown.append(0)
+			if not event.tracks.is_empty():
+				_tracked.append(index)
+			for id in event.ids:
+				var list: PackedInt32Array = _by_id.get(id, PackedInt32Array())
+				list.append(index)
+				_by_id[id] = list
+		Vivify.Kind.DESTROY:
+			for id in event.ids:
+				for index: int in _by_id.get(id, PackedInt32Array()):
+					if _starts[index] <= event.time and _ends[index] == INF:
+						_ends[index] = event.time
 
 
 ## Heck's tracks with the transform events of tracks a prefab is on.
@@ -441,25 +502,23 @@ static func _note_key(prefab: int, color: int, any_direction: bool) -> int:
 	return prefab * 4 + color * 2 + (1 if any_direction else 0)
 
 
-func _make_note_prototypes() -> void:
-	for p in vivify.object_prefabs.size():
-		var entry := vivify.object_prefabs[p]
-		for color in 2:
-			for dot in [false, true]:
-				var asset := entry.any_direction_asset if dot and not entry.any_direction_asset.is_empty() else entry.asset
-				var copy := _copy(asset)
-				if copy == null:
-					if not asset.is_empty():
-						_warn("Vivify: note prefab not in the bundle, Kenbu's note shown: " + asset)
-					continue
-				_on_layer(copy, Layers.NOTES)
-				_colour_note(copy, _colors[color])
-				var key := _note_key(p, color, dot)
-				_note_prototypes[key] = copy
-				var pool: Array[Node3D] = []
-				for i in NOTES_AHEAD:
-					pool.append(copy.duplicate() as Node3D)
-				_note_pools[key] = pool
+## The prototype and pool of entry `p`'s note prefab in `color`, a dot or an arrow (`_note_key`).
+func _make_note_prototype(p: int, color: int, dot: bool) -> void:
+	var entry := vivify.object_prefabs[p]
+	var asset := entry.any_direction_asset if dot and not entry.any_direction_asset.is_empty() else entry.asset
+	var copy := _copy(asset)
+	if copy == null:
+		if not asset.is_empty():
+			_warn("Vivify: note prefab not in the bundle, Kenbu's note shown: " + asset)
+		return
+	_on_layer(copy, Layers.NOTES)
+	_colour_note(copy, _colors[color])
+	var key := _note_key(p, color, dot)
+	_note_prototypes[key] = copy
+	var pool: Array[Node3D] = []
+	for i in NOTES_AHEAD:
+		pool.append(copy.duplicate() as Node3D)
+	_note_pools[key] = pool
 
 
 ## Each material of the copy made its own, with the note colour where its shader reads one.

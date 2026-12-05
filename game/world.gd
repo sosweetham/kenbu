@@ -191,6 +191,10 @@ var _lights: Lights = null
 var _stage: ChromaStage = null
 ## The map's video on its screen, while a song with one plays (`begin_song` option `video`).
 var _screen: CinemaScreen = null
+## The `video` option of the song begun, until its screen is built on the next frame: building it
+## stalled the main thread over 10 ms while its decoder started ffmpeg, which on the frame the Chroma
+## stage is built added up to a frame long enough to freeze the headset.
+var _screen_video: Dictionary = {}
 var _song_time: Callable = Callable()
 var _tempo: Tempo = null
 var _reduce_flashing: bool = false
@@ -342,12 +346,7 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
 	_end_screen()
-	var video: Dictionary = options.get("video", {})
-	if not video.is_empty():
-		_screen = CinemaScreen.new()
-		_screen.setup(video["cinema"], video["path"], video["info"], video["ffmpeg"],
-			float(song_time.call()))
-		add_child(_screen)
+	_screen_video = options.get("video", {})
 	_apply_platform_hides()
 	if platform != null:
 		var wall := Palette.wall(difficulty) if difficulty != null else Palette.VEIL
@@ -464,12 +463,21 @@ func _shown_alone(part_name: StringName) -> bool:
 	return true
 
 
-## The map's video screen, or null.
+## The map's video screen, or null; it is built on the first frame after `begin_song`.
 func screen() -> CinemaScreen:
 	return _screen
 
 
+func _begin_screen(t: float) -> void:
+	var video := _screen_video
+	_screen_video = {}
+	_screen = CinemaScreen.new()
+	_screen.setup(video["cinema"], video["path"], video["info"], video["ffmpeg"], t)
+	add_child(_screen)
+
+
 func _end_screen() -> void:
+	_screen_video = {}
 	if _screen != null and is_instance_valid(_screen):
 		_screen.finish()
 	_screen = null
@@ -505,7 +513,9 @@ func _process(delta: float) -> void:
 		_lights.advance(t)
 		if _stage != null:
 			_stage.advance(t)
-		if _screen != null:
+		if not _screen_video.is_empty():
+			_begin_screen(t)
+		elif _screen != null:
 			_screen.advance(t)
 		_follow_beat(t)
 		_follow_triggers()

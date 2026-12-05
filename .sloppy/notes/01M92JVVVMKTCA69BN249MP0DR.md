@@ -8,7 +8,7 @@ tags:
   - xr
 title: "Loading never holds a frame: the headset shows a frozen picture for as long as one lasts"
 created: 2026-12-05T07:49:28.000Z
-updated: 2026-12-05T07:49:28.000Z
+updated: 2026-12-05T09:30:00.000Z
 ---
 
 <!-- block 01M92JVVVMZZNPKNSD316AQ401 -->
@@ -23,6 +23,8 @@ Kenbu streams to the Quest 3 through OpenLoop, and in the headset a main-thread 
 
 - **Imported models** ([content/loader.gd](code:content/loader.gd#finish_over_frames)). The glTF is read on a worker. Textures, materials and renderers are made on the main thread about 4 ms a frame, through the resumable `finish_some`. `load_async` can also run a `prepare` on the worker. The avatar uses it to set the rigid rest and measure its body shape there ([wear.gd prepare](code:content/avatars/wear.gd#prepare)). It measures from the glTF's own arrays, with the weights truncated to 16 bits as the built mesh stores them, so the shape is the one the main thread measured before.
 - **A play** ([game.gd start_over_frames](code:game/game.gd#start_over_frames)). It is built one step a frame, with autoplay planned on a worker meanwhile, and stays hidden until `built`. The judgement sounds are made on the map loader's worker. The chosen notes, walls and sabers are read before the build starts (`cache_async`).
+- **Map videos and Vivify** ([world.gd _begin_screen](code:game/world.gd#_begin_screen), [scene.gd build_some](code:game/vivify/scene.gd#build_some)). A Cinema video is probed and a Vivify bundle converted and read on the map loader's worker. The bundle's textures and materials are then made over frames like any model, before the build starts. The Vivify scene is built about 4 ms a frame as its own steps; built in one step it held a frame for 60 ms. The video screen is built on the world's first frame after the song begins, and makes its textures one a frame. Built with the song, beside the Chroma stage, it held a frame for 55 ms.
+- **Platforms** ([main.gd _follow_platform_choice](code:main.gd#_follow_platform_choice)). They are read and finished like any model, between songs. Building the platform itself still takes one frame: 10 to 27 ms measured for Backstreet Graffiti, Helix and SynthWave.
 - **Menu pages** ([menu.gd preload_pages](code:ui/menu.gd#preload_pages)). Their scripts are read on loader threads after the scan. A page opened before then is built once its script is read. Every threaded request is taken back, since an untaken one leaks its resource. BeatMods asks the tools' versions on a worker, because each ask starts the tool, and it sorts by keys made once per model.
 
 The workers keep [the rule](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3Ps31VZvBvrhP/01M863PKDXPXX39AJWPCB0E313): no node in the tree and no GPU resource is touched off the main thread. The main thread only polls a task and never waits on it, except at teardown.
@@ -40,5 +42,7 @@ The workers keep [the rule](sloppy:did:syr:z6MkmJAjWU9HLfNc7fuJhNHCwEyPLTzPnnm3P
 | Settings | 103 ms | 36 ms |
 | Models | 71 ms | 32 ms |
 | BeatSaver | 42 ms | 32 ms |
+
+Once the arcs, platforms, cinema and vivify work was merged in, the same probe on Turret Orchestra (Vivify) and Mephisto (a video) on Expert gave a longest loading frame of 32 to 33 ms, against 51 to 64 ms before the two fixes above.
 
 Start-up is still 130 ms, because main.gd builds the rig, the spectator and the panels in one `_ready`.
