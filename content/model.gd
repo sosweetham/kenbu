@@ -41,6 +41,11 @@ var approximate: bool = false
 var warnings: PackedStringArray = []
 ## The descriptor's type: "saber", "note", "wall", "platform", "avatar" or "unknown".
 var type: String = "unknown"
+## What a wearer worked out on the worker that read the model (content/avatars/wear.gd `prepare`).
+var prepared: Dictionary = {}
+## The glTF as read, kept only while `prepare` runs: its meshes' arrays are on the CPU there, where
+## the built meshes' would be read back from the GPU.
+var gltf_state: GLTFState = null
 
 ## glTF index -> [Skeleton3D, bone index].
 var _bones: Dictionary = {}
@@ -48,6 +53,9 @@ var _by_unity_id: Dictionary = {}
 ## Decoded images waiting for the main thread: per sidecar texture, an Image, six for a cubemap, or
 ## null.
 var _images: Array = []
+## How far content/loader.gd `finish_some` has come: its stage and the index within it.
+var _finish_stage: int = 0
+var _finish_at: int = 0
 ## By glTF node index: the MeshInstance3D Godot made for the node's mesh, and the node's morph
 ## weights (Unity's blend shape weights, which Godot's glTF import leaves at 0).
 var _instances: Dictionary = {}

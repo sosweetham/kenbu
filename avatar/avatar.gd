@@ -198,7 +198,7 @@ static func _load_imported(dir: String, avatar: WeakRef, request: int) -> void:
 			if loaded != null:
 				loaded.release()
 			return
-		node.call(&"_on_imported", loaded, dir, request))
+		node.call(&"_on_imported", loaded, dir, request), Callable(Wear, &"prepare"))
 
 
 func _on_imported(loaded: Model, dir: String, request: int) -> void:

@@ -54,6 +54,20 @@ const PERSON_EYES: float = 1.6
 
 ## Puts `model` (converted into `dir`) on `avatar`. Returns "" when it is worn, else why it cannot
 ## be (the avatar keeps what it wore and `model`'s scene is freed).
+## What `put_on` can work out without the scene tree, run on the worker that reads the model
+## (avatar/avatar.gd hands it to content/loader.gd `load_async`): the rigid rest, then the glTF's
+## own node transforms and the body's shape for its Dynamic Bones (content/avatars/dynamic_bones.gd
+## `prepare`). On the main thread they held the frame that put the avatar on for tens of
+## milliseconds.
+static func prepare(model: Model) -> void:
+	var skeleton := model.humanoid_skeleton()
+	if skeleton == null:
+		return
+	make_rigid(skeleton, model.scene)
+	model.prepared["rigid"] = true
+	DynamicBones.prepare(model, skeleton)
+
+
 static func put_on(avatar: Node3D, model: Model, dir: String) -> String:
 	var skeleton := model.humanoid_skeleton()
 	var bones := model.humanoid_bone_names()
@@ -64,7 +78,8 @@ static func put_on(avatar: Node3D, model: Model, dir: String) -> String:
 			"RightLowerLeg", "RightFoot"]:
 		if not bones.has(needed):
 			return "its humanoid rig has no %s bone" % needed
-	make_rigid(skeleton, model.scene)
+	if not model.prepared.get("rigid", false):
+		make_rigid(skeleton, model.scene)
 	if shortest_limb(skeleton, bones) < LIMB_SHORTEST:
 		return "its arms or legs are too short for a body Kenbu moves without stretching"
 	var settings := Ik.settings_of(model)

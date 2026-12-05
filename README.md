@@ -304,7 +304,7 @@ folders, the format rules the loader follows, the timing model, and the source o
 | `avatar/` | The player's body: the solver, sizing, recorded motion |
 | `content/` | Custom sabers, note sets and walls, the BeatMods client, loading converted models |
 | `tools/kenbu-import/`, `tools/kenbu-shader/` | The Rust model importer and shader translator |
-| `tools/*.gd` | Capture and movie tools for visual checks |
+| `tools/*.gd` | Capture and movie tools for visual checks; `hitch_probe.gd` times the longest frames while Kenbu starts, opens its pages and loads songs |
 | `tests/` | Headless checks, run by `scripts/test.sh` |
 | `assets/` | Menu music, the typeface and the default avatar, each with its credits |
 | `addons/lucide/` | The Lucide icon set (third-party; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) |

@@ -110,7 +110,25 @@ static func cached(folder: String) -> RefCounted:
 	var found: RefCounted = _cache.get(folder)
 	if found != null:
 		return found
-	var opened := open(folder)
+	return _keep(folder, open(folder))
+
+
+## Reads the set in `folder` on a worker and finishes it over frames (content/loader.gd
+## `load_async`), kept as `cached` keeps it, so the play that shows it finds it ready without
+## holding a frame; `done` gets it, or null (`last_error` says why).
+static func cache_async(folder: String, done: Callable) -> void:
+	var found: RefCounted = _cache.get(folder)
+	if found != null:
+		done.call(found)
+		return
+	AllPorts.register()
+	Loader.load_async(folder, func(model: Model) -> void:
+		var made := _keep(folder, _made_from(folder, model))
+		if done.is_valid():
+			done.call(made))
+
+
+static func _keep(folder: String, opened: RefCounted) -> RefCounted:
 	if opened != null:
 		# A play shows one set; whatever it showed before goes (a Looks keeps copies of its notes).
 		forget_all()
@@ -136,13 +154,19 @@ static func _forget_at_quit() -> void:
 
 ## Reads a converted .bloq (main thread). Null when it is not a note set CustomNotes would load.
 static func open(folder: String) -> RefCounted:
-	last_error = ""
 	AllPorts.register()
 	var model := Loader.load_model(folder)
+	if model != null:
+		Loader.finish(model)
+	return _made_from(folder, model)
+
+
+## What a read and finished `model` of `folder` makes, null when it cannot be shown (`last_error`).
+static func _made_from(folder: String, model: Model) -> RefCounted:
+	last_error = ""
 	if model == null:
 		last_error = "cannot read the converted model in " + folder
 		return null
-	Loader.finish(model)
 	var made := new()
 	var problem: String = made._take(folder, model)
 	if not problem.is_empty():

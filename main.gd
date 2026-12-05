@@ -32,6 +32,10 @@ const Stature = preload("res://xr/stature.gd")
 const WorldPanel = preload("res://xr/panel.gd")
 const Notice = preload("res://xr/notice.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
+const NoteSet = preload("res://content/notes/note_set.gd")
+const WallSet = preload("res://content/walls/wall_set.gd")
+const Sabers = preload("res://content/sabers/library.gd")
+const Sfx = preload("res://game/sfx.gd")
 
 ## Panel distances from the eyes in VR, in metres.
 const SCREEN_DISTANCE: float = 2.1
@@ -117,6 +121,10 @@ var _scan_task: int = -1
 var _scan_out: Dictionary = {}
 var _load_task: int = -1
 var _load_out: Dictionary = {}
+## The map and audio are read (`_load_task` is done) and wait for the custom models.
+var _load_read: bool = false
+## Custom models of the play still being read and finished (`_read_content`).
+var _content_pending: int = 0
 var _after_notice: Callable = Callable()
 var _focused: bool = true
 var _panels: Array[WorldPanel] = []
@@ -233,6 +241,9 @@ func _process(delta: float) -> void:
 	if _load_task != -1 and WorkerThreadPool.is_task_completed(_load_task):
 		WorkerThreadPool.wait_for_task_completion(_load_task)
 		_load_task = -1
+		_load_read = true
+	if _load_read and _content_pending == 0:
+		_load_read = false
 		_on_load_done()
 	if not _unplaced.is_empty() and rig.head_height() > MIN_EYE_HEIGHT:
 		var anchor := _panel_place()
@@ -272,7 +283,7 @@ func _exit_tree() -> void:
 ## Reads the songs folder on a worker thread, then shows the song list. SONGS_DIR in the
 ## environment overrides the songs_dir setting.
 func scan() -> void:
-	if _scan_task != -1 or _load_task != -1:
+	if _scan_task != -1 or _is_loading():
 		return
 	_songs_dir = OS.get_environment("SONGS_DIR")
 	if _songs_dir.is_empty():
@@ -330,8 +341,10 @@ func delete_song(song: Song) -> void:
 
 
 ## Loads a difficulty's beatmap and audio on a worker thread, then plays it.
+## The custom models are read and finished meanwhile, and the play is built a step a frame
+## (game.gd `start_over_frames`): in the headset a long frame is a frozen picture.
 func play(song: Song, difficulty: Difficulty) -> void:
-	if _scan_task != -1 or _load_task != -1:
+	if _scan_task != -1 or _is_loading():
 		return
 	_free_game()
 	_song = song
@@ -341,7 +354,36 @@ func play(song: Song, difficulty: Difficulty) -> void:
 	_show_notice("Loading %s…" % song.title, true)
 	var out := {}
 	_load_out = out
-	_load_task = WorkerThreadPool.add_task(_load_level.bind(song, difficulty, out), false, "Load map")
+	_load_task = WorkerThreadPool.add_task(
+		_load_level.bind(song, difficulty, not Sfx.has_streams(), out), false, "Load map")
+	_read_content(settings.game_options(rig.is_xr()))
+
+
+## From Play until the play begins: the map and audio, the custom models, the play's own build.
+func _is_loading() -> bool:
+	return _load_task != -1 or _load_read or _content_pending > 0 or (game != null and game.is_building())
+
+
+## Reads the play's custom notes, walls and sabers on workers and finishes them over frames, so the
+## play's build finds them kept (content/notes/note_set.gd `cached` and the others).
+func _read_content(options: Dictionary) -> void:
+	var note_dir := String(options.get("note_dir", ""))
+	var wall_dir := String(options.get("wall_dir", ""))
+	var saber_dir := String(options.get("saber_dir", ""))
+	if not note_dir.is_empty():
+		_content_pending += 1
+		NoteSet.cache_async(note_dir, _on_content_read)
+	if not wall_dir.is_empty():
+		_content_pending += 1
+		WallSet.cache_async(wall_dir, _on_content_read)
+	if not saber_dir.is_empty():
+		_content_pending += 1
+		Sabers.load_async(Sabers.folder(saber_dir), _on_content_read)
+
+
+## A model that cannot be read is left to the play's build, which says so as before.
+func _on_content_read(_made: Variant) -> void:
+	_content_pending -= 1
 
 
 ## Back into the paused song.
@@ -358,15 +400,18 @@ func _scan_folder(dir: String, out: Dictionary) -> void:
 	out["songs"] = Library.scan(dir)
 
 
-func _load_level(song: Song, difficulty: Difficulty, out: Dictionary) -> void:
+func _load_level(song: Song, difficulty: Difficulty, sounds: bool, out: Dictionary) -> void:
 	out["beatmap"] = Loader.load_beatmap(song, difficulty, true)
 	out["audio"] = Media.load_audio(song.audio_path)
+	if sounds:
+		out["sounds"] = Sfx.make_streams()
 
 
 func _on_scan_done() -> void:
 	songs.assign(_scan_out.get("songs", []))
 	_scan_out = {}
 	menu.set_songs(songs)
+	menu.preload_pages()
 	# An empty library opens the menu too: it says so, its settings page picks another folder (or
 	# reads this one again) and its BeatSaver page downloads songs into it.
 	_show_browse()
@@ -375,6 +420,8 @@ func _on_scan_done() -> void:
 func _on_load_done() -> void:
 	var beatmap: Beatmap = _load_out.get("beatmap")
 	var audio: AudioStream = _load_out.get("audio")
+	if _load_out.has("sounds"):
+		Sfx.keep_streams(_load_out["sounds"])
 	_load_out = {}
 	if beatmap == null or audio == null:
 		_set_state(State.BROWSE)
@@ -387,7 +434,6 @@ func _on_load_done() -> void:
 
 
 func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
-	_hide(notice_panel)
 	_options = settings.game_options(rig.is_xr())
 	if float(_options["swing_grace"]) < 0.0:
 		_options["swing_grace"] = rig.input_lag()
@@ -402,7 +448,13 @@ func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
 	game.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(game)
 	game.finished.connect(_on_finished)
-	game.start(_song, _difficulty, beatmap, audio, rig, _options)
+	game.built.connect(_on_game_built)
+	game.start_over_frames(_song, _difficulty, beatmap, audio, rig, _options)
+
+
+## The play has begun (game.gd `built`); the loading notice gives way to it.
+func _on_game_built() -> void:
+	_hide(notice_panel)
 	for child in game.get_children():
 		var blade := child as Blade
 		if blade != null:
@@ -434,8 +486,9 @@ func _player_span(eyes: float) -> float:
 	return stature.arm_span(eyes)
 
 
+## A play being built (game.gd `start_over_frames`) has taken its size already.
 func _in_song() -> bool:
-	return state == State.PLAYING or state == State.PAUSED
+	return state == State.PLAYING or state == State.PAUSED or (game != null and game.is_building())
 
 
 ## Feeds the tracked head and grips to the player's measure. A song keeps the size it started
@@ -560,6 +613,8 @@ func _free_game() -> void:
 	if game == null:
 		return
 	game.finished.disconnect(_on_finished)
+	if game.built.is_connected(_on_game_built):
+		game.built.disconnect(_on_game_built)
 	game.queue_free()
 	game = null
 	# The game gives the play space back as it leaves the tree, after the next screen is placed.
@@ -705,7 +760,7 @@ func _panel_place() -> Transform3D:
 ## or turned (Noodle parents the game's pause menu to the player for the same reason,
 ## NoodleExtensions Animation/PlayerTrack.cs).
 func _play_space() -> Transform3D:
-	if game != null and _in_song():
+	if game != null and (state == State.PLAYING or state == State.PAUSED):
 		return game.lane_frame()
 	return rig.origin().global_transform
 

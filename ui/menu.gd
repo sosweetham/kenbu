@@ -221,6 +221,11 @@ var _confirming_delete: bool = false
 var _preview: AudioStreamPlayer
 var _preview_timer: Timer
 var _preview_tween: Tween
+## Scripts `preload_pages` is reading, and whether the page shown waits for one.
+var _page_loads: PackedStringArray = []
+## The scripts `preload_pages` has read, by path: a threaded load not taken leaks its resource.
+var _page_scripts: Dictionary = {}
+var _waiting_page: bool = false
 
 
 func _ready() -> void:
@@ -245,13 +250,67 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_jobs.poll()
-	if _jobs.is_idle():
+	_take_page_loads(false)
+	if _waiting_page and not _page_pending(_page):
+		_waiting_page = false
+		_show_page_now(_page)
+	if _jobs.is_idle() and not _waiting_page and _page_loads.is_empty():
 		set_process(false)
+
+
+## Starts reading the scripts of the pages loaded by path on loader threads, so opening a page
+## does not compile them in its frame; a page opened before its script is read is built once it
+## is. main.gd calls it once the songs are read. Without it a page reads its script when it opens.
+func preload_pages() -> void:
+	for path: String in [MODELS_CLIENT, MODELS_TAB, BEATSAVER_TAB]:
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path, "", true) == OK:
+			_page_loads.append(path)
+	set_process(true)
+
+
+## Takes the scripts `preload_pages` has read; with `wait`, also the ones still being read.
+func _take_page_loads(wait: bool) -> void:
+	for i in range(_page_loads.size() - 1, -1, -1):
+		var path := _page_loads[i]
+		var status := ResourceLoader.load_threaded_get_status(path)
+		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS and not wait:
+			continue
+		_page_loads.remove_at(i)
+		var script := ResourceLoader.load_threaded_get(path) as Script
+		if script != null:
+			_page_scripts[path] = script
+
+
+## Whether `preload_pages` is still reading the script at `path`.
+func _script_pending(path: String) -> bool:
+	return _page_loads.has(path) \
+		and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
+
+
+## Whether `page` waits for a script `preload_pages` is reading; it is built once that is read.
+func _page_pending(page: String) -> bool:
+	match page:
+		"beatsaver":
+			return _script_pending(BEATSAVER_TAB)
+		"models":
+			return _script_pending(MODELS_TAB) or _script_pending(MODELS_CLIENT)
+		"settings":
+			return _script_pending(MODELS_CLIENT)
+	return false
+
+
+## The script at `path`, read by `preload_pages` or now; null when this build has none.
+func _page_script(path: String) -> Script:
+	_take_page_loads(false)
+	if _page_scripts.has(path):
+		return _page_scripts[path]
+	return load(path) as Script if ResourceLoader.exists(path) else null
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_EXIT_TREE:
 		stop_preview()
+		_take_page_loads(true)
 	elif what == NOTIFICATION_PREDELETE:
 		_jobs.cancel()
 
@@ -1382,17 +1441,20 @@ func _on_visibility_changed() -> void:
 
 func _show_page_now(page: String) -> void:
 	_page = page
+	if _page_pending(page):
+		_waiting_page = true
+		set_process(true)
 	for name: String in _pages:
 		(_pages[name] as Control).visible = name == page
 		(_pages[name] as Control).modulate.a = 1.0
 	for name: String in _nav:
 		var selected := name == page
 		(_nav[name] as Button).theme_type_variation = &"NavButtonSelected" if selected else &"NavButton"
-	if page == "beatsaver":
+	if page == "beatsaver" and not _page_pending(page):
 		_build_beatsaver_tab()
-	if page == "models":
+	if page == "models" and not _page_pending(page):
 		_build_models_tab()
-	if page == "settings" and _models() != null:
+	if page == "settings" and not _page_pending(page) and _models() != null:
 		_settings_screen.set_models(_models_client)
 	if page == "songs":
 		if is_visible_in_tree() and _song != null and not _previewing:
@@ -1408,9 +1470,7 @@ func _build_beatsaver_tab() -> void:
 	if _beatsaver_tab != null:
 		return
 	var holder := _pages["beatsaver"] as Control
-	var script: Script = null
-	if ResourceLoader.exists(BEATSAVER_TAB):
-		script = load(BEATSAVER_TAB) as Script
+	var script := _page_script(BEATSAVER_TAB)
 	var made: Variant = script.new() if script != null and script.can_instantiate() else null
 	if not made is Control or _beatsaver_client == null:
 		if made is Node:
@@ -1438,7 +1498,7 @@ func _build_beatsaver_tab() -> void:
 ## build has none.
 func _models() -> Node:
 	if _models_client == null and ResourceLoader.exists(MODELS_CLIENT):
-		var script := load(MODELS_CLIENT) as Script
+		var script := _page_script(MODELS_CLIENT)
 		var made: Variant = script.new() if script != null and script.can_instantiate() else null
 		if made is Node and (made as Node).has_method(&"set_settings"):
 			_models_client = made
@@ -1454,9 +1514,7 @@ func _build_models_tab() -> void:
 	if _models_tab != null:
 		return
 	var holder := _pages["models"] as Control
-	var script: Script = null
-	if ResourceLoader.exists(MODELS_TAB):
-		script = load(MODELS_TAB) as Script
+	var script := _page_script(MODELS_TAB)
 	var made: Variant = script.new() if script != null and script.can_instantiate() else null
 	if not made is Control or not (made as Control).has_method(&"setup") or _models() == null:
 		if made is Node:

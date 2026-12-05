@@ -26,10 +26,21 @@ const STAGING_PREFIX: String = ".incoming"
 const STALE_STAGING_SECONDS: int = 3600
 const SIDECAR_FORMAT: int = 1
 const TYPES: PackedStringArray = ["saber", "note", "wall", "platform", "avatar", "unknown"]
+## The main thread's share of a frame `finish_over_frames` takes: in the headset any longer frame
+## is a frame the player sees freeze.
+const FINISH_SLICE_USEC: int = 4000
+## Renderers finished in one piece of `finish_some`.
+const RENDERERS_PER_PIECE: int = 8
+## Where `finish_some` is in a model (content/model.gd `_finish_stage`).
+enum FinishStage { TEXTURES, MATERIALS, RENDERERS, DONE }
 
 ## Where installs go; tests point it elsewhere.
 static var content_dir: String = "user://content"
+## What `finish_over_frames` is finishing, the first first: [Model, Callable done] each.
+static var _finishing: Array = []
 static var _importer_version: String = ""
+## Workers and the main thread both ask for the version.
+static var _version_lock: Mutex = Mutex.new()
 ## Raised by stop_conversions(): a conversion that started under an older value stops. Workers read
 ## it while the main thread raises it, hence the lock.
 static var _generation: int = 0
@@ -41,12 +52,16 @@ static func importer_path() -> String:
 
 
 ## The importer's version line ("kenbu-import 1.0.1"), or "" when it is missing.
+## It starts the importer the first time, so ask it on a worker (content/beatmods.gd does).
 static func importer_version() -> String:
+	_version_lock.lock()
 	if _importer_version.is_empty():
 		var output: Array = []
 		if FileAccess.file_exists(importer_path()) and OS.execute(importer_path(), ["--version"], output) == 0:
 			_importer_version = String(output[0]).strip_edges() if not output.is_empty() else ""
-	return _importer_version
+	var version := _importer_version
+	_version_lock.unlock()
+	return version
 
 
 ## Runs the importer on `bundle` into `out_dir` (blocking). Returns its summary: {"ok": true, "type",
@@ -110,7 +125,7 @@ static func install(bundle: String) -> Dictionary:
 
 ## Reads a converted folder without touching the GPU (safe on a worker thread). Returns null when
 ## the folder is not a usable import (the reason is pushed as an error).
-static func load_model(dir: String) -> Model:
+static func load_model(dir: String, keep_state: bool = false) -> Model:
 	var sidecar := _read_json(dir.path_join("sidecar.json"))
 	if sidecar.is_empty() or int(sidecar.get("format", 0)) != SIDECAR_FORMAT:
 		push_error("not a kenbu-import folder (format %d): %s" % [SIDECAR_FORMAT, dir])
@@ -130,6 +145,8 @@ static func load_model(dir: String) -> Model:
 	model.dir = dir
 	model.sidecar = sidecar
 	model.scene = scene
+	if keep_state:
+		model.gltf_state = state
 	model.type = String(sidecar.get("type", "unknown"))
 	for w: Variant in sidecar.get("warnings", []):
 		model.warnings.append(String(w))
@@ -161,58 +178,140 @@ static func load_model(dir: String) -> Model:
 
 ## Makes the model's textures and materials (main thread) and puts the materials on its meshes.
 static func finish(model: Model) -> void:
-	model.textures.clear()
-	for decoded: Variant in model._images:
-		model.textures.append(_texture(decoded))
-	model._images.clear()
+	while not finish_some(model, -1):
+		pass
+
+
+## `finish` a piece at a time, for a frame's share of the main thread: a texture, a material or a
+## few renderers per piece, until a piece ends past `until_usec` (Time.get_ticks_usec; -1 runs to
+## the end). True once the model is finished.
+static func finish_some(model: Model, until_usec: int) -> bool:
 	var infos: Array = model.sidecar.get("textures", [])
-	Translated.attach(model.sidecar.get("materials", []), model.dir)
-	for entry: Variant in model.sidecar.get("materials", []):
-		var built := Materials.build(entry, model.textures, infos)
-		model.materials.append(built)
-		model.approximate = model.approximate or bool(built.get("approximate", false))
-	for r: Variant in model.sidecar.get("renderers", []):
-		var record: Dictionary = r
-		var instance_node := int(record.get("instance", record.get("node", -1)))
-		# An empty mesh draws nothing and has no instance; its record stays for the mods' uses.
-		var instance: MeshInstance3D = model._instances.get(instance_node) if record.get("gltf_mesh") != null else null
-		var node := int(record.get("node", -1))
-		var weights: Array[float] = []
-		var entry := {"instance": instance, "mesh": instance.mesh if instance != null else null,
-			"enabled": bool(record.get("enabled", true)), "node": node, "weights": weights}
-		var index := model.renderers.size()
-		model.renderers.append(entry)
-		if instance == null or instance.mesh == null:
-			continue
-		if node >= 0 and node < model._renderers_on.size():
-			var on_node: PackedInt32Array = model._renderers_on[node]
-			on_node.append(index)
-			model._renderers_on[node] = on_node
-		var slots: Array = record.get("materials", [])
-		for k in mini(slots.size(), instance.mesh.get_surface_count()):
-			var built: Dictionary = model.materials[int(slots[k])] if slots[k] != null else {}
-			instance.set_surface_override_material(k, built.get("material", Materials.error_material()))
-		var initial: Array = model._node_weights.get(instance_node, [])
-		weights.resize(instance.mesh.get_blend_shape_count())
-		for k in weights.size():
-			weights[k] = float(initial[k]) if k < initial.size() and initial[k] != null else 0.0
-			instance.set_blend_shape_value(k, weights[k])
-		model._refresh(index)
+	var entries: Array = model.sidecar.get("materials", [])
+	var records: Array = model.sidecar.get("renderers", [])
+	while model._finish_stage < FinishStage.DONE:
+		match model._finish_stage:
+			FinishStage.TEXTURES:
+				if model._finish_at == 0:
+					model.textures.clear()
+				if model._finish_at < model._images.size():
+					model.textures.append(_texture(model._images[model._finish_at]))
+					model._finish_at += 1
+				else:
+					model._images.clear()
+					Translated.attach(entries, model.dir)
+					_next_stage(model)
+			FinishStage.MATERIALS:
+				if model._finish_at < entries.size():
+					var built := Materials.build(entries[model._finish_at], model.textures, infos)
+					model.materials.append(built)
+					model.approximate = model.approximate or bool(built.get("approximate", false))
+					model._finish_at += 1
+				else:
+					_next_stage(model)
+			FinishStage.RENDERERS:
+				var last := mini(model._finish_at + RENDERERS_PER_PIECE, records.size())
+				while model._finish_at < last:
+					_finish_renderer(model, records[model._finish_at])
+					model._finish_at += 1
+				if model._finish_at >= records.size():
+					_next_stage(model)
+		if until_usec >= 0 and Time.get_ticks_usec() >= until_usec:
+			break
+	return model._finish_stage == FinishStage.DONE
 
 
-## load_model on a WorkerThreadPool task, then finish on the main thread; `done` gets the Model, or
-## null when the folder could not be read.
-static func load_async(dir: String, done: Callable) -> void:
+static func _next_stage(model: Model) -> void:
+	model._finish_stage += 1
+	model._finish_at = 0
+
+
+static func _finish_renderer(model: Model, r: Variant) -> void:
+	var record: Dictionary = r
+	var instance_node := int(record.get("instance", record.get("node", -1)))
+	# An empty mesh draws nothing and has no instance; its record stays for the mods' uses.
+	var instance: MeshInstance3D = model._instances.get(instance_node) if record.get("gltf_mesh") != null else null
+	var node := int(record.get("node", -1))
+	var weights: Array[float] = []
+	var entry := {"instance": instance, "mesh": instance.mesh if instance != null else null,
+		"enabled": bool(record.get("enabled", true)), "node": node, "weights": weights}
+	var index := model.renderers.size()
+	model.renderers.append(entry)
+	if instance == null or instance.mesh == null:
+		return
+	if node >= 0 and node < model._renderers_on.size():
+		var on_node: PackedInt32Array = model._renderers_on[node]
+		on_node.append(index)
+		model._renderers_on[node] = on_node
+	var slots: Array = record.get("materials", [])
+	for k in mini(slots.size(), instance.mesh.get_surface_count()):
+		var built: Dictionary = model.materials[int(slots[k])] if slots[k] != null else {}
+		instance.set_surface_override_material(k, built.get("material", Materials.error_material()))
+	var initial: Array = model._node_weights.get(instance_node, [])
+	weights.resize(instance.mesh.get_blend_shape_count())
+	for k in weights.size():
+		weights[k] = float(initial[k]) if k < initial.size() and initial[k] != null else 0.0
+		instance.set_blend_shape_value(k, weights[k])
+	model._refresh(index)
+
+
+## load_model on a WorkerThreadPool task, then finish on the main thread a frame's share at a time
+## (`finish_some`, FINISH_SLICE_USEC a frame); `done` gets the Model, or null when the folder could
+## not be read. `prepare`, when given, takes the read Model on the worker too, before it is finished.
+static func load_async(dir: String, done: Callable, prepare: Callable = Callable()) -> void:
 	# WorkerThreadPool keeps every task, and what its callable holds, until someone waits on it.
 	var task: Array[int] = [-1]
 	task[0] = WorkerThreadPool.add_task(func() -> void:
-		var model := load_model(dir)
+		var model := load_model(dir, prepare.is_valid())
+		if model != null and prepare.is_valid():
+			prepare.call(model)
+			model.gltf_state = null
 		var complete := func() -> void:
 			WorkerThreadPool.wait_for_task_completion(task[0])
 			if model != null:
-				finish(model)
-			done.call(model)
-		complete.call_deferred())
+				finish_over_frames(model, done)
+			else:
+				done.call(null)
+		complete.call_deferred(), false, "Load model")
+
+
+## `finish` spread over frames, FINISH_SLICE_USEC of each shared by every model finishing, so a
+## large model never holds a frame; then `done` gets the model. Models finish in the order asked.
+static func finish_over_frames(model: Model, done: Callable) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		finish(model)
+		done.call(model)
+		return
+	_finishing.append([model, done])
+	if not tree.process_frame.is_connected(_finish_some_more):
+		tree.process_frame.connect(_finish_some_more)
+	if not tree.root.tree_exiting.is_connected(_drop_finishing):
+		tree.root.tree_exiting.connect(_drop_finishing)
+	_finish_some_more()
+
+
+static func _finish_some_more() -> void:
+	var until := Time.get_ticks_usec() + FINISH_SLICE_USEC
+	while not _finishing.is_empty():
+		var entry: Array = _finishing[0]
+		if not finish_some(entry[0], until):
+			return
+		_finishing.pop_front()
+		(entry[1] as Callable).call(entry[0])
+		if Time.get_ticks_usec() >= until:
+			break
+	var tree := Engine.get_main_loop() as SceneTree
+	if _finishing.is_empty() and tree != null and tree.process_frame.is_connected(_finish_some_more):
+		tree.process_frame.disconnect(_finish_some_more)
+
+
+## A model still finishing when the game quits is let go, so nothing it made outlives the
+## RenderingServer (content/shaders.gd).
+static func _drop_finishing() -> void:
+	for entry: Array in _finishing:
+		(entry[0] as Model).release()
+	_finishing.clear()
 
 
 ## glTF node index -> what generate_scene made of it. Nodes are found by the `unity_id` their glTF
