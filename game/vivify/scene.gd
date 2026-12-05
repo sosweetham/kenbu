@@ -23,6 +23,7 @@ const ContentLoader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
 const Space = preload("res://content/space.gd")
 const Translated = preload("res://content/translated/translated.gd")
+const Post = preload("res://game/vivify/post.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
@@ -68,6 +69,8 @@ var _build_at: int = 0
 var _build_map: Beatmap = null
 ## InstantiatePrefab id -> the instances it made, while the instances are made.
 var _by_id: Dictionary = {}
+## Blits, screen textures and cameras (game/vivify/post.gd), or null when the map has none.
+var post: Post = null
 
 
 ## One property on a set of materials, as SetMaterialProperty and SetGlobalProperty events leave it.
@@ -152,6 +155,7 @@ func build_some(until_usec: int) -> bool:
 					_next_stage()
 			Stage.CHANNELS:
 				_make_channels()
+				_start_post()
 				_next_stage()
 			Stage.NOTES:
 				# Per entry: left and right, each an arrow and a dot.
@@ -200,6 +204,8 @@ func advance(t: float) -> void:
 			_follow(i)
 	for channel in _channels:
 		_play(channel, t)
+	if post != null:
+		post.advance(t)
 
 
 ## Puts every material back as the bundle had it and frees the instances: the model is kept for a
@@ -210,9 +216,35 @@ func finish() -> void:
 			var target: Array = channel.targets[k]
 			(target[0] as ShaderMaterial).set_shader_parameter(channel.name, channel.originals[k])
 	_channels.clear()
+	if post != null:
+		post.finish()
 	if get_parent() != null:
 		get_parent().remove_child(self)
 	queue_free()
+
+
+## The pivots of the instances on any of `tracks` (camera culling, game/vivify/post.gd).
+func instances_on(tracks: PackedInt32Array) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for i in _pivots.size():
+		for track in _instance_tracks[i]:
+			if tracks.has(track):
+				out.append(_pivots[i])
+				break
+	return out
+
+
+func _start_post() -> void:
+	if vivify.post == null or vivify.post.is_empty():
+		return
+	post = Post.new()
+	post.name = "Post"
+	post.set_process(false)
+	add_child(post)
+	post.setup(vivify, model, Callable(), _passes, instances_on)
+	post.attach(get_parent())
+	for warning in post.warnings:
+		_warn(warning)
 
 
 func instance_count() -> int:

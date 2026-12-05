@@ -13,6 +13,7 @@ const Beatmap = preload("res://maps/beatmap.gd")
 const Points = preload("res://maps/points.gd")
 const Easing = preload("res://maps/easing.gd")
 const Tempo = preload("res://maps/tempo.gd")
+const VivifyPost = preload("res://maps/vivify_post.gd")
 
 const CAPABILITY: String = "Vivify"
 ## Bundle files by the key the info's `_assetBundle` checksum uses, in the order Kenbu tries them:
@@ -35,10 +36,8 @@ const TARGETS: Dictionary = {
 	"colorNotes": Target.COLOR_NOTES, "burstSliders": Target.CHAIN_HEADS,
 	"burstSliderElements": Target.CHAIN_LINKS, "bombNotes": Target.BOMBS, "saber": Target.SABERS,
 }
-## Events Vivify has that Kenbu does not play. SetRenderingSettings changes Unity's ambient light,
-## fog, shadows and quality, none of which Kenbu's lighting has a counterpart for.
-const UNPLAYED: PackedStringArray = ["Blit", "SetRenderingSettings", "CreateCamera", "CreateScreenTexture", "SetCameraProperty",
-	"SetAnimatorProperty", "DeclareCullingTexture", "DeclareRenderTexture", "DestroyTexture"]
+## Events Vivify has that Kenbu does not play.
+const UNPLAYED: PackedStringArray = ["SetAnimatorProperty"]
 
 
 ## A material or global property an event sets: a constant (`value`) or, with a duration, a curve
@@ -98,6 +97,8 @@ var folder: String = ""
 ## Events in time order (stable), AssignObjectPrefab entries apart.
 var events: Array[Event] = []
 var object_prefabs: Array[ObjectPrefab] = []
+## Blits, screen textures, cameras and camera properties (maps/vivify_post.gd).
+var post: VivifyPost = null
 ## What is not played: "Blit" -> 1, "AssignObjectPrefab saber" -> 2, ...
 var skipped: Dictionary = {}
 ## Set by game/vivify/bundle.gd once the bundle is read: the content/model.gd, or null with `problem`.
@@ -120,10 +121,12 @@ static func read(raw_events: Variant, beatmap: Beatmap, folder_: String, checksu
 	vivify._points = points
 	for i in beatmap.track_names.size():
 		vivify._track_index[beatmap.track_names[i]] = i
+	vivify.post = VivifyPost.new(vivify._seconds, vivify._beat_seconds, vivify._tracks, vivify._skip)
 	if raw_events is Array:
 		for item: Variant in raw_events:
 			if item is Dictionary:
 				vivify._read_event(item)
+	vivify.post.seal()
 	vivify.events.sort_custom(func(a: Event, b: Event) -> bool: return a.time < b.time)
 	return vivify
 
@@ -199,9 +202,28 @@ func _read_event(raw: Dictionary) -> void:
 			_set_properties(Kind.GLOBAL, data, beat)
 		"AssignObjectPrefab":
 			_assign_prefab(data, beat)
+		"SetRenderingSettings":
+			var settings := VivifyPost.rendering_settings(data, _skip)
+			if not settings.is_empty():
+				var global: Dictionary = data.duplicate()
+				global["properties"] = settings
+				_set_properties(Kind.GLOBAL, global, beat)
 		_:
-			if UNPLAYED.has(type):
+			if post.read(type, data, beat):
+				# A Blit's properties are set on its material over its duration (ApplyPostProcessing.cs).
+				if type == "Blit" and data.get("asset") is String and data.get("properties") is Array:
+					_set_properties(Kind.MATERIAL, data, beat)
+			elif UNPLAYED.has(type):
 				_skip(type)
+
+
+func _seconds(beat: float) -> float:
+	return _tempo.seconds(beat) if _tempo != null else beat
+
+
+## A length in beats at `beat` as seconds: Vivify divides by the BPM where the event fires.
+func _beat_seconds(beat: float, beats: float) -> float:
+	return 60.0 * beats / _tempo.bpm_at(beat) if _tempo != null else beats
 
 
 func _event(kind: int, beat: float) -> Event:
