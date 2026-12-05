@@ -988,15 +988,19 @@ Kenbu's own look; nothing is taken from any other game:
 
 `world.gd` is Kenbu's own world (built by `main.gd`), with an idle menu look and a song look.
 Nothing in it copies another game's environments; map lighting data drives Kenbu's own lights.
-- The player stands on a raised stand (`Stand`, `game/env/stand.gdshader`): a dark block 4.4 x 3.2 m
-  whose top is y = 0, the player's feet, reaching down to the ground `GROUND_DROP` (3 m) below,
-  where the floor, the standing blades and the ground strips are. In play a runway deck of the same
+- The player stands on a raised stand (`Stand`, `game/env/stand.gdshader`): a column 4.4 x 3.2 m
+  whose top is y = 0, the player's feet, reaching down to the ground `GROUND_DROP` (10 m) below,
+  where the floor, the standing blades and the ground strips are. Its top is a lit deck, lighter
+  than the ground, whose grid is drawn at `FLOOR_GRID` (0.65) of its strength; its upright edges
+  carry a line fading down the drop. At 3 m, with the same grid on the top and the ground, it read
+  from the eyes as a mat on one floor and from behind as a low crate. In play a runway deck of the same
   look runs from the stand's front edge down the lanes (`game/track.gd`, under the track so it turns
   with rotated lanes). Both are on the platform layer and in the `kenbu_platform` group, so a Chroma
   map that removes the player's place and a custom platform's `hideDefaultPlatform` /
-  `hideHighway` hide them. The drop is Kenbu's choice, in the range BeatMods platforms put their
-  ground at (most at 0 to 3.5 m below the player's feet); a custom platform is placed with its own
-  y = 0 at the same feet (see Platforms).
+  `hideHighway` hide them. The drop is Kenbu's choice, below where BeatMods platforms put their
+  ground (most at 0 to 3.5 m below the player's feet), so their floors stand above Kenbu's ground
+  rather than through it; a custom platform is placed with its own y = 0 at the same feet (see
+  Platforms).
 - `func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, options: Dictionary) -> void`:
   `song_time` returns the current song time in seconds (`game.song_time`); `options` is the
   game's options (`reduce_flashing: bool`, `song_length: float` in seconds). `game.gd` calls it from
@@ -1207,7 +1211,7 @@ cite the classes they follow.
   glow fades below the horizon as above it (`sky.gdshader` `open_below`).
 - Not reproduced: the game's models (stand-in shapes, sizes and beam axes are Kenbu's); scale-only
   or track-only commands on a light rig; moves of spectrograms; fog other than on or off; geometry
-  more than `GROUND_DROP` (3 m) below the player's feet, which the ground hides, or inside the stand;
+  more than `GROUND_DROP` (10 m) below the player's feet, which the ground hides, or inside the stand;
   stand-in lasers and rings that turn; parts hidden one by one (a command on one numbered object of
   a rig hides the whole part or nothing).
 - `tools/chroma_shot.gd` renders a map's environment at chosen song times;

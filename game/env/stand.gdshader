@@ -40,7 +40,12 @@ void fragment() {
 	vec2 seam_at = abs(fract(local.xz / seam + 0.5) - 0.5) * seam;
 	vec2 seam_w = max(fwidth(local.xz), vec2(0.0001));
 	vec2 seams = (1.0 - min(seam_at / (seam_w * 1.5), 1.0)) * clamp(0.02 / seam_w, 0.0, 1.0);
-	vec3 top_face = base + (line * 0.5 + glow * 0.1) * max(seams.x, seams.y);
-	vec3 side_face = base * 0.8 + line * 0.7 * exp(-below * 1.5);
-	ALBEDO = mix(side_face, top_face, top) + rim_color * rim;
+	// The top is a lit deck, lighter than the ground far below, which has the grid.
+	vec3 top_face = base + line * 0.25 + glow * 0.04 + (line * 0.5 + glow * 0.1) * max(seams.x, seams.y);
+	// Each upright edge carries a line that fades down the drop, so a tall stand reads as a column
+	// over open space from the eyes and from behind.
+	float across = abs(normal_local.x) > 0.5 ? to_edge.y : to_edge.x;
+	float edge = (1.0 - smoothstep(0.0, rim_width * 2.0, across)) * exp(-below * 0.12);
+	vec3 side_face = base * 0.8 + line * (0.7 * exp(-below * 1.5) + 0.25 * exp(-below * 0.2));
+	ALBEDO = mix(side_face + rim_color * 0.8 * edge, top_face, top) + rim_color * rim;
 }

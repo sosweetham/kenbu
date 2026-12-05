@@ -12,6 +12,9 @@ uniform vec3 base : source_color = vec3(0.005, 0.006, 0.014);
 uniform vec3 line : source_color = vec3(0.03, 0.04, 0.12);
 uniform vec3 haze : source_color = vec3(0.04, 0.05, 0.12);
 uniform vec2 cell = vec2(1.2, 2.4);
+// The grid's strength: the ground lies far below the stand (game/world.gd GROUND_DROP) and is dimmer
+// than its lit top, so the drop reads.
+uniform float grid = 1.0;
 uniform float blades_x = 11.0;
 uniform float pulse = 0.0;
 uniform float ripple = 0.0;
@@ -34,7 +37,7 @@ void fragment() {
 	float along_track = exp(-abs(p.x) / 4.0);
 	vec3 glow = ground.rgb * ground.a;
 	vec3 col = base;
-	col += (line + glow * along_track * 0.3) * (lines.x + lines.y * 0.5);
+	col += (line + glow * along_track * 0.3) * (lines.x + lines.y * 0.5) * grid;
 	col += glow * 0.014 * exp(-abs(p.x) / 2.5);
 	// Squares are written out: pow() is undefined for a negative base (GLSL 4.60 spec, 8.2).
 	float to_left = (p.x + blades_x) / 5.0;

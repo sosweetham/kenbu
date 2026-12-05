@@ -76,9 +76,10 @@ const KEY_ENERGY: float = 0.8
 const DOME_RADIUS: float = 460.0
 const FLOOR_SIZE: float = 1000.0
 ## The player stands on a raised stand with the ground this far below its top (y = 0, the player's
-## feet), so the world reads as played from a tower over open ground rather than standing on it. A
-## custom platform (content/platforms/) is laid with its y = 0 on the stand's top, as it was authored.
-const GROUND_DROP: float = 3.0
+## feet), so the world reads as played from a tower over open ground rather than standing on it; at
+## 3 m it read as a mat on the floor. A custom platform (content/platforms/) is laid with its y = 0
+## on the stand's top, as it was authored.
+const GROUND_DROP: float = 10.0
 ## The stand: a block STAND_SIZE across around the player, reaching down to the ground, wide and deep
 ## enough for the avatar shown beside the menu (avatar/showroom.gd) to stand on it too; its middle is
 ## STAND_AT_Z, a little ahead of the player, towards the menu.
@@ -86,6 +87,7 @@ const STAND_SIZE := Vector3(4.4, GROUND_DROP, 3.2)
 const STAND_AT_Z: float = -0.6
 const FLOOR_BASE := Color("#06070f")
 const FLOOR_LINE := Color("#1c2450")
+const FLOOR_GRID: float = 0.65
 ## One grid cell in metres: two lanes wide and twice as long, so lines run under game/track.gd's
 ## middle divider and outer rails.
 const CELL := Vector2(2.0 * Space.LANE, 4.0 * Space.LANE)
@@ -721,6 +723,7 @@ func _build_floor() -> void:
 	_floor.set_shader_parameter(&"line", FLOOR_LINE)
 	_floor.set_shader_parameter(&"haze", HAZE)
 	_floor.set_shader_parameter(&"cell", CELL)
+	_floor.set_shader_parameter(&"grid", FLOOR_GRID)
 	_floor.set_shader_parameter(&"blades_x", BLADES_X)
 	_floor_part = _add("Floor", mesh, _floor, Vector3(0.0, -GROUND_DROP, 0.0))
 
