@@ -1266,9 +1266,11 @@ Models come from BeatMods (beatmods.com, which
 absorbed ModelSaber): `.saber`, `.whacker`, `.bloq`, `.pixie`, `.plat`, `.avatar`, all Unity
 AssetBundles (UnityFS, LZMA/LZ4, type trees present, D3D11-only shaders). Kenbu reads them itself
 and rebuilds what each Beat Saber mod does with them; it never redistributes them. Built: the
-importer and the loader, which import and draw any of them (`tools/content_shot.gd`). Not built
-yet: using them in play (saber colours and trails, note and wall swaps, platform events, an
-imported avatar on the player's body; the player's body is Kenbu's default avatar).
+importer and the loader, which import and draw any of them (`tools/content_shot.gd`), and their
+use in play for every kind but platforms: custom sabers with their trails and events, note sets
+and walls (the Models page below), and an imported avatar worn as the player's body in place of
+Kenbu's default one (see Avatar). Not built yet: platforms (they install and wait) and their
+events.
 
 ### Content (`tools/kenbu-import/`, `content/`)
 - `tools/kenbu-import/`: a Rust command-line importer (its own UnityFS reader, a vendored and
@@ -1434,8 +1436,9 @@ unless one is picked, and Kenbu's blades stay the default.
   gets goes into use as soon as it is installed. Using a model
   writes `saber_model`, `note_model` or `wall_model` in `ui/settings.gd` (section `[models]`,
   with `note_size`, `notes_headset_only` and `wall_frame`); `Settings.game_options` hands the
-  play `saber_dir`, `note_dir` and `wall_dir`. Avatars and platforms install but cannot be used
-  yet.
+  play `saber_dir`, `note_dir` and `wall_dir`. Using an avatar writes `avatar_model`, which
+  `main.gd` puts on between songs (`use_avatar`, `_follow_avatar_choice`; see Avatar). Platforms
+  install but cannot be used yet.
 - `tools/models_play.gd` runs the whole path against beatmods.com and then an autoplay with the
   models; `tools/models_shot.gd`, `sabers_shot.gd`, `notes_shot.gd` and `shader_shot.gd` render
   the page and models beside their BeatMods previews. Their output shows third-party work and
