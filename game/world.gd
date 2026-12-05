@@ -1,9 +1,11 @@
-## Kenbu's world: a night of still dark ground under an eclipsed moon. Around the runway stand its
-## light groups (game/env/lights.gd): two fans of light behind the moon, the halo arcs around it,
-## blades of light standing left and right, the glow of the ground and the horizon, floating shards
-## and the aurora. Idle, they breathe slowly in Kenbu's palette; during a song they play the map's
-## light events (or Kenbu's own show when the map has none), pulse on the beat and move with the
-## music's spectrum. docs/ARCHITECTURE.md, "Environment".
+## Kenbu's world: a night of still dark ground under an eclipsed moon, looked down on from a stand
+## raised above it (a play's runway deck runs out from the stand: game/track.gd). Around the runway
+## stand its light groups (game/env/lights.gd): two fans of light behind the moon, the halo arcs
+## around it, blades of light standing left and right, the glow of the ground and the horizon,
+## floating shards and the aurora. Idle, they breathe slowly in Kenbu's palette; during a song they
+## play the map's light events (or Kenbu's own show when the map has none), pulse on the beat and
+## move with the music's spectrum. A BeatMods platform may stand in it (`set_platform`).
+## docs/ARCHITECTURE.md, "Environment" and "Platforms".
 extends Node3D
 
 const Beatmap = preload("res://maps/beatmap.gd")
@@ -26,11 +28,33 @@ const SHARD_SHADER: Shader = preload("res://game/env/shard.gdshader")
 const MOTES_SHADER: Shader = preload("res://game/env/motes.gdshader")
 const HALO_SHADER: Shader = preload("res://game/env/halo.gdshader")
 const STRIP_SHADER: Shader = preload("res://game/env/strip.gdshader")
+const STAND_SHADER: Shader = preload("res://game/env/stand.gdshader")
 const LightIds = preload("res://game/env/light_ids.gd")
 const ChromaLights = preload("res://game/env/chroma_lights.gd")
 const LightBoxes = preload("res://game/env/light_boxes.gd")
 
 const GROUP: StringName = &"kenbu_world"
+## The player's place: the stand, the runway deck and game/track.gd's rails, which a Chroma map
+## (game/chroma/stage.gd) or a custom platform may hide.
+const PLATFORM_GROUP: StringName = &"kenbu_platform"
+## The parts of this world a custom platform's hide flags hide (content/platforms/platform.gd
+## HIDE_FLAGS), each standing in for the game's parts of the same role (CustomPlatforms'
+## EnvironmentHider): the stand for the player's place, the shards for its towers and back columns,
+## the fans for its back and double lasers, the standing blades for its rotating lasers, the ground
+## strips for its track lights, the halo for its big rings. `hideHighway` hides the play's runway
+## (PLATFORM_GROUP but the stand) and `hideEQVisualizer` stills the music reaction; Kenbu has no small
+## rings to hide.
+const PLATFORM_HIDES: Dictionary = {
+	"hideDefaultPlatform": [&"Stand"],
+	"hideTowers": [&"ShardsLeft", &"ShardsRight"],
+	"hideBackColumns": [&"ShardsLeft", &"ShardsRight"],
+	"hideBackLasers": [&"Fans"],
+	"hideDoubleColorLasers": [&"Fans"],
+	"hideDoubleLasers": [&"Fans"],
+	"hideRotatingLasers": [&"BladesLeft", &"BladesRight"],
+	"hideTrackLights": [&"Strips"],
+	"hideBigRings": [&"Halo"],
+}
 
 const BACKGROUND := Color("#0b0e1a")
 const ZENITH := Color("#05060f")
@@ -45,6 +69,15 @@ const KEY_ENERGY: float = 0.8
 ## Inside xr/rig.gd's far plane (600 m).
 const DOME_RADIUS: float = 460.0
 const FLOOR_SIZE: float = 1000.0
+## The player stands on a raised stand with the ground this far below its top (y = 0, the player's
+## feet), so the world reads as played from a tower over open ground rather than standing on it. A
+## custom platform (content/platforms/) is laid with its y = 0 on the stand's top, as it was authored.
+const GROUND_DROP: float = 3.0
+## The stand: a block STAND_SIZE across around the player, reaching down to the ground, wide and deep
+## enough for the avatar shown beside the menu (avatar/showroom.gd) to stand on it too; its middle is
+## STAND_AT_Z, a little ahead of the player, towards the menu.
+const STAND_SIZE := Vector3(4.4, GROUND_DROP, 3.2)
+const STAND_AT_Z: float = -0.6
 const FLOOR_BASE := Color("#06070f")
 const FLOOR_LINE := Color("#1c2450")
 ## One grid cell in metres: two lanes wide and twice as long, so lines run under game/track.gd's
@@ -145,6 +178,12 @@ var spectrum: Spectrum = Spectrum.new()
 ## How much of the music the scenery moves with, 0..1. A Chroma map that removes the game's
 ## spectrograms stills it for the song (game/chroma/stage.gd).
 var music_reaction: float = 1.0
+## The custom platform standing in the world (content/platforms/platform.gd), null for none.
+var platform: Node3D = null
+## World parts the platform hides, by name.
+var _platform_hidden: Dictionary = {}
+## The play's runway parts the platform's hideHighway hid.
+var _highway_hidden: Array[Node3D] = []
 
 var _lights: Lights = null
 ## The song's Chroma environment, when its map asks for one.
@@ -188,6 +227,7 @@ var _blades_right: ShaderMaterial
 var _shards_left: ShaderMaterial
 var _shards_right: ShaderMaterial
 var _motes: ShaderMaterial
+var _stand: ShaderMaterial
 var _floor_part: MeshInstance3D
 var _halo: MultiMeshInstance3D
 var _strips: MultiMeshInstance3D
@@ -231,6 +271,7 @@ func _init() -> void:
 	_build_light()
 	_build_sky()
 	_build_floor()
+	_build_stand()
 	_build_moon()
 	_build_fans()
 	_blades_left = _build_blades(-1.0)
@@ -270,10 +311,12 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 	_lights.setup(events, boosts, Palette.lights(difficulty), _reduce_flashing)
 	# A map that builds or re-lays its world plays the lights it wrote, however few.
 	_auto_show = not _lights.has_lights() and not (ChromaStage.wanted(beatmap) and not events.is_empty())
+	var played: Array = events
 	if _auto_show:
 		_lights = Lights.new()
 		var length := float(options.get("song_length", 0.0))
-		_lights.setup(AutoShow.events(beatmap, length), boosts, Palette.lights(difficulty), _reduce_flashing)
+		played = AutoShow.events(beatmap, length)
+		_lights.setup(played, boosts, Palette.lights(difficulty), _reduce_flashing)
 	for g in Lights.Group.COUNT:
 		_follow[g] = -1
 		var other: int = FOLLOWS.get(g, -1)
@@ -293,6 +336,13 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 		_stage.light_source = _lights.slot_color
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
+	_apply_platform_hides()
+	if platform != null:
+		var wall := Palette.wall(difficulty) if difficulty != null else Palette.VEIL
+		var typed_boosts: Array[Vector2] = []
+		typed_boosts.assign(boosts)
+		platform.call(&"begin_song", played, typed_boosts,
+			PackedColorArray([Palette.blade(difficulty, 0), Palette.blade(difficulty, 1), wall]))
 
 
 ## Back to the idle look.
@@ -301,6 +351,9 @@ func end_song() -> void:
 	_drop_tasks()
 	if _lights != null and _lights.plays_lights():
 		_lay_lights(null)
+	if platform != null:
+		platform.call(&"end_song")
+	_apply_platform_hides()
 	_beatmap = null
 	_difficulty = null
 	_lights = null
@@ -328,6 +381,76 @@ func part(part_name: StringName) -> Node:
 	return get_node_or_null(NodePath(part_name))
 
 
+## Stands `next` (content/platforms/platform.gd, built from a loaded model) in the world in place of
+## the platform there, or none for Kenbu's own stand alone; the parts its hide flags name are hidden
+## until another takes its place. Between songs only: a song keeps the platform it started with.
+func set_platform(next: Node3D) -> void:
+	if platform == next:
+		return
+	if platform != null:
+		remove_child(platform)
+		platform.queue_free()
+	platform = next
+	if platform != null:
+		add_child(platform)
+	spectrum.with_bands = platform != null and bool(platform.call(&"wants_bands"))
+	_apply_platform_hides()
+
+
+## The play's score (game/score.gd) for the platform's EventManager, null when the play ends.
+func watch_score(score: RefCounted) -> void:
+	if platform != null:
+		(platform.get(&"events") as RefCounted).call(&"watch", score)
+
+
+## Raises one of the platform's EventManager events (OnLevelFinish, OnLevelFail, ...).
+func raise_platform_event(event: String) -> void:
+	if platform != null:
+		(platform.get(&"events") as RefCounted).call(&"raise", event)
+
+
+## Hides what the platform's flags name and shows again what it no longer does; the moon's halo arcs
+## are the big rings too.
+func _apply_platform_hides() -> void:
+	var hides: PackedStringArray = platform.get(&"hides") if platform != null else PackedStringArray()
+	var hidden: Dictionary = {}
+	for flag in hides:
+		for part_name: StringName in PLATFORM_HIDES.get(flag, []):
+			hidden[part_name] = true
+	for part_name: StringName in _platform_hidden:
+		if not hidden.has(part_name):
+			var node := part(part_name) as Node3D
+			if node != null:
+				node.visible = _shown_alone(part_name)
+	for part_name: StringName in hidden:
+		var node := part(part_name) as Node3D
+		if node != null:
+			node.visible = false
+	_platform_hidden = hidden
+	var chroma := _lights != null and _lights.plays_lights()
+	_moon.set_shader_parameter(&"arcs", 0.0 if chroma or hidden.has(&"Halo") else 1.0)
+	for node in _highway_hidden:
+		if is_instance_valid(node):
+			node.visible = true
+	_highway_hidden.clear()
+	if hides.has("hideHighway") and is_inside_tree():
+		for node: Node in get_tree().get_nodes_in_group(PLATFORM_GROUP):
+			if node is Node3D and node.name != &"Stand" and (node as Node3D).visible:
+				(node as Node3D).visible = false
+				_highway_hidden.append(node)
+
+
+## Whether a part a platform hid shows once it no longer does: the halo and the strips only while a
+## Chroma map lays them out.
+func _shown_alone(part_name: StringName) -> bool:
+	match part_name:
+		&"Halo":
+			return _halo.multimesh.instance_count > 0
+		&"Strips":
+			return _strips.multimesh.instance_count > 0
+	return true
+
+
 func _end_stage() -> void:
 	if _stage != null and is_instance_valid(_stage):
 		_stage.finish()
@@ -348,8 +471,9 @@ func _process(delta: float) -> void:
 	_clock += delta
 	spectrum.update(delta)
 	var step := delta
+	var t := 0.0
 	if _lights != null and _song_time.is_valid():
-		var t := float(_song_time.call())
+		t = float(_song_time.call())
 		step = clampf(t - _last_song_time, 0.0, Lights.LONGEST_STEP) if _last_song_time > -INF else 0.0
 		_last_song_time = t
 		if _box_task >= 0 and WorkerThreadPool.is_task_completed(_box_task):
@@ -365,6 +489,8 @@ func _process(delta: float) -> void:
 	_move(step)
 	_mix_colors()
 	_apply()
+	if platform != null:
+		platform.call(&"advance", t, shown, spectrum.bands)
 
 
 func _follow_beat(t: float) -> void:
@@ -446,7 +572,8 @@ func _apply() -> void:
 	var left := shown[Lights.Group.BLADES_LEFT]
 	var right := shown[Lights.Group.BLADES_RIGHT]
 	# Light that beats with the music flashes like any other.
-	var react := (SOFT_PULSE if _reduce_flashing else 1.0) * music_reaction
+	var stilled := platform != null and (platform.get(&"hides") as PackedStringArray).has("hideEQVisualizer")
+	var react := (SOFT_PULSE if _reduce_flashing else 1.0) * music_reaction * (0.0 if stilled else 1.0)
 	var bass := spectrum.bass * react
 	var mids := spectrum.mids * react
 	var treble := spectrum.treble * react
@@ -456,6 +583,7 @@ func _apply() -> void:
 	_sky.set_shader_parameter(&"treble", treble)
 	_sky.set_shader_parameter(&"open_below", 0.0 if _floor_part.visible else 1.0)
 	_floor.set_shader_parameter(&"ground", ground)
+	_stand.set_shader_parameter(&"ground", ground)
 	_floor.set_shader_parameter(&"left", left)
 	_floor.set_shader_parameter(&"right", right)
 	_floor.set_shader_parameter(&"moon", halo)
@@ -546,7 +674,27 @@ func _build_floor() -> void:
 	_floor.set_shader_parameter(&"haze", HAZE)
 	_floor.set_shader_parameter(&"cell", CELL)
 	_floor.set_shader_parameter(&"blades_x", BLADES_X)
-	_floor_part = _add("Floor", mesh, _floor, Vector3.ZERO)
+	_floor_part = _add("Floor", mesh, _floor, Vector3(0.0, -GROUND_DROP, 0.0))
+
+
+## The player's stand (stand.gdshader), on the PLATFORM layer and in PLATFORM_GROUP.
+func _build_stand() -> void:
+	_stand = slab_material(STAND_SIZE, Vector2(1.0, 1.0))
+	var mesh := BoxMesh.new()
+	mesh.size = STAND_SIZE
+	var node := _add("Stand", mesh, _stand, Vector3(0.0, -STAND_SIZE.y * 0.5, STAND_AT_Z))
+	node.layers = Layers.PLATFORM
+	node.add_to_group(PLATFORM_GROUP)
+
+
+## A stand.gdshader material for a box `size` across with rims on the edges `rims` names.
+static func slab_material(size: Vector3, rims: Vector2) -> ShaderMaterial:
+	var material := _material(STAND_SHADER)
+	material.set_shader_parameter(&"size", size)
+	material.set_shader_parameter(&"base", FLOOR_BASE)
+	material.set_shader_parameter(&"line", FLOOR_LINE)
+	material.set_shader_parameter(&"rims", rims)
+	return material
 
 
 func _build_moon() -> void:
@@ -624,7 +772,7 @@ func _lay_blades(side: float, lights: int) -> void:
 	slots.resize(count if lights > 1 else 0)
 	for i in count:
 		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY,
-			Vector3(BLADES_X * side, 0.0, BLADES_FIRST_Z - spacing * float(i))))
+			Vector3(BLADES_X * side, -GROUND_DROP, BLADES_FIRST_Z - spacing * float(i))))
 		multimesh.set_instance_custom_data(i, Color(0.0, -side, float(i), 0.0))
 		multimesh.set_instance_color(i, WHOLE)
 		if lights > 1:
@@ -778,8 +926,8 @@ func _lay_lights(lights: Lights) -> void:
 	_lay_panels(lights if chroma else null)
 	for material: ShaderMaterial in [_blades_left, _blades_right]:
 		material.set_shader_parameter(&"wave", 1.0 if chroma else BLADE_WAVE)
-	_moon.set_shader_parameter(&"arcs", 0.0 if chroma else 1.0)
 	_laser_restarts.fill(-1)
+	_apply_platform_hides()
 
 
 ## The halo's rings, `rings` of four quarter arcs (arc a is ring a / 4, quarter a % 4), for `lights`
@@ -817,7 +965,8 @@ func _lay_strips(lights: int) -> void:
 	for side in 2:
 		for row in rows:
 			var index := side * rows + row
-			var at := Vector3((STRIP_INNER + STRIP_LENGTH * 0.5) * (-1.0 if side == 0 else 1.0), STRIP_RISE,
+			var at := Vector3((STRIP_INNER + STRIP_LENGTH * 0.5) * (-1.0 if side == 0 else 1.0),
+				STRIP_RISE - GROUND_DROP,
 				STRIP_FIRST_Z - float(row) * pitch)
 			multimesh.set_instance_transform(index,
 				Transform3D(Basis.from_scale(Vector3(STRIP_LENGTH, STRIP_HEIGHT, 1.0)), at))

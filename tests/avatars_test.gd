@@ -995,8 +995,8 @@ func _check_toggles(avatar: Node3D, component: DynamicBone, bones: PackedInt32Ar
 	var index := dynamic_bones._component[dynamic_bones.components.find(component)]
 	var events: Events = avatar.extras.events
 	var switch := func(on: bool) -> Array:
-		return events._compile({"m_PersistentCalls": {"m_Calls": [{"m_Target": {"node": component.owner_index, "component": index},
-			"m_MethodName": "set_enabled", "m_Arguments": {"m_BoolArgument": 1 if on else 0}, "m_CallState": 2}]}}, {}, "test")
+		return events.compile({"m_PersistentCalls": {"m_Calls": [{"m_Target": {"node": component.owner_index, "component": index},
+			"m_MethodName": "set_enabled", "m_Arguments": {"m_BoolArgument": 1 if on else 0}, "m_CallState": 2}]}}, "test")
 	var off: Array = switch.call(false)
 	var on: Array = switch.call(true)
 	_expect(off.size() == 1 and int(off[0][0]) == Events.Kind.BEHAVIOUR_ENABLED and int(off[0][1]) == index and not bool(off[0][2]),

@@ -96,7 +96,8 @@ to run wherever Godot and OpenXR run.
   though BeatMods lists none at present), with search, tags, sorting and previews. **Get**
   downloads and converts a model, and **Use** puts it in your next play.
 - Custom sabers (`.saber`, `.whacker`) with their trails, colours and events; note sets (`.bloq`);
-  walls (`.pixie`). Kenbu's own blades, notes and walls stay the default.
+  walls (`.pixie`); platforms (`.plat`) with their lights, rings, spectrograms and events, in the
+  menus and in play. Kenbu's own blades, notes, walls and raised stand stay the default.
 - Kenbu converts each model on your machine with two command-line tools of its own, written in
   Rust: `kenbu-import` (Unity asset bundles to glTF, textures and a JSON description) and
   `kenbu-shader` (the models' compiled Direct3D 11 shaders to Godot shaders).
@@ -110,7 +111,7 @@ to run wherever Godot and OpenXR run.
 | Noodle Extensions, 360 and 90 degree rotation | The newest part; tried in the desktop preview only. |
 | Custom sabers, note sets and walls | Work in the desktop preview; not yet tried in a headset. Animations, particle systems and sounds inside models are not played, and shader stages Godot cannot express are approximated. |
 | Avatar and body calibration | Checked in the desktop preview and against recorded play. Known issues are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). |
-| Avatars and platforms from BeatMods | Avatars can be used as your body, with known issues. Platforms: download only. |
+| Avatars and platforms from BeatMods | Avatars can be used as your body, with known issues. Platforms stand in place of Kenbu's stand in the menus and in play; animations and particles inside them are not played. |
 | Vivify | Not supported. A map that needs it plays with its Chroma and Noodle parts. |
 
 Known issues and gaps are listed part by part in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

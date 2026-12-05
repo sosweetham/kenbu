@@ -56,6 +56,7 @@ const MODEL_ROWS: Array = [
 	["saber", "swords", "Sabers", "Kenbu's blades"],
 	["note", "box", "Notes", "Kenbu's notes"],
 	["wall", "brick-wall", "Walls", "Kenbu's walls"],
+	["platform", "land-plot", "Platform", "Kenbu's stand"],
 ]
 const AVATAR_ABOUT: String = ("The body this window shows: Kenbu's own, or an avatar installed from "
 	+ "BeatMods. It changes between songs.")

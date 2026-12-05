@@ -36,23 +36,27 @@ var calls: Dictionary = {}
 var filters: Array = []
 ## Calls that are only logged, logged once.
 var logged: Dictionary = {}
+## What the log names the model as ("Avatar", "Platform").
+var label: String = "Avatar"
 
 var _score: RefCounted = null
 var _hits: int = 0
 var _combo: int = 0
 var _multiplier: int = 1
+## Component index of a renderer -> its index in the sidecar's renderers.
+var _renderer_of: Dictionary = {}
 
 
 func setup(model_: Model) -> void:
 	model = model_
 	calls.clear()
 	filters.clear()
-	var renderer_of: Dictionary = {}
+	_renderer_of.clear()
 	var records: Array = model.sidecar.get("renderers", [])
 	for i in records.size():
 		var component: Variant = (records[i] as Dictionary).get("component")
 		if component != null:
-			renderer_of[int(component)] = i
+			_renderer_of[int(component)] = i
 	var list: Array = model.sidecar.get("components", [])
 	for index in list.size():
 		var component: Dictionary = list[index]
@@ -60,7 +64,7 @@ func setup(model_: Model) -> void:
 		var fields: Dictionary = component.get("fields") if component.get("fields") is Dictionary else {}
 		if cls.ends_with("EventManager"):
 			for event: String in fields:
-				var compiled := _compile(fields[event], renderer_of, cls + "." + event)
+				var compiled := compile(fields[event], cls + "." + event)
 				if not compiled.is_empty():
 					var existing: Array = calls.get(event, [])
 					existing.append_array(compiled)
@@ -68,7 +72,7 @@ func setup(model_: Model) -> void:
 		elif cls.ends_with(FILTER_EVERY) or cls.ends_with(FILTER_REACHED):
 			var every := cls.ends_with(FILTER_EVERY)
 			var number := int(fields.get("ComboStep" if every else "ComboTarget", 0))
-			var compiled := _compile(fields.get("NthComboReached"), renderer_of, cls + ".NthComboReached")
+			var compiled := compile(fields.get("NthComboReached"), cls + ".NthComboReached")
 			if number > 0 and not compiled.is_empty():
 				filters.append([number, every, compiled])
 
@@ -91,14 +95,12 @@ func count() -> Vector2i:
 ## Runs the calls of `event` (an EventManager field name); OnComboChanged also runs the filters.
 func raise(event: String, combo: int = 0) -> void:
 	if calls.has(event):
-		for call: Array in calls[event]:
-			_run(call)
+		run(calls[event])
 	if event == "OnComboChanged":
 		for filter: Array in filters:
 			var number: int = filter[0]
 			if combo > 0 and ((combo % number == 0) if filter[1] else combo == number):
-				for call: Array in filter[2]:
-					_run(call)
+				run(filter[2])
 
 
 ## Follows a play's game/score.gd (null to stop): its good cuts, combo and multiplier.
@@ -129,6 +131,12 @@ func update() -> void:
 	_multiplier = multiplier
 
 
+## Runs calls `compile` made, in order.
+func run(compiled: Array) -> void:
+	for call: Array in compiled:
+		_run(call)
+
+
 func _run(call: Array) -> void:
 	match int(call[0]):
 		Kind.SET_ACTIVE:
@@ -144,11 +152,12 @@ func _run(call: Array) -> void:
 		Kind.LOG:
 			if not logged.has(call[1]):
 				logged[call[1]] = true
-				print("Avatar event left out: ", call[1])
+				print("%s event left out: %s" % [label, call[1]])
 
 
-## A serialized UnityEvent's persistent calls as [Kind, target, value].
-func _compile(event: Variant, renderer_of: Dictionary, label: String) -> Array:
+## A serialized UnityEvent's persistent calls as [Kind, target, value]; `where` names the event in
+## the log. Needs `setup` first.
+func compile(event: Variant, where: String) -> Array:
 	var out: Array = []
 	if not event is Dictionary:
 		return out
@@ -165,7 +174,7 @@ func _compile(event: Variant, renderer_of: Dictionary, label: String) -> Array:
 		var on := int(arguments.get("m_BoolArgument", 0)) != 0
 		var node := int(target.get("node", -1)) if target.get("node") != null else -1
 		var component := int(target.get("component", -1)) if target.get("component") != null else -1
-		var renderer := int(renderer_of.get(component, -1))
+		var renderer := int(_renderer_of.get(component, -1))
 		if method == "SetActive" and node >= 0:
 			out.append([Kind.SET_ACTIVE, node, on])
 		elif method == "set_enabled" and renderer >= 0:
@@ -176,7 +185,7 @@ func _compile(event: Variant, renderer_of: Dictionary, label: String) -> Array:
 			out.append([Kind.MATERIAL, renderer, _material(arguments)])
 		else:
 			var cls := String(model.component(component).get("class", "GameObject")) if component >= 0 else "GameObject"
-			out.append([Kind.LOG, "%s: %s.%s" % [label, cls, method], null])
+			out.append([Kind.LOG, "%s: %s.%s" % [where, cls, method], null])
 	return out
 
 

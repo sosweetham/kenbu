@@ -433,7 +433,7 @@ func _check_helpers() -> void:
 	_expect(Client.kind_of("saber_whacker") == "saber" and Client.kind_of("note_bloq") == "note"
 		and Client.kind_of("wall_pixie") == "wall" and Client.kind_of("sound_ogg") == ""
 		and Client.is_usable("saber") and Client.is_usable("wall") and Client.is_usable("avatar")
-		and not Client.is_usable("platform"), "kinds are wrong")
+		and Client.is_usable("platform"), "kinds are wrong")
 	_expect(Client.size_text(85421) == "83 KB" and Client.size_text(1437247) == "1.4 MB"
 		and Client.size_text(94 << 20) == "94.0 MB" and Client.size_text(300 << 20) == "300 MB"
 		and Client.size_text(10) == "1 KB", "size_text is wrong")
@@ -1766,8 +1766,9 @@ func _check_tab() -> void:
 	tab.select_card(tab.cards()[1])
 	_expect(tab.previewed_avatar() == Tab.NO_AVATAR, "an avatar that is not installed is previewed")
 	tab.show_kind("platform")
-	await _wait(func() -> bool: return tab.cards().size() == 3)
-	_expect(tab.banner_text().contains("platforms") and tab.cards()[0].title() == "Mirror Tunnel (Rainy)", "the platforms page is wrong")
+	await _wait(func() -> bool: return tab.cards().size() == 4)
+	_expect(tab.banner_text().is_empty() and tab.cards()[0].title() == "Kenbu's stand"
+		and tab.cards()[1].title() == "Mirror Tunnel (Rainy)", "the platforms page is wrong")
 
 	tab.show_kind("note")
 	await _wait(func() -> bool: return _listed(tab).size() == 8)

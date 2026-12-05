@@ -61,7 +61,7 @@ const API_TYPES: Dictionary = {
 	"avatar": ["avatar_avatar"], "platform": ["platform_plat"],
 }
 ## Kinds the game can show; the others install and wait.
-const USABLE: PackedStringArray = ["saber", "note", "wall", "avatar"]
+const USABLE: PackedStringArray = ["saber", "note", "wall", "avatar", "platform"]
 ## ui/settings.gd properties holding each kind's chosen model (its MD5, "" for Kenbu's own). A
 ## kind whose property the settings lack is kept in this client's own file instead.
 const SETTING_KEYS: Dictionary = {
