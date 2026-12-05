@@ -31,7 +31,8 @@ func clear(tree: SceneTree, frame: int, head: Vector3, pose: Transform3D) -> Tra
 	var nearest := INF
 	var made := false
 	for node in _meshes:
-		if not is_instance_valid(node) or not node.is_visible_in_tree():
+		# DestroyObject takes a prefab out of the tree before this list is collected again.
+		if not is_instance_valid(node) or not node.is_inside_tree() or not node.is_visible_in_tree():
 			continue
 		var place := node.global_transform
 		if not (place * node.get_aabb()).intersects_segment(head, to):

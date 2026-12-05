@@ -393,6 +393,7 @@ fn variants_follow_unitys_keyword_choice() {
         sub(1, &["DIRECTIONAL", "UNITY_SINGLE_PASS_STEREO"]),
         sub(2, &["DIRECTIONAL", "LIGHTPROBE_SH", "_EMISSION"]),
         sub(3, &["DIRECTIONAL", "LIGHTPROBE_SH"]),
+        sub(4, &["DIRECTIONAL", "LIGHTPROBE_SH", "VERTEXLIGHT_ON"]),
     ];
     let asset =
         ShaderAsset { path_id: 1, name: "t".into(), properties: vec![], subshaders: vec![], programs: HashMap::new() };
@@ -403,6 +404,9 @@ fn variants_follow_unitys_keyword_choice() {
     assert_eq!(pick(&["DIRECTIONAL"]), 0, "never the stereo variant");
     // A keyword no variant knows is ignored, as Unity ignores it.
     assert_eq!(pick(&["DIRECTIONAL", "LIGHTPROBE_SH", "_SOMETHING"]), 3);
+    // The base pass as Kenbu draws it: with Unity's four vertex lights where the shader has them.
+    assert_eq!(pick(&["DIRECTIONAL", "LIGHTPROBE_SH", "VERTEXLIGHT_ON"]), 4);
+    assert_eq!(pick(&["DIRECTIONAL", "LIGHTPROBE_SH", "VERTEXLIGHT_ON", "_EMISSION"]), 2);
 }
 
 /// A constant-buffer member: name, type, rows, columns, is-matrix, array size, byte offset.
@@ -505,4 +509,12 @@ fn gles_programs_become_godot_shaders() {
 fn the_eye_index_follows_the_view() {
     assert_eq!(builtins::expression("unity_StereoEyeIndex").as_deref(), Some("int(VIEW_INDEX)"));
     assert!(builtins::expression("_StereoActiveEye").unwrap().contains("VIEW_RIGHT"));
+}
+
+#[test]
+fn vface_stays_true_on_a_mirrored_instance() {
+    let program = "#ifdef VERTEX\n#version 300 es\n\nin highp vec4 in_POSITION0;\nvoid main()\n{\n    gl_Position = in_POSITION0;\n    return;\n}\n\n#endif\n#ifdef FRAGMENT\n#version 300 es\n\nprecision highp float;\nlayout(location = 0) out mediump vec4 SV_Target0;\nvoid main()\n{\n    SV_Target0 = gl_FrontFacing ? vec4(1.0) : vec4(0.0);\n    return;\n}\n\n#endif\n";
+    let c = crate::gles::translate(program, program, "test", &Default::default()).unwrap();
+    assert!(c.contains(&format!("({}) ? vec4(1.0)", builtins::FRONT_FACE)), "{c}");
+    assert!(builtins::FRONT_FACE.contains("determinant(mat3(MODEL_MATRIX)) < 0.0"));
 }

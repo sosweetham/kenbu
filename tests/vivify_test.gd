@@ -26,6 +26,7 @@ const PostEffect = preload("res://game/vivify/post_effect.gd")
 const BlitShader = preload("res://game/vivify/blit_shader.gd")
 const Layers = preload("res://game/layers.gd")
 const ChromaStage = preload("res://game/chroma/stage.gd")
+const Shaders = preload("res://content/shaders.gd")
 
 const EPSILON: float = 0.001
 const CONTENT_DIR: String = "user://vivify_test_content"
@@ -195,7 +196,7 @@ func _check_post_reader() -> void:
 		{"b": 0.5, "t": "SetCameraProperty", "d": {"properties": {"depthTextureMode": ["Depth", "MotionVectors"],
 			"clearFlags": "SolidColor", "backgroundColor": [1.0, 0.0, 0.0], "mainEffect": false}}},
 		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {"ambientIntensity": 2.0,
-			"ambientEquatorColor": [0.5, 0.5, 0.5, 1.0], "skybox": "x"}, "qualitySettings": {"shadows": 1, "nonsense": 2}}},
+			"ambientEquatorColor": [0.5, 0.5, 0.5, 1.0], "skybox": "x"}, "qualitySettings": {"shadows": 1, "nonsense": 2, "pixelLightCount": 2}}},
 	]
 	var v := Vivify.read(events, beatmap, "/nowhere", {}, _points) as Vivify
 	var post := v.post
@@ -247,6 +248,7 @@ func _check_post_reader() -> void:
 			(by_name.get("unity_SHAr", Vector4.ONE) as Vector4).w, 0.0)
 		var equator: Color = by_name.get("unity_AmbientEquator", Color.BLACK)
 		_expect_near("equator colour made linear", equator.r, Color(0.5, 0.5, 0.5).srgb_to_linear().r)
+		_expect_eq("pixelLightCount is played", by_name.get(String(VivifyPost.PIXEL_LIGHT_COUNT)), 2.0)
 	for key: String in ["SetRenderingSettings renderSettings.skybox", "SetRenderingSettings qualitySettings.shadows"]:
 		_expect(v.skipped.has(key), "not played: " + key)
 	_expect(not v.skipped.has("SetRenderingSettings qualitySettings.nonsense"), "keys Vivify ignores are not counted")
@@ -626,6 +628,8 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	VivifyScene.set_look_cutout(note, 0.25, 1.0)
 	scene.give_look(look, 1, note)
 	_check_turret_animators(scene, tempo)
+	_check_turret_mirrored_faces(v, scene)
+	_check_turret_lights(v, scene, tempo)
 	_expect(material != null, "a translated pass reads _Tolerance")
 	if material != null:
 		scene.advance(2.0)
@@ -640,6 +644,60 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	else:
 		scene.finish()
 	holder.free()
+
+
+## Unity keeps VFACE true on the faces it shows of a mirrored renderer; Godot shows them with
+## FRONT_FACING false. The arena ("Main Area") is mirrored, and the Poiyomi passes on it flip their
+## normal on VFACE, so their reading of it must undo the mirror or the arena is lit from behind.
+func _check_turret_mirrored_faces(v: Vivify, scene: VivifyScene) -> void:
+	var arena: Array[Node] = []
+	for i in scene.instance_count():
+		arena.append_array(scene.instance(i).find_children("Main Area", "MeshInstance3D", true, false))
+	_expect(not arena.is_empty(), "the arena mesh is placed")
+	if not arena.is_empty():
+		_expect((arena[0] as Node3D).global_basis.determinant() < 0.0, "the arena is mirrored")
+	var reading := 0
+	var undone := 0
+	for built: Dictionary in (v.model as Model).materials:
+		var m: Material = built.get("material")
+		while m != null:
+			if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
+				var code := (m as ShaderMaterial).shader.code
+				if code.contains("FRONT_FACING"):
+					reading += 1
+					if code.contains("FRONT_FACING != (determinant(mat3(MODEL_MATRIX)) < 0.0)"):
+						undone += 1
+			m = m.next_pass
+	_expect(reading > 0, "the bundle's translated passes read VFACE")
+	_expect_eq("passes reading VFACE that undo a mirrored instance", undone, reading)
+
+
+## Beat Saber draws no pixel lights unless a map asks (pixelLightCount 0): the hall's point lights
+## reach the Poiyomi base passes as Unity's four vertex lights, and no light pass is linked, so the
+## light strips, whose light pass adds their texture once per light, show the texture alone. The
+## bundle's translated passes glow as Beat Saber's bloom adds, without whitening.
+func _check_turret_lights(v: Vivify, scene: VivifyScene, tempo: Tempo) -> void:
+	_expect(scene._slots.is_empty(), "no light passes without pixelLightCount")
+	_expect(not scene._vertex_lit.is_empty(), "base passes read the vertex lights")
+	scene.advance(tempo.seconds(204.0))
+	var lit := 0
+	for k in VivifyScene.VERTEX_LIGHTS:
+		if scene._vertex_colors[k] != Vector4.ZERO:
+			lit += 1
+			_expect(scene._vertex_atten[k] > 0.0, "a vertex light falls off over its range")
+	_expect(lit > 0, "the hall's point lights are vertex lights at 60 s")
+	var scene_glow := 0
+	var other := 0
+	for built: Dictionary in (v.model as Model).materials:
+		var m: Material = built.get("material")
+		if built.get("translated", false) and m is ShaderMaterial:
+			var code := (m as ShaderMaterial).shader.code
+			if code.contains("const float GLOW_ENERGY = %s;" % str(Shaders.SCENE_GLOW_ENERGY)) \
+					and code.contains("const float GLOW_WHITEN = %s;" % str(Shaders.SCENE_GLOW_WHITEN)):
+				scene_glow += 1
+			else:
+				other += 1
+	_expect(scene_glow > 0 and other == 0, "a Vivify bundle glows as Beat Saber's bloom (%d of %d)" % [scene_glow, scene_glow + other])
 
 
 ## The elevator's Animator ("elivator open", Unity Euler curves on its two door bones) opens its

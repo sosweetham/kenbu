@@ -106,8 +106,9 @@ static func index(dir: String) -> Dictionary:
 
 
 ## Tags each sidecar material `entries` holds (one model's) with its translation
-## (`entry.translated`): {"dir", "hash", "states", "priority"}.
-static func attach(entries: Array, dir: String) -> void:
+## (`entry.translated`): {"dir", "hash", "states", "priority", "scene"}. `scene`: the model is a
+## scene of its own (a Vivify bundle), whose glow is Beat Saber's bloom (Shaders.SCENE_GLOW_ENERGY).
+static func attach(entries: Array, dir: String, scene: bool = false) -> void:
 	var materials: Dictionary = index(dir).get("materials", {})
 	var tagged: Array[Dictionary] = []
 	for e: Variant in entries:
@@ -116,7 +117,7 @@ static func attach(entries: Array, dir: String) -> void:
 		var entry: Dictionary = e
 		var m: Variant = materials.get(String(entry.get("unity_id", "")))
 		if m is Dictionary and (m as Dictionary).has("translation"):
-			entry["translated"] = {"dir": dir, "hash": String(m.translation), "states": m.get("states", [])}
+			entry["translated"] = {"dir": dir, "hash": String(m.translation), "states": m.get("states", []), "scene": scene}
 			tagged.append(entry)
 	_order(tagged, dir)
 
@@ -195,6 +196,7 @@ static func for_entry(entry: Dictionary) -> Dictionary:
 	if found.is_empty():
 		return {}
 	found["states"] = tag.get("states", [])
+	found["scene"] = bool(tag.get("scene", false))
 	if tag.has("priority"):
 		found["priority"] = tag.priority
 	return found
@@ -222,7 +224,11 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var headers: Array[Dictionary] = []
 	for k in passes.size():
 		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
-		headers.append(header_for(state))
+		var header := header_for(state)
+		if bool(found.get("scene", false)):
+			header["glow_energy"] = Shaders.SCENE_GLOW_ENERGY
+			header["glow_whiten"] = Shaders.SCENE_GLOW_WHITEN
+		headers.append(header)
 	# A depth prepass (no colour, depth written) before a blended pass of the same material, which
 	# Unity draws object by object: Godot would draw every object's prepass before any blended pass,
 	# so a nearer prepass would hide farther objects' blended passes where the blend is see-through.
@@ -435,9 +441,9 @@ static func complete(source: String, header: Dictionary, samplers: Dictionary) -
 				out.append_array(header.defines)
 				defines_done = true
 		elif line.begins_with("const float GLOW_ENERGY"):
-			out.append("const float GLOW_ENERGY = %s;" % str(Shaders.GLOW_ENERGY))
+			out.append("const float GLOW_ENERGY = %s;" % str(header.get("glow_energy", Shaders.GLOW_ENERGY)))
 		elif line.begins_with("const float GLOW_WHITEN"):
-			out.append("const float GLOW_WHITEN = %s;" % str(Shaders.GLOW_WHITEN))
+			out.append("const float GLOW_WHITEN = %s;" % str(header.get("glow_whiten", Shaders.GLOW_WHITEN)))
 		elif line.begins_with("uniform sampler") and not line.contains("hint_screen_texture") and not line.contains("hint_depth_texture"):
 			var words := line.split(" ", false)
 			var uname := words[2] if words.size() > 2 else ""

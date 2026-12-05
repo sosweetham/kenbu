@@ -1361,13 +1361,22 @@ redistributes nothing.
   the flat probe unity_SHA*, glstate_lightmodel_ambient); its other keys are counted as not played.
 - Lights (`scene.gd` `_mark_lights`, `_make_light_slots`, `_play_lamps`): the brightest directional
   Light is the main light (`_WorldSpaceLightPos0`, `_LightColor0`, Unity's linear colour times
-  intensity). Point and spot Lights that are not ForceVertex each get a Godot light that only carries
-  their values (cull mask 0); kenbu-shader translates a shader's ForwardAdd pass once for POINT and
-  once for SPOT, and each built material gains up to four copies per type chained after its passes,
-  additive as Unity draws them. Each frame the copies take the lights that would light the player's
-  eye most (Unity's falloff, the light's colour and range, `unity_WorldToLight`, a soft disc for a
-  spot's cookie), so Animators that drive a light's intensity, range, angle, colour or enabled flag
-  show. Shadows and real cookies are not drawn.
+  intensity). Point and spot Lights each get a Godot light that only carries their values (cull mask
+  0), so Animators that drive a light's intensity, range, angle, colour or enabled flag show. They
+  are drawn as Unity's forward renderer draws them, chosen each frame by how much they light the
+  player's eye (Unity picks per renderer). Per pixel go the Important lights and, of the Auto ones,
+  as many as QualitySettings.pixelLightCount allows: Beat Saber's is 0 (Turret Orchestra's footage
+  shows it: its light strips' ForwardAdd pass adds their texture once per pixel light, and they show
+  the texture alone), SetRenderingSettings may raise it. kenbu-shader translates a shader's ForwardAdd
+  pass once for POINT and once for SPOT, and when the map can have pixel lights each built material
+  gains that many copies per type (at most 8) chained after its passes, additive, lit through
+  `unity_WorldToLight`, Unity's falloff texture and a soft disc for a spot's cookie. The four point
+  lights left are the base pass's vertex lights: kenbu-shader picks a ForwardBase pass's
+  VERTEXLIGHT_ON variant, and the scene fills `unity_4LightPos*`, `unity_4LightAtten0` (25 / range^2)
+  and `unity_LightColor`. Spot lights not drawn per pixel go to Unity's light probes, which Kenbu does
+  not light. Shadows and real cookies are not drawn. A translated pass reads VFACE as `FRONT_FACING`
+  undone for a mirrored instance (negative determinant): Godot shows such an instance by culling the
+  other side, Unity by flipping the winding, so only Unity keeps VFACE true on the faces it shows.
 - Text (`game/vivify/text.gd`): a TextMeshPro gets glyph quads laid out from its font asset (face
   metrics, glyph and character tables, SDF atlas, which kenbu-import exports) in its RectTransform less
   the margins, wrapped and aligned, drawn with the component's own material (TextMeshPro/Distance Field
@@ -1624,7 +1633,10 @@ below.
   start-up check then translate again.
 - `content/translated/translated.gd` completes each pass per material: blend, cull, depth and
   stencil from the resolved render state, glow from the alpha the pass leaves in the target (Beat
-  Saber's bloom reads it), textures with their own sampling, one ShaderMaterial per Unity pass
+  Saber's bloom reads it): for BeatMods models Kenbu's own glow (content/shaders.gd `GLOW_ENERGY`,
+  whitened towards the colour's peak), for a Vivify bundle, a whole scene, what Beat Saber's bloom
+  adds to a large surface (`SCENE_GLOW_ENERGY`, 0.25 of the colour per unit of alpha, hue kept, so a
+  sky whose alpha is its luminance is not washed out), textures with their own sampling, one ShaderMaterial per Unity pass
   chained by `next_pass`, and a model's blended materials in queue order. `set_parameter` sets a
   property on every pass.
 - Not expressible in Godot and marked approximate: geometry stages (dropped), tessellation (run

@@ -199,7 +199,7 @@ static func finish_some(model: Model, until_usec: int) -> bool:
 					model._finish_at += 1
 				else:
 					model._images.clear()
-					Translated.attach(entries, model.dir)
+					Translated.attach(entries, model.dir, model.type == "unknown")
 					_next_stage(model)
 			FinishStage.MATERIALS:
 				if model._finish_at < entries.size():

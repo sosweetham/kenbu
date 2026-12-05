@@ -43,6 +43,12 @@ enum Family {
 ## saturated colour then blooms clearly without washing it to white).
 const GLOW_ENERGY: float = 2.0
 const GLOW_WHITEN: float = 0.8
+## A scene's own glow (a Vivify bundle's translated shaders): Beat Saber's bloom blurs colour x
+## alpha and adds it back, so a large surface gains about this much of its colour per unit of alpha and
+## keeps its hue. Measured on Turret Orchestra's sky (alpha its luminance, about 0.6), which the
+## reference footage shows at this brightness and no whiter.
+const SCENE_GLOW_ENERGY: float = 0.25
+const SCENE_GLOW_WHITEN: float = 0.0
 
 ## Godot blend modes for the Unity blend factor pairs (UnityEngine.Rendering.BlendMode).
 enum Blend { OPAQUE, MIX, ADD, PREMUL, MUL }

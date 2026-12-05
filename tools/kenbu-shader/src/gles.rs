@@ -197,7 +197,7 @@ fn rewrite_body(body: &str, epilogue: &str) -> String {
     let body = trimmed.strip_suffix("return;").unwrap_or(trimmed);
     let mut b = strip_precision(body)
         .replace("gl_FragCoord", "kenbu_FragCoord")
-        .replace("gl_FrontFacing", "FRONT_FACING")
+        .replace("gl_FrontFacing", &format!("({})", crate::builtins::FRONT_FACE))
         .replace("gl_VertexID", "VERTEX_ID")
         .replace("gl_InstanceID", "INSTANCE_ID")
         .replace("dFdy(", "(-1.0) * dFdy(");

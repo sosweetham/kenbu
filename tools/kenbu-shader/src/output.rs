@@ -333,6 +333,7 @@ pub fn gles_pairs(path: &Path, out_dir: &Path) -> Result<Value> {
             if tp.light_mode == "FORWARDBASE" {
                 enabled.insert("DIRECTIONAL".into());
                 enabled.insert("LIGHTPROBE_SH".into());
+                enabled.insert("VERTEXLIGHT_ON".into());
             }
             let pick =
                 |kind| gp.stages.get(&kind).and_then(|subs| shader::pick_on(g, subs, &enabled, asset::PLATFORM_GLES3));

@@ -28,7 +28,8 @@ const CLEARS: Dictionary = {"Skybox": Clear.SKYBOX, "SolidColor": Clear.SOLID_CO
 const DEPTH_MODES: Dictionary = {"None": 0, "Depth": 1, "DepthNormals": 2, "MotionVectors": 4}
 
 ## SetRenderingSettings' renderSettings Kenbu plays, as the Unity globals the translated shaders read
-## (UnityShaderVariables.cginc). The rest of renderSettings, qualitySettings and xrSettings have no
+## (UnityShaderVariables.cginc), and qualitySettings.pixelLightCount, as the global PIXEL_LIGHT_COUNT
+## that game/vivify/scene.gd reads. The rest of renderSettings, qualitySettings and xrSettings have no
 ## counterpart in Kenbu's renderer and are counted as not played.
 const AMBIENT_SKY: Array[StringName] = [&"unity_AmbientSky"]
 const AMBIENT_EQUATOR: StringName = &"unity_AmbientEquator"
@@ -43,6 +44,7 @@ const QUALITY: String = "qualitySettings"
 const QUALITY_SETTINGS: PackedStringArray = ["anisotropicFiltering", "antiAliasing", "pixelLightCount",
 	"realtimeReflectionProbes", "shadowCascades", "shadowDistance", "shadowmaskMode", "shadowNearPlaneOffset",
 	"shadowProjection", "shadowResolution", "shadows", "softParticles"]
+const PIXEL_LIGHT_COUNT: StringName = &"qualitySettings.pixelLightCount"
 const XR: String = "xrSettings"
 const XR_SETTINGS: PackedStringArray = ["useOcclusionMesh"]
 ## What ambientIntensity scales when the map gives no ambient colour: Beat Saber's scene ambient,
@@ -312,7 +314,10 @@ static func rendering_settings(data: Dictionary, skip: Callable) -> Array[Dictio
 	for category: String in [QUALITY, XR]:
 		if data.get(category) is Dictionary:
 			for key: String in data[category]:
-				if (QUALITY_SETTINGS if category == QUALITY else XR_SETTINGS).has(key):
+				var value: Variant = (data[category] as Dictionary)[key]
+				if category == QUALITY and key == "pixelLightCount" and (value is float or value is int):
+					out.append({"id": String(PIXEL_LIGHT_COUNT), "type": "Float", "value": float(value)})
+				elif (QUALITY_SETTINGS if category == QUALITY else XR_SETTINGS).has(key):
 					skip.call("SetRenderingSettings %s.%s" % [category, key])
 	return out
 

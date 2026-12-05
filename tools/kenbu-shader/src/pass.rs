@@ -290,7 +290,7 @@ fn assemble(
                 t,
                 "vec4(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y, FRAGCOORD.z, 1.0 / FRAGCOORD.w)".into(),
             )),
-            Some(sv::IS_FRONT_FACE) => ps_inputs.push((r, t, "bvec4(FRONT_FACING)".into())),
+            Some(sv::IS_FRONT_FACE) => ps_inputs.push((r, t, format!("bvec4({})", builtins::FRONT_FACE))),
             Some(sv::SAMPLE_INDEX | sv::PRIMITIVE_ID) => ps_inputs.push((r, t, "uvec4(0u)".into())),
             _ => linked.push((r, t)),
         }

@@ -3,8 +3,10 @@
 //!
 //! Variant choice follows Unity: a stage's variant is the one whose keywords equal the enabled
 //! keywords among those the stage knows; failing that, the one sharing most of them with fewest
-//! others. Enabled are the material's keywords and, for ForwardBase passes, `DIRECTIONAL` and
-//! `LIGHTPROBE_SH` (a directional light and probe lighting, no shadows, lightmaps or fog), and for
+//! others. Enabled are the material's keywords and, for ForwardBase passes, `DIRECTIONAL`,
+//! `LIGHTPROBE_SH` and `VERTEXLIGHT_ON` (a directional light, probe lighting and the four point
+//! lights Unity lights per vertex, `unity_4LightPos*` and `unity_LightColor`, black until Kenbu gives
+//! them; no shadows, lightmaps or fog), and for
 //! ForwardAdd passes, translated once per light type, `POINT` or `SPOT` (no shadows or cookies). Stereo,
 //! instancing and fog variants are never enabled: Kenbu renders each view with its own matrices.
 
@@ -246,6 +248,7 @@ fn translate_pass(
     if lm == "FORWARDBASE" {
         enabled.insert("DIRECTIONAL".into());
         enabled.insert("LIGHTPROBE_SH".into());
+        enabled.insert("VERTEXLIGHT_ON".into());
     }
     if !light.is_empty() {
         enabled.insert(light.into());

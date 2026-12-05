@@ -201,6 +201,9 @@ func _play_to(t: float) -> float:
 
 
 func _stretch(start: float, end: float) -> void:
+	# The tool's own views are placed over the play frame, which the jump to the stretch has moved.
+	if OWN_VIEWS.has(_views[0]):
+		_use_view(_views[0])
 	var next := start
 	var slowest := 0.0
 	var frames := 0

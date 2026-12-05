@@ -66,15 +66,33 @@ const UNDRAWN: Dictionary = {"VideoPlayer": "video (VideoPlayer)", "TMPro.TextMe
 const SPOT: int = 0
 const DIRECTIONAL: int = 1
 const POINT: int = 2
-## Unity's LightRenderMode.ForceVertex: a light Unity never draws per pixel.
+## Unity's LightRenderMode: Auto lights are drawn per pixel up to the pixel light count, Important
+## ones always, ForceVertex ones never.
+const IMPORTANT: int = 1
 const FORCE_VERTEX: int = 2
 ## A point or spot Light of the bundle is played as a Godot light under its node that lights nothing
 ## (light_cull_mask 0), marked with this meta, for the Animators to drive; `_play_lamps` draws it.
 const LAMP: StringName = &"kenbu_vivify_lamp"
-## The most point and spot lights drawn per pixel at once: QualitySettings.pixelLightCount of Unity's
-## higher quality levels. Unity picks them per renderer; Kenbu picks them for the whole scene, the
-## brightest at the player first.
-const PIXEL_LIGHTS: int = 4
+## A lamp's LightRenderMode, under this meta beside LAMP.
+const LAMP_MODE: StringName = &"kenbu_vivify_lamp_mode"
+## Beat Saber's QualitySettings.pixelLightCount until SetRenderingSettings changes it: none, so its
+## Auto lights are vertex lights. Turret Orchestra's reference footage shows it: the hall's light
+## strips, whose ForwardAdd pass adds their texture once per pixel light, show the texture alone
+## though four Auto point lights reach them.
+const BEAT_SABER_PIXEL_LIGHTS: int = 0
+## The most point or spot lights given light passes, however many the map asks for per pixel.
+const MOST_PIXEL_LIGHTS: int = 8
+## Unity's vertex lights in the forward base pass (UnityShaderVariables.cginc, VERTEXLIGHT_ON): the
+## four most important point lights not drawn per pixel. Unity picks them, and the pixel lights, per
+## renderer; Kenbu picks them for the whole scene, the brightest at the player first.
+const VERTEX_LIGHTS: int = 4
+const VERTEX_X: StringName = &"unity_4LightPosX0"
+const VERTEX_Y: StringName = &"unity_4LightPosY0"
+const VERTEX_Z: StringName = &"unity_4LightPosZ0"
+const VERTEX_ATTEN: StringName = &"unity_4LightAtten0"
+const VERTEX_COLOR: StringName = &"unity_LightColor"
+## Unity's vertex light falloff, 1 / (1 + d^2 x this / range^2) (Shade4PointLights).
+const VERTEX_FALLOFF: float = 25.0
 ## The light passes' falloff and cookie textures (AutoLight.cginc).
 const LIGHT_FALLOFF: StringName = &"_LightTexture0"
 const SPOT_FALLOFF: StringName = &"_LightTextureB0"
@@ -170,8 +188,26 @@ var _slot_tails: Array[Material] = []
 ## Per frame: the lamp each slot shows (-1: none).
 var _slot_lamps: PackedInt32Array = PackedInt32Array()
 var _lamp_types: PackedInt32Array = PackedInt32Array()
-## Point and spot Lights of the bundle Unity may draw per pixel, by type.
+## Point and spot Lights of the bundle Unity may draw per pixel, by type, and how many of them are
+## Important.
 var _lamp_counts: Dictionary = {}
+var _important_counts: Dictionary = {}
+var _lamp_modes: PackedInt32Array = PackedInt32Array()
+## SetRenderingSettings' pixelLightCount: from each time, the count (BEAT_SABER_PIXEL_LIGHTS before).
+var _pixel_light_times: PackedFloat64Array = PackedFloat64Array()
+var _pixel_light_counts: PackedInt32Array = PackedInt32Array()
+var _pixel_lights: int = BEAT_SABER_PIXEL_LIGHTS
+## The passes that read the vertex lights, and what they were last given.
+var _vertex_lit: Array[ShaderMaterial] = []
+var _vertex_x: Vector4 = Vector4.ZERO
+var _vertex_y: Vector4 = Vector4.ZERO
+var _vertex_z: Vector4 = Vector4.ZERO
+var _vertex_atten: Vector4 = Vector4.ZERO
+var _vertex_colors: PackedVector4Array = PackedVector4Array()
+var _vertex_shown: bool = false
+## Per frame, reused: whether each lamp is drawn per pixel, and the vertex lights' lamps.
+var _lamp_taken: PackedByteArray = PackedByteArray()
+var _vertex_lamps: PackedInt32Array = PackedInt32Array()
 ## The player's eyes (xr/rig.gd `head`), whose lights are drawn first.
 var _eye: Node3D = null
 var _eye_sought: bool = false
@@ -350,6 +386,8 @@ func advance(t: float) -> void:
 	_animate(t)
 	_animate_looks(t)
 	_play_sun()
+	var at := _pixel_light_times.bsearch(t, false) - 1
+	_pixel_lights = _pixel_light_counts[at] if at >= 0 else BEAT_SABER_PIXEL_LIGHTS
 	_play_lamps()
 	for entry: Array in _particles:
 		var owner := int(entry[1])
@@ -373,6 +411,11 @@ func finish() -> void:
 		m.set_shader_parameter(LIGHT_COLOR, null)
 		m.set_shader_parameter(LIGHT_PLACE, null)
 	_lit.clear()
+	for m in _vertex_lit:
+		for name: StringName in [VERTEX_X, VERTEX_Y, VERTEX_Z, VERTEX_ATTEN, VERTEX_COLOR]:
+			m.set_shader_parameter(name, null)
+	_vertex_lit.clear()
+	_vertex_shown = false
 	for tail in _slot_tails:
 		tail.next_pass = null
 	_slot_tails.clear()
@@ -763,14 +806,21 @@ func _mark_lights() -> void:
 			if bool(entry.get("enabled", true)):
 				node.set_meta(SUN, _light_linear(color, intensity))
 			continue
-		if (type != POINT and type != SPOT) or int(Space.number(fields.get("m_RenderMode"), 0.0)) == FORCE_VERTEX:
+		var mode := int(Space.number(fields.get("m_RenderMode"), 0.0))
+		# Vertex lights are point lights only; a spot light Unity never draws per pixel goes to the
+		# light probes, which Kenbu does not light.
+		if (type != POINT and type != SPOT) or (type == SPOT and mode == FORCE_VERTEX):
 			continue
-		_lamp_counts[type] = int(_lamp_counts.get(type, 0)) + 1
+		if mode != FORCE_VERTEX:
+			_lamp_counts[type] = int(_lamp_counts.get(type, 0)) + 1
+		if mode == IMPORTANT:
+			_important_counts[type] = int(_important_counts.get(type, 0)) + 1
 		if node.get_children().any(func(child: Node) -> bool: return child.has_meta(LAMP)):
 			continue
 		var lamp: Light3D = OmniLight3D.new() if type == POINT else SpotLight3D.new()
 		lamp.name = "KenbuLamp"
 		lamp.set_meta(LAMP, type)
+		lamp.set_meta(LAMP_MODE, mode)
 		lamp.light_cull_mask = 0
 		lamp.shadow_enabled = false
 		lamp.light_bake_mode = Light3D.BAKE_DISABLED
@@ -799,6 +849,7 @@ func _find_lights(node: Node) -> void:
 	if node.has_meta(LAMP) and node is Light3D:
 		_lamps.append(node as Light3D)
 		_lamp_types.append(int(node.get_meta(LAMP)))
+		_lamp_modes.append(int(node.get_meta(LAMP_MODE, 0)))
 	for child in node.get_children():
 		_find_lights(child)
 
@@ -834,12 +885,31 @@ func _play_sun() -> void:
 
 # --- Point and spot lights ----------------------------------------------------------------------
 
-## Links after each material's passes its light pass once per light drawn per pixel (`PIXEL_LIGHTS` of
-## each type the bundle has), each black until `_play_lamps` gives it a light: Unity's forward
-## renderer draws a ForwardAdd pass, added over the base, per pixel light reaching the renderer.
+## Links after each material's passes its light pass once per light that may be drawn per pixel (the
+## Important lights and the most the map's pixelLightCount allows, of each type the bundle has), each
+## black until `_play_lamps` gives it a light: Unity's forward renderer draws a ForwardAdd pass, added
+## over the base, per pixel light reaching the renderer. The base passes that read the vertex lights
+## are listed for `_play_lamps` too.
 func _make_light_slots() -> void:
+	var most_auto := BEAT_SABER_PIXEL_LIGHTS
+	for event in vivify.events:
+		if event.kind != Vivify.Kind.GLOBAL:
+			continue
+		for property in event.properties:
+			if property.name == Vivify.VivifyPost.PIXEL_LIGHT_COUNT and property.value is float:
+				var count := maxi(0, int(property.value))
+				var at := _pixel_light_times.bsearch(event.time, false)
+				_pixel_light_times.insert(at, event.time)
+				_pixel_light_counts.insert(at, count)
+				most_auto = maxi(most_auto, count)
+	for pass_entry: Array in _passes:
+		if (pass_entry[1] as Dictionary).has(VERTEX_X):
+			_vertex_lit.append(pass_entry[0] as ShaderMaterial)
+	_vertex_colors.resize(8)
+	_vertex_lamps.resize(VERTEX_LIGHTS)
 	for type: int in [POINT, SPOT]:
-		for k in mini(PIXEL_LIGHTS, int(_lamp_counts.get(type, 0))):
+		var pixel := int(_important_counts.get(type, 0)) + most_auto
+		for k in mini(mini(MOST_PIXEL_LIGHTS, pixel), int(_lamp_counts.get(type, 0))):
 			_slot_types.append(type)
 			_slots.append([])
 			_slot_shown.append([])
@@ -872,9 +942,12 @@ func _make_light_slots() -> void:
 			_slot_tails.append(tail)
 
 
-## Gives each slot the brightest light at the player of its type that no slot before it shows.
+## Unity's choice of lights for the forward passes, made for the whole scene with the player's eye as
+## the renderer: the Important lights, then the most important Auto lights up to the pixel light
+## count, each in a light pass (a slot of its type); then the four most important point lights left as
+## the base passes' vertex lights.
 func _play_lamps() -> void:
-	if _slots.is_empty():
+	if _lamps.is_empty():
 		return
 	if not _eye_sought and is_inside_tree():
 		_eye_sought = true
@@ -883,26 +956,115 @@ func _play_lamps() -> void:
 				_eye = node.call(&"head")
 				break
 	var eye := _eye.global_position if is_instance_valid(_eye) else Vector3.ZERO
+	_lamp_taken.resize(_lamps.size())
+	_lamp_taken.fill(0)
+	_slot_lamps.fill(-1)
+	var auto_left := _pixel_lights
+	var free := _slots.size()
+	while free > 0:
+		var best := -1
+		var best_score := 0.0
+		var best_important := false
+		for i in _lamps.size():
+			var important := _lamp_modes[i] == IMPORTANT
+			if _lamp_taken[i] != 0 or _lamp_modes[i] == FORCE_VERTEX or (not important and auto_left <= 0):
+				continue
+			if not _slot_free(_lamp_types[i]):
+				continue
+			var score := _lamp_score(_lamps[i], eye)
+			if score <= 0.0 or (best_important and not important):
+				continue
+			if score > best_score or (important and not best_important):
+				best = i
+				best_score = score
+				best_important = important
+		if best < 0:
+			break
+		_lamp_taken[best] = 1
+		if not best_important:
+			auto_left -= 1
+		for slot in _slots.size():
+			if _slot_lamps[slot] < 0 and _slot_types[slot] == _lamp_types[best]:
+				_slot_lamps[slot] = best
+				break
+		free -= 1
 	for slot in _slots.size():
+		_show_lamp(slot, _lamps[_slot_lamps[slot]] if _slot_lamps[slot] >= 0 else null)
+	if not _vertex_lit.is_empty():
+		_play_vertex_lights(eye)
+
+
+func _slot_free(type: int) -> bool:
+	for slot in _slots.size():
+		if _slot_lamps[slot] < 0 and _slot_types[slot] == type:
+			return true
+	return false
+
+
+## How much a lamp lights the player's eye (Unity ranks lights for a renderer by this kind of
+## importance: brightness over the falloff at its distance); 0 when it is off.
+static func _lamp_score(lamp: Light3D, eye: Vector3) -> float:
+	if not lamp.is_visible_in_tree() or lamp.light_energy <= 0.0:
+		return 0.0
+	var reach := maxf(_lamp_range(lamp), 0.001)
+	var near := lamp.global_position.distance_squared_to(eye) / (reach * reach)
+	return lamp.light_color.get_luminance() * lamp.light_energy / (1.0 + VERTEX_FALLOFF * near)
+
+
+## The four most important point lights not drawn per pixel, as unity_4LightPos*, unity_4LightAtten0
+## and unity_LightColor (UnityShaderVariables.cginc) in Unity's world; black where there are fewer.
+func _play_vertex_lights(eye: Vector3) -> void:
+	_vertex_lamps.fill(-1)
+	for k in VERTEX_LIGHTS:
 		var best := -1
 		var best_score := 0.0
 		for i in _lamps.size():
-			var lamp := _lamps[i]
-			if _lamp_types[i] != _slot_types[slot] or not lamp.is_visible_in_tree() or lamp.light_energy <= 0.0:
+			if _lamp_taken[i] != 0 or _lamp_types[i] != POINT:
 				continue
-			var taken := false
-			for earlier in slot:
-				taken = taken or _slot_lamps[earlier] == i
-			if taken:
-				continue
-			var reach := maxf(_lamp_range(lamp), 0.001)
-			var near := lamp.global_position.distance_squared_to(eye) / (reach * reach)
-			var score := lamp.light_color.get_luminance() * lamp.light_energy / (1.0 + 25.0 * near)
+			var score := _lamp_score(_lamps[i], eye)
 			if score > best_score:
-				best_score = score
 				best = i
-		_slot_lamps[slot] = best
-		_show_lamp(slot, _lamps[best] if best >= 0 else null)
+				best_score = score
+		if best < 0:
+			break
+		_lamp_taken[best] = 1
+		_vertex_lamps[k] = best
+	var x := Vector4.ZERO
+	var y := Vector4.ZERO
+	var z := Vector4.ZERO
+	var atten := Vector4.ZERO
+	var changed := not _vertex_shown
+	for k in VERTEX_LIGHTS:
+		var color := Vector4.ZERO
+		if _vertex_lamps[k] >= 0:
+			var lamp := _lamps[_vertex_lamps[k]]
+			var at := lamp.global_position
+			x[k] = at.x
+			y[k] = at.y
+			z[k] = -at.z
+			var reach := maxf(_lamp_range(lamp), 0.001)
+			atten[k] = VERTEX_FALLOFF / (reach * reach)
+			color = _light_linear(lamp.light_color, lamp.light_energy)
+		if _vertex_colors[k] != color:
+			_vertex_colors[k] = color
+			changed = true
+	if not changed and x == _vertex_x and y == _vertex_y and z == _vertex_z and atten == _vertex_atten:
+		return
+	_vertex_x = x
+	_vertex_y = y
+	_vertex_z = z
+	_vertex_atten = atten
+	_vertex_shown = true
+	for m in _vertex_lit:
+		_give_vertex_lights(m)
+
+
+func _give_vertex_lights(m: ShaderMaterial) -> void:
+	m.set_shader_parameter(VERTEX_X, _vertex_x)
+	m.set_shader_parameter(VERTEX_Y, _vertex_y)
+	m.set_shader_parameter(VERTEX_Z, _vertex_z)
+	m.set_shader_parameter(VERTEX_ATTEN, _vertex_atten)
+	m.set_shader_parameter(VERTEX_COLOR, _vertex_colors)
 
 
 func _show_lamp(slot: int, lamp: Light3D) -> void:
@@ -915,10 +1077,13 @@ func _show_lamp(slot: int, lamp: Light3D) -> void:
 		place = Vector4(at.x, at.y, -at.z, 1.0)
 		to_light = _world_to_light(lamp)
 	var shown: Array = _slot_shown[slot]
-	if not shown.is_empty() and shown[0] == color and shown[1] == place and shown[2] == to_light:
+	if shown.is_empty():
+		shown.resize(3)
+	elif shown[0] == color and shown[1] == place and shown[2] == to_light:
 		return
-	shown = [color, place, to_light]
-	_slot_shown[slot] = shown
+	shown[0] = color
+	shown[1] = place
+	shown[2] = to_light
 	for m: ShaderMaterial in _slots[slot]:
 		_give_light(m, shown)
 
@@ -944,17 +1109,14 @@ static func _world_to_light(lamp: Light3D) -> Projection:
 	var frame := (mirror_z * lamp.global_basis.orthonormalized() * mirror_x).transposed()
 	var shift := -(frame * Vector3(at.x, at.y, -at.z))
 	var inv_reach := 1.0 / maxf(_lamp_range(lamp), 0.001)
-	var rows: Array[Vector4] = []
-	for i in 3:
-		rows.append(Vector4(frame.x[i], frame.y[i], frame.z[i], shift[i]) * inv_reach)
+	var r0 := Vector4(frame.x[0], frame.y[0], frame.z[0], shift[0]) * inv_reach
+	var r1 := Vector4(frame.x[1], frame.y[1], frame.z[1], shift[1]) * inv_reach
+	var r2 := Vector4(frame.x[2], frame.y[2], frame.z[2], shift[2]) * inv_reach
+	var r3 := Vector4(0.0, 0.0, 0.0, 1.0)
 	if lamp is SpotLight3D:
-		rows.append(rows[2] * (2.0 * tan(deg_to_rad((lamp as SpotLight3D).spot_angle))))
-	else:
-		rows.append(Vector4(0.0, 0.0, 0.0, 1.0))
-	return Projection(Vector4(rows[0].x, rows[1].x, rows[2].x, rows[3].x),
-		Vector4(rows[0].y, rows[1].y, rows[2].y, rows[3].y),
-		Vector4(rows[0].z, rows[1].z, rows[2].z, rows[3].z),
-		Vector4(rows[0].w, rows[1].w, rows[2].w, rows[3].w))
+		r3 = r2 * (2.0 * tan(deg_to_rad((lamp as SpotLight3D).spot_angle)))
+	return Projection(Vector4(r0.x, r1.x, r2.x, r3.x), Vector4(r0.y, r1.y, r2.y, r3.y),
+		Vector4(r0.z, r1.z, r2.z, r3.z), Vector4(r0.w, r1.w, r2.w, r3.w))
 
 
 ## Unity's point light falloff by squared distance in ranges: 1 / (1 + 25 d^2), faded to 0 over the
@@ -1036,6 +1198,8 @@ func _make_channels() -> void:
 				_warn("Vivify: material not in the bundle, its properties not set: " + event.asset)
 				continue
 		for property in event.properties:
+			if property.name == Vivify.VivifyPost.PIXEL_LIGHT_COUNT:
+				continue
 			var key := "%s|%s" % [event.asset if material != null else "*", property.name]
 			var channel: Channel = by_key.get(key)
 			if channel == null:
@@ -1284,6 +1448,10 @@ func _adopt(source: Material, copy: ShaderMaterial) -> void:
 		var shown: Array = _slot_shown[slot]
 		if not shown.is_empty():
 			_give_light(copy, shown)
+	if source is ShaderMaterial and _vertex_lit.has(source as ShaderMaterial):
+		_vertex_lit.append(copy)
+		if _vertex_shown:
+			_give_vertex_lights(copy)
 	if source is ShaderMaterial and _lit.has(source as ShaderMaterial):
 		_lit.append(copy)
 		if _sun_color.x >= 0.0:
@@ -1533,6 +1701,7 @@ func _release(parts: Array) -> void:
 					channel.targets.remove_at(k)
 					channel.originals.remove_at(k)
 		_lit.erase(copy)
+		_vertex_lit.erase(copy)
 		for slot: Array in _slots:
 			slot.erase(copy)
 		if post != null:

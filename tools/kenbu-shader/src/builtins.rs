@@ -24,6 +24,11 @@ const fn c(ty: &'static str, array: u32, expr: &'static str) -> Computed {
     Computed { ty, array, expr }
 }
 
+/// Unity's SV_IsFrontFace. Godot draws an instance whose model matrix mirrors (negative
+/// determinant) by culling the other side, so the faces it shows read FRONT_FACING false; Unity
+/// flips the winding instead and keeps VFACE true on them.
+pub const FRONT_FACE: &str = "FRONT_FACING != (determinant(mat3(MODEL_MATRIX)) < 0.0)";
+
 const OBJECT_TO_WORLD: &str = "KENBU_MIRROR_Z * MODEL_MATRIX * KENBU_MIRROR_X";
 const WORLD_TO_OBJECT: &str = "KENBU_MIRROR_X * inverse(MODEL_MATRIX) * KENBU_MIRROR_Z";
 const MATRIX_V: &str = "VIEW_MATRIX * KENBU_MIRROR_Z";
