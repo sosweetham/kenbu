@@ -34,6 +34,8 @@ const ONE_MINUS_SRC_COLOR: int = 6
 const ONE_MINUS_SRC_ALPHA: int = 10
 ## ColorWriteMask's alpha bit.
 const MASK_ALPHA: int = 1
+## ColorWriteMask's Red, Green and Blue.
+const MASK_RGB: int = 14
 
 ## Folder -> its index, for every model whose materials were attached.
 static var _indexes: Dictionary = {}
@@ -271,8 +273,10 @@ static func header_for(state: Dictionary) -> Dictionary:
 	var blended := true
 	var alpha := "clamp((c).a, 0.0, 1.0)"
 	var glow := true
-	if mask == 0 or (src == ZERO and dst == ONE):
-		# Depth only (ColorMask 0, or Blend Zero One): drawn fully transparent.
+	if mask & MASK_RGB == 0 or (src == ZERO and dst == ONE):
+		# No colour (ColorMask 0 or A alone, or Blend Zero One): drawn fully transparent, writing
+		# depth as asked. Alpha alone is Beat Saber's bloom, which Kenbu's glow cannot take from a
+		# pass of its own.
 		modes.append("blend_mix")
 		alpha = "0.0"
 		glow = false

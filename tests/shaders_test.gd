@@ -159,6 +159,9 @@ func _check_headers() -> void:
 	var depth_only := Translated.header_for(_state(1, 0, {"color_mask": 0}))
 	_expect(depth_only.blended and depth_only.defines.has("#define KENBU_ALPHA(c) 0.0") and depth_only.modes.has("depth_draw_always"),
 		"ColorMask 0 draws depth only: %s %s" % [depth_only.modes, depth_only.defines])
+	var alpha_only := Translated.header_for(_state(1, 0, {"color_mask": 1}))
+	_expect(alpha_only.defines.has("#define KENBU_ALPHA(c) 0.0") and alpha_only.modes.has("depth_draw_always"),
+		"ColorMask A writes no colour, only depth: %s %s" % [alpha_only.modes, alpha_only.defines])
 	var mask_only := Translated.header_for(_state(1, 0, {"color_mask": 0, "zwrite": 0}))
 	_expect(mask_only.modes.has("depth_draw_opaque") and not mask_only.modes.has("depth_draw_always"),
 		"ColorMask 0 with ZWrite Off (a stencil mask) writes no depth: %s" % [mask_only.modes])
