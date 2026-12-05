@@ -385,6 +385,24 @@ func _check_decoder() -> void:
 		await process_frame
 	_expect(decoder.ended_before(2.5), "past the end the video has ended")
 	decoder.close()
+	await _check_slow_start(ffmpeg, path, info)
+
+
+## An ffmpeg that takes longer than JUMP_AHEAD to give its first frame, while the song runs on, is
+## waited for rather than restarted over and over.
+func _check_slow_start(ffmpeg: String, path: String, info: Dictionary) -> void:
+	var slow := _script(ProjectSettings.globalize_path(SCRATCH.path_join("slow-ffmpeg")),
+		"sleep %.1f\nexec '%s' \"$@\"\n" % [Decoder.JUMP_AHEAD + 1.0, ffmpeg])
+	var decoder := Decoder.new()
+	decoder.open(slow, path, info, 0.0)
+	var started := Time.get_ticks_msec()
+	var deadline := started + DECODE_TIMEOUT_MS
+	while decoder.shown_time < 0.0 and Time.get_ticks_msec() < deadline:
+		decoder.take(minf((Time.get_ticks_msec() - started) / 1000.0, TEST_SECONDS - 0.1))
+		await process_frame
+	_expect(decoder.shown_time >= 0.0, "a slow start still shows a frame")
+	_expect_eq("a slow start is not restarted", decoder._generation, 1)
+	decoder.close()
 
 
 ## Asks `decoder` for video time `t` until a frame comes (or the time is up) and checks it is the

@@ -24,6 +24,8 @@ const MAX_FPS: float = 60.0
 ## rather than decoding up to it; and how far before the frames held it may go back.
 const JUMP_AHEAD: float = 1.5
 const JUMP_BACK: float = 0.25
+## The longest start `_start_lag` counts: past it a jump restarts ffmpeg whatever its start cost.
+const MAX_START_LAG: float = 5.0
 
 ## Frame size and rate as decoded.
 var width: int = 0
@@ -57,6 +59,14 @@ var _decoding_from: float = 0.0
 ## The newest video time taken from the current generation, or where it started.
 var _taken_to: float = 0.0
 var _ended: bool = false
+## Until the current generation's first frame is taken, a time running ahead is no jump: ffmpeg may
+## take longer than JUMP_AHEAD to start (a cold hardware decoder, a software fallback format, a slow
+## disk), and restarting it then would restart it forever, the screen dark.
+var _awaiting_first: bool = true
+## How far the asked time ran on, in video seconds, before the last generation's first frame came:
+## a start that slow leaves its first frames that far behind, and decoding catches them up faster
+## than a restart would, so a jump must be that much longer too.
+var _start_lag: float = 0.0
 var _slots_free: int = AHEAD
 
 
@@ -158,7 +168,7 @@ func take(t: float) -> bool:
 	var generation := _generation
 	var restart := false
 	if t < _decoding_from - 0.5 / fps or t < _taken_to - JUMP_BACK \
-			or (t > _decoded_to + JUMP_AHEAD and not _ended):
+			or (t > _decoded_to + JUMP_AHEAD + _start_lag and not _ended and not _awaiting_first):
 		restart = true
 	while not _queue.is_empty():
 		var frame: Array = _queue[0]
@@ -179,6 +189,9 @@ func take(t: float) -> bool:
 		shown_time = float(frame[1])
 		_taken_to = shown_time
 		changed = true
+		if _awaiting_first:
+			_awaiting_first = false
+			_start_lag = clampf(t - _decoding_from, 0.0, MAX_START_LAG)
 	_lock.unlock()
 	if restart:
 		_restart(maxf(t, 0.0))
@@ -201,6 +214,7 @@ func _restart(at: float) -> void:
 	_taken_to = at
 	_decoded_to = at
 	_ended = false
+	_awaiting_first = true
 	_lock.unlock()
 	_wake.post()
 
@@ -279,6 +293,9 @@ func _start_process(at: float) -> FileAccess:
 	if _quit:
 		_lock.unlock()
 		return null
+	# Its stderr pipe is dropped unread, which closes it: ffmpeg ignores SIGPIPE, so a log line
+	# fails to write rather than blocking (157 KB of decode errors on a damaged file, every frame
+	# still delivered).
 	var started := OS.execute_with_pipe(_ffmpeg, args, true)
 	_pid = int(started.get("pid", -1))
 	_lock.unlock()

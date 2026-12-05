@@ -1395,11 +1395,15 @@ as a suggestion.
   pixels per degree a Quest 3 eye shows: the default screen, 25 m tall 68 m away, spans 21 degrees
   and decodes 496 lines. A 1080-line frame drawn there was shrunk 2.4 times with no mipmap, which
   shimmered and crawled as the head moved, and that noise is what the headset's video stream
-  encodes worst; the shader samples with trilinear filtering. `take(t)` on the main
-  thread hands over the newest frame due by `t` (from half a frame before it); a time behind what is
-  held (more than 0.25 s), or beyond what is decoded (more than 1.5 s), restarts ffmpeg there, and a
-  restart's frames carry its generation so none of an older one shows. Measured on this Mac
-  (M3 Max): 1080p H.264 decodes at about 300 frames a second after a start of about 0.25 s; the
+  encodes worst; the shader samples with trilinear filtering. `take(t)` on the main thread hands over the newest frame due by `t` (from half a frame before it); a time behind what is
+  held (more than 0.25 s), or beyond what is decoded (more than 1.5 s, plus how far the song ran on
+  before the last start's first frame came, up to 5 s), restarts ffmpeg there, and a restart's
+  frames carry its generation so none of an older one shows. A generation is never restarted forward
+  before its first frame: an ffmpeg slower than 1.5 s to start (a cold hardware decoder, a software
+  fallback format) was restarted over and over and never showed a frame. ffmpeg's stderr is dropped
+  unread, which closes it; ffmpeg ignores SIGPIPE, so a damaged file's log lines fail to write
+  rather than fill the pipe (157 KB of decode errors, every frame still delivered). Measured on
+  this Mac (M3 Max): 1080p H.264 decodes at about 300 frames a second after a start of about 0.25 s; the
   main thread spends about 0.25 ms uploading a 1920 x 812 frame, once per video frame. `probe` reads
   the size, rate and length with ffprobe on the load worker (`video_option`, which `main.gd` calls
   beside the beatmap and audio; {} when the video or ffmpeg is missing, or the file holds no video).
