@@ -569,6 +569,17 @@ so a note's spawner id is its index in `Beatmap.notes`, which is how an arc foll
   - Every path is kept as two cubic halves sharing their middle point, seven points in all;
     without an anchor it is the cubic split at its middle. `arc_curve.gd` and the shader evaluate
     it the same way.
+  - Kept above the ground: the game stands the player on a platform raised over open space, so
+    its arcs swing down below the platform in view, but Kenbu's ground (`game/world.gd`) lies at
+    the player's feet and would cut them off. A path whose spine would dip under
+    `FLOOR_CLEARANCE` (0.15 m: the ribbon's half width and a margin) has every point's height
+    drawn towards the straight line between its ends by the one share that brings its lowest
+    point (64 samples) to it, or to its lower end when that lies lower. Heights are linear in the
+    points, so the dip only gets shallower: ends, sideways course and depths are kept, and it still
+    leaves and enters its ends the same way. A Noodle Extensions map's paths are left as built (it
+    moves their frames). As the reconstruction builds them, 2,991 of the library's 9,989 arcs
+    reach below 0.15 m, and 2,464 of the 6,370 outside Noodle maps (39%) dip under the ground
+    itself, as far as 1.9 m; `tests/arcs_test.gd` holds every library arc clear of it.
 - Motion:
   - An arc moves as one piece, its earlier end at `space.depth_at` of that end's time, so both
     ends ride with their notes (which never move sideways: they unfold in place).
@@ -889,11 +900,13 @@ Kenbu's own look; nothing is taken from any other game:
 - `arcs_test.gd`: arc fields from synthetic v2.6.0, v3.2.0 and v4.1.0 files with odd data (and
   their warnings) and from arcs read by hand in the library; curve points at known parameters
   worked out by hand (plain, on notes, turned, mid-anchored both ways, from a dot, backwards,
-  without extent); through the spawner frame by frame at 90 Hz, both ends of an arc on their notes'
+  without extent); a path that would dip into the ground lifted to the clearance with its ends,
+  course and depths kept, one clear of it and a Noodle map's left as built, and an end under the
+  ground holding the path no lower; through the spawner frame by frame at 90 Hz, both ends of an arc on their notes'
   edges, its spawn and release times, a pool that never grows and is reused, the dissolve of an arc
   whose head note is missed, and `reduce_flashing`; an arc in a Noodle map on a turned lane riding
   its notes' edges at their own jump and row heights, its fades following its flight; every library
-  arc's path; and the arcs' cost per frame at the densest map. `maps_test.gd` also checks every library arc's times, beats,
+  arc's path, each clear of the ground; and the arcs' cost per frame at the densest map. `maps_test.gd` also checks every library arc's times, beats,
   colour, multipliers and mid-anchor mode against the raw file.
 - `sfx_test.gd`: the sounds' waveforms (length, peak, attack, band energy), the SFX bus, the
   perfect and weak rules, that the cutter reports each judgement once and where, the setting and
