@@ -372,6 +372,7 @@ func play(song: Song, difficulty: Difficulty) -> void:
 	_load_task = WorkerThreadPool.add_task(
 		_load_level.bind(song, difficulty, not Sfx.has_streams(), settings.map_videos, out), false,
 		"Load map")
+	_read_content(settings.game_options(rig.is_xr()))
 
 
 ## From Play until the play begins: the map and audio, the custom models, the play's own build.
