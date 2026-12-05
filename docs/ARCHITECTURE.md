@@ -877,7 +877,9 @@ Kenbu's own look; nothing is taken from any other game:
   Vivify maps through the loader: what each asks for, Lifelike's missing bundle, Turret Orchestra's
   bundle converted (needs `tools/bin`), refused under a wrong checksum, its prefabs shown and removed
   at their times and lifted by their track, a global property animated and put back, and its note
-  prefabs pooled.
+  prefabs pooled; the post-processing events read by hand, a translated pass rewritten as blit GLSL
+  and its block written, the blits planned in Unity's order over song time with screen textures and
+  culling, and Lifelike's warm filter built from its bundle and run for its 160 beats.
 - `play_frame_test.gd`: the lane yaw from made-up lanes worked by hand and from That's Life 360 and
   90, Golden Hour and the built-in 360; the player's frame in each ride setting for Lifelike,
   Lagtrain and Turret Orchestra, with what the map hangs on the player; the comfort fade and the
@@ -1318,21 +1320,44 @@ redistributes nothing.
   colour as `_Color` (Vivify's note shaders read it) and a pool made ahead; `ObjectView.show_prefab`
   shows one in place of Kenbu's note, or beside it with `loadMode: Additive`, and gives it back when
   the note goes. Judging, timing and debris stay Kenbu's.
-- Not played, and listed in the warnings: Blit, CreateCamera, CreateScreenTexture, SetCameraProperty,
-  SetAnimatorProperty, SetRenderingSettings, texture and keyword properties, AssignObjectPrefab for
+- Post-processing and cameras (`maps/vivify_post.gd` reads them; `game/vivify/post.gd` plays them on
+  the main thread, `game/vivify/post_effect.gd` draws on the render thread): a Compositor on the world's
+  WorldEnvironment carries one CompositorEffect after the transparent pass, so both eyes and the desktop
+  view draw it; it is off while no blit runs. Per eye it copies the image into a half-float texture
+  read as Unity reads render textures (bottom row first, true linear: the Mobile renderer keeps a unorm
+  image halved), runs PostProcessingController.RenderImage over it (orders in Unity's sequence, highest
+  priority first, ties in the order applied; `_Main`, screen textures and second cameras as sources and
+  destinations; pass -1 for all passes; a zero-duration blit for the frame it fires) and copies it back.
+  A blit's material is its translated passes rewritten as GLSL for RenderingDevice
+  (`game/vivify/blit_shader.gd`): Unity's blit quad, identity model and view and an orthographic
+  projection through the translator's own vertex code, `_MainTex` the source, its `_TexelSize` set,
+  other uniforms in one std140 block filled from the ShaderMaterial each frame (so SetMaterialProperty
+  and a Blit's own properties animate it), the pass's blend and colour mask. The Mobile renderer gives
+  an effect no earlier point that survives MSAA, so every order runs there, before Kenbu's glow.
+  CreateScreenTexture (and DestroyTexture) makes per-eye textures at the image's size over the ratios;
+  CreateCamera a SubViewport per eye following the player's eyes, whose own effect keeps its picture
+  and depth. Screen textures and cameras' pictures reach spatial shaders that declare them as globals
+  (the first eye's on the headset). SetCameraProperty: depthTextureMode asks Godot for its depth copy
+  (an invisible triangle whose material reads it), clearFlags/backgroundColor set the world's
+  background, culling puts the tracks' prefab instances on a spare layer (16-19) the culling camera
+  leaves out or alone draws, bloomPrePass/mainEffect switch Kenbu's glow. While a Vivify scene plays,
+  the world's cameras see to 5000 m (Beat Saber's skies stand 1000 m out). SetRenderingSettings'
+  ambient colours and intensity become the Unity globals the translated shaders read (unity_Ambient*,
+  the flat probe unity_SHA*, glstate_lightmodel_ambient); its other keys are counted as not played.
+- Not played, and listed in the warnings: SetAnimatorProperty, texture and keyword properties, AssignObjectPrefab for
   sabers, chains and bombs and its debris assets, InstantiatePrefab's `parentTrack`; Animator clips,
   particle systems and audio inside prefabs (as for BeatMods models); a material property on a
   material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
-  uniform names, so only translated shaders hear the map. Blit needs the map's image-effect shader
-  as a full-screen pass, which the translator does not emit yet (its output is spatial shaders); no
-  library map with a bundle uses it.
+  uniform names, so only translated shaders hear the map; SetRenderingSettings' fog, skybox, sun,
+  reflections and quality settings.
 - The library: Turret Orchestra (4a2b3) plays its whole Vivify world: test chambers, turrets, the
   elevator riding up with the player, the turret choir, the exit door and the outdoor ending, with
-  companion-cube notes. Lifelike (43a25) ships no bundle (its BeatSaver zip has none either), so it
-  plays its Chroma and Noodle parts and says the bundle is missing: on the song page its Vivify
-  badge reads "Required · bundle missing, its scene is not shown" in the warning colour
-  (`Vivify.has_bundle`), not "supported". What is left is mostly dark: the map's Chroma environment
-  moves the world away and builds a black room for the bundle's scene, and Kenbu plays it as written.
+  companion-cube notes. Lifelike (43a25): its BeatSaver zip has no bundle; without one it plays its
+  Chroma and Noodle parts and its Vivify badge reads "Required · bundle missing, its scene is not
+  shown" in the warning colour (`Vivify.has_bundle`), and what is left is mostly dark (the map's
+  Chroma environment builds a black room for the bundle's scene). With the bundle beside it, its
+  world plays, its camera asks for the depth texture and its camerawarm blit warms the image for the
+  first 160 beats.
 - Tools: `tools/noodle_shot.gd` renders a Vivify map like any other (it plays through `main.gd`).
 
 ## Menu music, credits and settings (`ui/`)

@@ -20,6 +20,11 @@ const VivifyScene = preload("res://game/vivify/scene.gd")
 const Model = preload("res://content/model.gd")
 const Game = preload("res://game/game.gd")
 const Song = preload("res://maps/song.gd")
+const VivifyPost = preload("res://maps/vivify_post.gd")
+const Post = preload("res://game/vivify/post.gd")
+const PostEffect = preload("res://game/vivify/post_effect.gd")
+const BlitShader = preload("res://game/vivify/blit_shader.gd")
+const Layers = preload("res://game/layers.gd")
 
 const EPSILON: float = 0.001
 const CONTENT_DIR: String = "user://vivify_test_content"
@@ -55,6 +60,9 @@ func _process(_delta: float) -> bool:
 		return false
 	_started = true
 	_check_reader()
+	_check_post_reader()
+	_check_blit_shader()
+	_check_post_plan()
 	_check_support()
 	var songs_dir := OS.get_environment("SONGS_DIR")
 	if songs_dir.is_empty():
@@ -90,7 +98,8 @@ func _check_reader() -> void:
 			"asset": "assets/a.prefab", "anyDirectionAsset": "assets/d.prefab"}, "saber": {"type": "Both", "asset": "s"}}},
 		{"b": 8.0, "t": "AssignObjectPrefab", "d": {"colorNotes": {"track": "Notes", "asset": "assets/b.prefab"}}},
 		{"b": 0.0, "t": "Blit", "d": {"asset": "x"}},
-		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {}}},
+		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {"fog": true}}},
+		{"b": 0.0, "t": "SetAnimatorProperty", "d": {"id": "a", "properties": []}},
 	]
 	var v := Vivify.read(events, beatmap, "/nowhere", {"windows2019": 7}, _points) as Vivify
 	_expect_eq("events read", v.events.size(), 4)
@@ -122,9 +131,254 @@ func _check_reader() -> void:
 	var unsorted := Vivify.read([events[5], events[4]], beatmap, "/nowhere", {}, _points) as Vivify
 	_expect_eq("unsorted: before the later assignment", unsorted.prefab_for(PackedInt32Array([0]), 3.0), 1)
 	_expect_eq("unsorted: after it", unsorted.prefab_for(PackedInt32Array([0]), 5.0), 0)
-	for key: String in ["Blit", "SetRenderingSettings", "AssignObjectPrefab saber", "texture properties", "keyword properties"]:
+	for key: String in ["SetAnimatorProperty", "SetRenderingSettings renderSettings.fog", "AssignObjectPrefab saber",
+			"texture properties", "keyword properties"]:
 		_expect(v.skipped.has(key), "skipped lists " + key)
+	_expect(not v.skipped.has("Blit"), "Blit is played")
+	_expect_eq("a blit read", v.post.blits.size(), 1)
 	_expect_eq("no bundle in the folder", v.bundle_file()[0], "")
+
+
+## Blit, CreateScreenTexture, DestroyTexture, CreateCamera, SetCameraProperty and SetRenderingSettings
+## at 120 BPM.
+func _check_post_reader() -> void:
+	var beatmap := Beatmap.new()
+	beatmap.tempo = Tempo.from_bpm_changes(120.0)
+	beatmap.track_names = PackedStringArray(["Hidden"])
+	var events := [
+		{"b": 2.0, "t": "Blit", "d": {"asset": "Assets/Warm.mat", "duration": 4.0, "priority": 3, "pass": 1,
+			"order": "BeforeAlpha", "source": "_Tex", "destination": ["_Main", "_Other"],
+			"properties": [{"id": "_Warmth", "type": "Float", "value": 0.5}]}},
+		{"b": 0.0, "t": "Blit", "d": {}},
+		{"b": 1.0, "t": "CreateScreenTexture", "d": {"id": "_Tex", "xRatio": 2.0, "width": 512, "colorFormat": "RHalf",
+			"filterMode": "Point"}},
+		{"b": 3.0, "t": "DestroyTexture", "d": {"id": "_Tex"}},
+		{"b": 1.0, "t": "CreateCamera", "d": {"id": "Cam", "texture": "_CamTex", "depthTexture": "_CamDepth",
+			"properties": {"culling": {"track": "Hidden", "whitelist": true}}}},
+		{"b": 0.5, "t": "SetCameraProperty", "d": {"properties": {"depthTextureMode": ["Depth", "MotionVectors"],
+			"clearFlags": "SolidColor", "backgroundColor": [1.0, 0.0, 0.0], "mainEffect": false}}},
+		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {"ambientIntensity": 2.0,
+			"ambientEquatorColor": [0.5, 0.5, 0.5, 1.0], "skybox": "x"}, "qualitySettings": {"shadows": 1, "nonsense": 2}}},
+	]
+	var v := Vivify.read(events, beatmap, "/nowhere", {}, _points) as Vivify
+	var post := v.post
+	_expect_eq("blits", post.blits.size(), 2)
+	var blit := post.blits[0]
+	_expect_near("blit time", blit.time, 1.0)
+	_expect_near("blit duration in seconds", blit.duration, 2.0)
+	_expect_eq("blit asset lower case", blit.asset, "assets/warm.mat")
+	_expect_eq("blit priority", blit.priority, 3)
+	_expect_eq("blit pass", blit.pass_index, 1)
+	_expect_eq("blit order", blit.order, VivifyPost.Order.BEFORE_ALPHA)
+	_expect_eq("blit source", blit.source, "_Tex")
+	_expect_eq("blit destinations", blit.destinations, PackedStringArray(["_Main", "_Other"]))
+	var plain := post.blits[1]
+	_expect(plain.asset.is_empty() and plain.duration == 0.0 and plain.pass_index == -1, "a bare blit copies once")
+	_expect_eq("defaults: AfterMainEffect", plain.order, VivifyPost.Order.AFTER_MAIN_EFFECT)
+	_expect_eq("defaults: the image", plain.source, "_Main")
+	_expect_eq("screen textures", post.textures.size(), 1)
+	var texture := post.textures[0]
+	_expect_near("texture ends at its DestroyTexture", texture.end, 1.5)
+	_expect_near("texture ratio", texture.x_ratio, 2.0)
+	_expect_eq("texture width", texture.width, 512)
+	_expect_eq("texture format", texture.format, "RHalf")
+	_expect_eq("texture filter", texture.filter, VivifyPost.Filter.POINT)
+	_expect_eq("cameras", post.cameras.size(), 1)
+	_expect_eq("camera depth texture", post.cameras[0].depth_texture, "_CamDepth")
+	_expect_eq("camera properties: SetCameraProperty and CreateCamera's", post.camera_properties.size(), 2)
+	var main := post.camera_properties[0]
+	_expect(main.id == "_Main" and main.depth_mode == 5, "depth texture flags combined")
+	_expect_eq("solid colour", main.clear, VivifyPost.Clear.SOLID_COLOR)
+	_expect_eq("background", main.background, Color(1.0, 0.0, 0.0, 1.0))
+	_expect(main.has_main_effect and main.main_effect == false and not main.has_bloom, "main effect off")
+	var culling := post.camera_properties[1]
+	_expect(culling.id == "Cam" and culling.whitelist and culling.culling_tracks == PackedInt32Array([0]),
+		"CreateCamera's culling")
+	# The Blit's properties and SetRenderingSettings are material and global property events.
+	var kinds := {}
+	for event in v.events:
+		kinds[event.kind] = event
+	_expect(kinds.has(Vivify.Kind.MATERIAL) and kinds[Vivify.Kind.MATERIAL].asset == "assets/warm.mat",
+		"the blit's properties go on its material")
+	var settings: Vivify.Event = kinds.get(Vivify.Kind.GLOBAL)
+	_expect(settings != null, "rendering settings become globals")
+	if settings != null:
+		var by_name := {}
+		for property in settings.properties:
+			by_name[String(property.name)] = property.value
+		_expect_near("ambient intensity scales the probe", (by_name.get("unity_SHAr", Vector4.ZERO) as Vector4).w,
+			VivifyPost.DEFAULT_AMBIENT.r * 2.0)
+		var equator: Color = by_name.get("unity_AmbientEquator", Color.BLACK)
+		_expect_near("equator colour made linear", equator.r, Color(0.5, 0.5, 0.5).srgb_to_linear().r)
+	for key: String in ["SetRenderingSettings renderSettings.skybox", "SetRenderingSettings qualitySettings.shadows"]:
+		_expect(v.skipped.has(key), "not played: " + key)
+	_expect(not v.skipped.has("SetRenderingSettings qualitySettings.nonsense"), "keys Vivify ignores are not counted")
+
+
+## A translated pass as blit GLSL, and a block member written as std140 wants it.
+func _check_blit_shader() -> void:
+	var code := """shader_type spatial;
+render_mode unshaded, blend_mix;
+#define KENBU_GLOW(c) (c).a
+uniform sampler2D _MainTex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D _CameraDepthTexture : hint_depth_texture, filter_nearest;
+uniform float _Warmth = 0.0;
+uniform vec4 _Tint : source_color = vec4(1.0);
+uniform vec4 _Rows[3];
+uniform mat4 _Space;
+varying vec4 vs_TEXCOORD0;
+const float GLOW_ENERGY = 2.0;
+void kenbu_vs(in mat4 unity_MatrixVP, in vec4 v0, out vec4 o0) {
+	o0 = unity_MatrixVP * v0;
+}
+void kenbu_fs(in vec4 v0, out vec4 o0) {
+	if (v0.x < 0.0) { discard; }
+	o0 = texture(_MainTex, v0.xy) * _Warmth;
+}
+void vertex() {
+	mat4 unity_MatrixVP = PROJECTION_MATRIX * VIEW_MATRIX * KENBU_MIRROR_Z;
+	vec4 v0 = vec4(-VERTEX.x, VERTEX.y, VERTEX.z, 1.0);
+	vec4 o1;
+	kenbu_vs(unity_MatrixVP, v0, o1);
+	POSITION = o1;
+	vs_TEXCOORD0 = vec4(UV, 0.0, 1.0);
+}
+void fragment() {
+	vec4 v0 = vs_TEXCOORD0;
+	vec4 o0;
+	kenbu_fs(v0, o0);
+#ifdef KENBU_NO_GLOW
+	ALBEDO = o0.rgb;
+#else
+	ALBEDO = kenbu_glowing(o0.rgb, KENBU_GLOW(o0));
+#endif
+}
+"""
+	var r := BlitShader.convert(code)
+	_expect(bool(r.get("ok", false)), "a translated pass converts: " + String(r.get("error", "")))
+	if not bool(r.get("ok", false)):
+		return
+	var vertex: String = r.vertex
+	var fragment: String = r.fragment
+	_expect(vertex.begins_with("#version 450") and fragment.begins_with("#version 450"), "GLSL 450")
+	_expect(vertex.contains("kb_proj * kb_view * KENBU_MIRROR_Z") and vertex.contains("kb_position = o1;"),
+		"the vertex stage runs through the blit's matrices")
+	_expect(not vertex.contains("kenbu_fs(") and not fragment.contains("void kenbu_vs("), "each stage keeps its function")
+	_expect(fragment.contains("kb_out = o0;") and not fragment.contains("ALBEDO"), "the pixel stage writes SV_Target0")
+	_expect(fragment.contains("layout(location = 0) in vec4 vs_TEXCOORD0;"), "varyings linked")
+	_expect(fragment.contains("#define KENBU_GLOW(c) (c).a"), "defines kept")
+	var block: Array = r.block
+	_expect_eq("block members", block.size(), 4)
+	_expect_eq("offsets at 16-byte boundaries", block.map(func(m: Dictionary) -> int: return m.offset), [16, 32, 48, 96])
+	_expect_eq("block size", r.block_size, 160)
+	var samplers: Array = r.samplers
+	_expect_eq("samplers after the blocks", samplers.map(func(s: Dictionary) -> int: return s.binding), [2, 3])
+	var bytes := PackedByteArray()
+	bytes.resize(int(r.block_size))
+	BlitShader.encode(bytes, block[0], 0.25)
+	BlitShader.encode(bytes, block[1], Color(0.5, 1.0, 0.0, 1.0))
+	BlitShader.encode(bytes, block[2], PackedVector4Array([Vector4(1, 2, 3, 4), Vector4(5, 6, 7, 8)]))
+	_expect_near("float written", bytes.decode_float(16), 0.25)
+	_expect_near("source_color linearised", bytes.decode_float(32), Color(0.5, 0.5, 0.5).srgb_to_linear().r)
+	_expect_near("array element 1", bytes.decode_float(64), 5.0)
+	_expect_near("missing element zero", bytes.decode_float(80), 0.0)
+
+
+## What runs when (ApplyPostProcessing, RenderImage's order), screen textures' lives, camera properties
+## and culling, on the main thread with copies only (no bundle).
+func _check_post_plan() -> void:
+	var beatmap := Beatmap.new()
+	beatmap.tempo = Tempo.from_bpm_changes(60.0)
+	beatmap.track_names = PackedStringArray(["Culled"])
+	var events := [
+		{"b": 1.0, "t": "Blit", "d": {"destination": "_A", "duration": 4.0, "priority": 1}},
+		{"b": 1.0, "t": "Blit", "d": {"destination": "_B", "duration": 4.0, "priority": 5}},
+		{"b": 1.0, "t": "Blit", "d": {"source": "_A", "destination": ["_Main", "_B"], "duration": 4.0, "priority": 5}},
+		{"b": 1.0, "t": "Blit", "d": {"destination": "_C", "duration": 4.0, "order": "BeforeOpaque"}},
+		{"b": 3.0, "t": "Blit", "d": {"destination": "_A"}},
+		{"b": 1.0, "t": "Blit", "d": {"duration": 4.0}},
+		{"b": 0.0, "t": "CreateScreenTexture", "d": {"id": "_A"}},
+		{"b": 4.0, "t": "DestroyTexture", "d": {"id": "_A"}},
+		{"b": 2.0, "t": "SetCameraProperty", "d": {"properties": {"culling": {"track": "Culled"}}}},
+		{"b": 2.5, "t": "SetCameraProperty", "d": {"id": "Other", "properties": {"culling": {"track": "Culled",
+			"whitelist": true}}}},
+	]
+	var v := Vivify.read(events, beatmap, "/nowhere", {}, _points) as Vivify
+	var post := Post.new()
+	root.add_child(post)
+	post.setup(v, null, Callable(), [], func(_tracks: PackedInt32Array) -> Array[Node3D]: return [] as Array[Node3D])
+	post.advance(0.5)
+	_expect(post.plan.steps.is_empty(), "nothing before the blits")
+	_expect(post.plan.textures.has("_A"), "a screen texture from its time")
+	post.advance(1.5)
+	var route := post.plan.steps.map(func(s: PostEffect.Step) -> String: return "%s>%s" % [s.source, s.destination])
+	_expect_eq("order, then priority, then file order; a material-less image onto itself skipped", route,
+		["_Main>_C", "_Main>_B", "_A>_Main", "_A>_B", "_Main>_A"])
+	post.advance(2.9)
+	_expect_eq("still running", post.plan.steps.size(), 5)
+	post.advance(3.05)
+	_expect_eq("a zero-duration blit runs the frame it fires", post.plan.steps.size(), 6)
+	post.advance(3.1)
+	_expect_eq("and only that frame", post.plan.steps.size(), 5)
+	post.advance(4.5)
+	_expect(not post.plan.textures.has("_A"), "DestroyTexture ends a screen texture")
+	post.advance(6.0)
+	_expect(post.plan.steps.is_empty(), "blits end with their duration")
+	post.advance(1.5)
+	_expect_eq("seeking back replays", post.plan.steps.size(), 5)
+	post.advance(3.05)
+	_expect_eq("passing a zero-duration blit again after a seek back runs it again", post.plan.steps.size(), 6)
+	# Culling: the main camera leaves the culled set's layer out, a whitelisting camera draws it alone.
+	post.advance(3.0)
+	var main_mask: int = post._mask_for(Layers.HEADSET_MASK, post._properties.get("_Main", {}))
+	_expect_eq("culled sets", post._cull_sets.size(), 1)
+	_expect_eq("the main camera culls the set", main_mask & Post.CULL_LAYERS[0], 0)
+	_expect_eq("a whitelisting camera draws only the set", post._mask_for(Layers.HEADSET_MASK,
+		post._properties.get("Other", {})), Post.CULL_LAYERS[0])
+	_expect(post._mask_for(Layers.HEADSET_MASK, {}) & Post.CULL_LAYERS[0] != 0, "other cameras draw it")
+	post.advance(1.0)
+	_expect(post._cull_sets.is_empty(), "seeking before the culling ends it")
+	post.finish()
+	post.free()
+
+
+## Lifelike's warm filter: its material as a blit program, running for its 160 beats with the
+## material's animated _Warmth, and the depth texture its camera asks for.
+func _check_lifelike_post(beatmap: Beatmap, v: Vivify) -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var holder := WorldEnvironment.new()
+	holder.name = "Environment"
+	holder.environment = Environment.new()
+	world.add_child(holder)
+	var scene := VivifyScene.start(world, beatmap, Callable(), PackedColorArray([Color.RED, Color.BLUE])) as VivifyScene
+	var post := scene.post
+	_expect(post != null, "Lifelike's scene plays its post-processing")
+	if post == null:
+		scene.finish()
+		world.free()
+		return
+	_expect(holder.compositor != null and holder.compositor.compositor_effects.size() == 1,
+		"the world's cameras draw through the effect")
+	_expect_eq("one program for camerawarm.mat", post.plan.programs.size(), 1)
+	var program: PostEffect.Program = post.plan.programs[0] if not post.plan.programs.is_empty() else null
+	if program != null:
+		_expect(not program.failed, "camerawarm converts: " + program.error)
+		_expect(program.fragment.contains("_Warmth"), "the program reads _Warmth")
+		_expect_eq("its sampler is the source", program.samplers[0].feed, PostEffect.Feed.SOURCE)
+	scene.advance(1.0)
+	_expect_eq("the filter runs from the start", post.plan.steps.size(), 1)
+	var depth := post.get_parent().get_node_or_null(^"DepthTextureMode") as MeshInstance3D
+	_expect(depth != null and depth.visible, "depthTextureMode Depth asks Godot for the depth texture")
+	scene.advance(60.0)
+	if program != null:
+		var warmth: float = program.bytes.decode_float(int(program.block[0].offset))
+		_expect(warmth > 0.0, "the animated _Warmth reaches the program: %f" % warmth)
+	scene.advance(96.0)
+	_expect(post.plan.steps.is_empty(), "the filter ends after 160 beats")
+	scene.finish()
+	_expect(holder.compositor == null, "finish takes the effect off the world")
+	world.free()
 
 
 func _check_support() -> void:
@@ -163,15 +417,30 @@ func _check_lifelike(songs_dir: String) -> void:
 	_expect_eq("Lifelike material events", counts.get(Vivify.Kind.MATERIAL, 0), 10)
 	_expect_eq("Lifelike global events", counts.get(Vivify.Kind.GLOBAL, 0), 1)
 	_expect_eq("Lifelike note prefabs", v.object_prefabs.size(), 2)
-	for key: String in ["Blit", "SetCameraProperty", "AssignObjectPrefab saber", "AssignObjectPrefab burstSliders"]:
+	for key: String in ["AssignObjectPrefab saber", "AssignObjectPrefab burstSliders"]:
 		_expect(v.skipped.has(key), "Lifelike skips " + key)
+	for key: String in ["Blit", "SetCameraProperty"]:
+		_expect(not v.skipped.has(key), "Lifelike plays " + key)
+	_expect_eq("Lifelike blits", v.post.blits.size(), 1)
+	_expect_near("Lifelike's warm filter lasts 160 beats", v.post.blits[0].duration, 160.0 * 60.0 / 100.72)
+	_expect_eq("Lifelike asks for the depth texture", v.post.camera_properties[0].depth_mode, 1)
 	_expect_eq("Lifelike checksums", v.checksums.get("windows2019"), 2049252416)
-	VivifyBundle.prepare(v)
-	_expect(v.model == null and v.problem.contains("no bundle"), "Lifelike has no bundle: " + v.problem)
-	_expect(beatmap.warnings.has("Vivify: the song folder has no bundle Kenbu reads, nothing of it is shown"),
-		"Lifelike's warnings say the bundle is missing")
 	for line in v.skipped_lines():
 		_expect(beatmap.warnings.has(line), "warnings name " + line)
+	if not Vivify.has_bundle(v.folder):
+		VivifyBundle.prepare(v)
+		_expect(v.model == null and v.problem.contains("no bundle"), "Lifelike has no bundle: " + v.problem)
+		return
+	if not FileAccess.file_exists(ContentLoader.importer_path()):
+		return
+	ContentLoader.content_dir = CONTENT_DIR
+	VivifyBundle.prepare(v)
+	_expect(v.model != null, "Lifelike's bundle loads: " + v.problem)
+	if v.model != null:
+		_check_lifelike_post(beatmap, v)
+	VivifyBundle.release()
+	ContentLoader.remove_tree(CONTENT_DIR)
+	ContentLoader.content_dir = "user://content"
 
 
 func _check_turret(songs_dir: String) -> void:
@@ -241,7 +510,8 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_expect_eq("shown again after seeking back", scene.shown_count(), 6)
 	_expect_near("elevator raised by its track", scene.instance(2).position.y, 6.3)
 	_expect_near("elevator keeps its x", scene.instance(2).position.x, 0.2)
-	_expect(scene.channel_count() == 1, "the global reaches the bundle's shaders")
+	_expect(scene._channels.any(func(c: VivifyScene.Channel) -> bool: return c.name == &"_Tolerance"),
+		"the global reaches the bundle's shaders")
 	_expect(scene.has_note(0, 0, false) and scene.has_note(0, 1, true), "note prefabs for both colours")
 	var note := scene.take_note(0, 1, false)
 	_expect(note != null, "a note prefab is taken")
