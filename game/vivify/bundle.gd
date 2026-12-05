@@ -47,9 +47,10 @@ static func prepare(vivify: Vivify) -> void:
 		_kept_dir = dir
 		_kept = kept
 		_lock.unlock()
-		# Its nodes are freed on the main thread, which no longer draws them.
+		# Its nodes are freed on the main thread, which no longer draws them. The lambda holds the
+		# model until then: a bound method's Callable does not keep a RefCounted alive.
 		if old != null:
-			old.release.call_deferred()
+			(func() -> void: old.release()).call_deferred()
 	vivify.model = kept
 
 
