@@ -8,7 +8,8 @@
 ##   `build(entry, ...)` can make the material; `lookup(shader_name, hash)` finds a translation by
 ##   name and program hash for the hand-port tracks.
 ## - A translated material is a chain: one ShaderMaterial per Unity pass, linked by next_pass.
-##   `set_parameter` sets a uniform on every pass.
+##   `set_parameter` sets a uniform on every pass. A ForwardAdd pass (Unity's per-light pass) is built
+##   apart, `add_pass`, for a scene with point lights to chain (game/vivify/lighting.gd).
 ##
 ## Per material, Unity's rules: the pass's blend, cull, depth write and depth test (fixed, or the
 ## float a `[_Prop]` names); colour properties linearised (source_color), floats and vectors raw;
@@ -32,8 +33,15 @@ const SRC_COLOR: int = 3
 const SRC_ALPHA: int = 5
 const ONE_MINUS_SRC_COLOR: int = 6
 const ONE_MINUS_SRC_ALPHA: int = 10
-## ColorWriteMask's alpha bit.
+## ColorWriteMask's alpha bit, and its colour bits.
 const MASK_ALPHA: int = 1
+const MASK_RGB: int = 14
+## The light mode of Unity's per-light pass (tools/kenbu-shader shader.rs).
+const FORWARD_ADD: String = "FORWARDADD"
+## The falloff lookups Unity binds for a point light's pass (AutoLight.cginc samples them at the
+## squared distance in ranges).
+const LIGHT_FALLOFFS: PackedStringArray = ["_LightTexture0", "_LightTextureB0"]
+const FALLOFF_WIDTH: int = 256
 
 ## Folder -> its index, for every model whose materials were attached.
 static var _indexes: Dictionary = {}
@@ -42,6 +50,7 @@ static var _by_hash: Dictionary = {}
 ## Shader file path -> its text.
 static var _code: Dictionary = {}
 static var _defaults: Dictionary = {}
+static var _falloff: ImageTexture = null
 static var _version: String = ""
 ## Workers and the main thread both ask for the version.
 static var _version_lock: Mutex = Mutex.new()
@@ -142,6 +151,8 @@ static func _order(entries: Array[Dictionary], dir: String) -> void:
 		var states: Array = tag.get("states", [])
 		var blended := false
 		for k in passes.size():
+			if is_add(passes[k]):
+				continue
 			var state: Variant = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
 			blended = blended or bool(header_for(state).blended)
 		if not blended:
@@ -203,23 +214,43 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var states: Array = found.get("states", [])
 	var passes: Array = t.get("passes", [])
 	var materials: Array[ShaderMaterial] = []
+	var add: ShaderMaterial = null
 	var uniforms: Dictionary = {}
 	var unsupported: PackedStringArray = []
 	var transparent := false
 	var queue := _queue(entry, String(t.get("queue", "")))
 	var first := int(found.get("priority", priority(queue)))
+	var headers: Array[Dictionary] = []
+	for k in passes.size():
+		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
+		headers.append(add_header_for(state) if is_add(passes[k]) else header_for(state))
+	# A depth prepass (no colour, depth written) before a blended pass of the same material, which
+	# Unity draws object by object: Godot would draw every object's prepass before any blended pass,
+	# so a nearer prepass would hide farther objects' blended passes where the blend is see-through.
+	# Godot's own alpha prepass on the blended pass stands for it (opaque pixels write depth).
+	for k in range(passes.size() - 1):
+		var next := headers[k + 1]
+		if bool(headers[k].get("depth_only", false)) and bool(headers[k].get("zwrite", false)) \
+				and not is_add(passes[k + 1]) and bool(next.get("blended", false)) and not bool(next.get("zwrite", true)):
+			var modes: PackedStringArray = next.modes
+			modes.append("depth_prepass_alpha")
+			next["modes"] = modes
+			headers[k] = {}
 	for k in passes.size():
 		var p: Dictionary = passes[k]
-		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(p.get("state", {}), entry)
 		var source := _source(String(found.dir).path_join(String(p.get("file", ""))))
 		if source.is_empty():
 			return {}
 		var mat := ShaderMaterial.new()
+		var adds := is_add(p)
+		var header := headers[k]
+		if header.is_empty():
+			continue
 		var samplers := _fill(mat, p.get("uniforms", []), entry, textures, texture_info)
-		var header := header_for(state)
-		transparent = transparent or bool(header.blended)
+		if not adds:
+			transparent = transparent or bool(header.blended)
 		mat.shader = Shaders.shader(complete(source, header, samplers))
-		if queue >= 2501 or bool(header.blended):
+		if adds or queue >= 2501 or bool(header.blended):
 			mat.render_priority = clampi(first + k, Material.RENDER_PRIORITY_MIN, Material.RENDER_PRIORITY_MAX)
 		for u: Variant in p.get("uniforms", []):
 			if String(u.get("role", "")) == "property":
@@ -227,7 +258,10 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		for f: Variant in p.get("unsupported", []):
 			if not unsupported.has(String(f)):
 				unsupported.append(String(f))
-		materials.append(mat)
+		if adds:
+			add = mat
+		else:
+			materials.append(mat)
 	for k in range(materials.size() - 1):
 		materials[k].next_pass = materials[k + 1]
 	if materials.is_empty():
@@ -242,7 +276,13 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		"translated": true,
 		"uniforms": uniforms,
 		"unsupported": unsupported,
+		"add_pass": add,
 	}
+
+
+## Whether a translation's pass is Unity's per-light ForwardAdd pass.
+static func is_add(pass_entry: Variant) -> bool:
+	return pass_entry is Dictionary and String((pass_entry as Dictionary).get("light_mode", "")) == FORWARD_ADD
 
 
 ## Sets a uniform on every pass of a (translated) material chain.
@@ -271,8 +311,11 @@ static func header_for(state: Dictionary) -> Dictionary:
 	var blended := true
 	var alpha := "clamp((c).a, 0.0, 1.0)"
 	var glow := true
-	if mask == 0 or (src == ZERO and dst == ONE):
-		# Depth only (ColorMask 0, or Blend Zero One): drawn fully transparent.
+	var depth_only := mask & MASK_RGB == 0 or (src == ZERO and dst == ONE)
+	if depth_only:
+		# Depth only (no colour channel written, or Blend Zero One): drawn fully transparent. A pass
+		# writing alpha alone (a depth and alpha prepass) is one too: Godot cannot mask channels, and
+		# nothing shows the alpha.
 		modes.append("blend_mix")
 		alpha = "0.0"
 		glow = false
@@ -335,7 +378,34 @@ static func header_for(state: Dictionary) -> Dictionary:
 	if not defines.has("#define KENBU_NO_GLOW") and not defines.has("#define KENBU_GLOW(c) ((c).a * (c).a)"):
 		defines.append("#define KENBU_GLOW(c) (c).a")
 	defines.append("#define KENBU_ALPHA(c) " + alpha)
-	return {"modes": modes, "defines": defines, "blended": blended, "stencil": stencil}
+	return {"modes": modes, "defines": defines, "blended": blended, "stencil": stencil, "depth_only": depth_only,
+		"zwrite": zwrite}
+
+
+## The header of a ForwardAdd pass (tools/kenbu-shader pass.rs runs it per point light in Godot's
+## `light()`), like `header_for`'s: Unity adds the pass onto what the base pass drew, so only its
+## additive blends (destination One) draw, `KENBU_ADD` being what one light adds. {} when the pass
+## adds nothing Godot can draw.
+static func add_header_for(state: Dictionary) -> Dictionary:
+	var blend: Array = state.get("blend", [ONE, ONE])
+	var src := int(_n(blend[0] if blend.size() > 0 else ONE))
+	var dst := int(_n(blend[1] if blend.size() > 1 else ONE))
+	var mask := int(_n(state.get("color_mask", 15)))
+	if dst != ONE or src == ZERO or mask & MASK_RGB == 0:
+		return {}
+	var added := "((c).rgb * clamp((c).a, 0.0, 1.0))" if src == SRC_ALPHA else "(c).rgb"
+	var modes: PackedStringArray = ["blend_add", "depth_draw_never", "ambient_light_disabled", "shadows_disabled", "fog_disabled"]
+	match int(_n(state.get("cull", 2))):
+		0:
+			modes.append("cull_disabled")
+		1:
+			modes.append("cull_front")
+		_:
+			modes.append("cull_back")
+	var ztest := int(_n(state.get("ztest", 4)))
+	if ztest == 8 or ztest == 0:
+		modes.append("depth_test_disabled")
+	return {"modes": modes, "defines": PackedStringArray(["#define KENBU_ADD(c) " + added]), "blended": true, "stencil": ""}
 
 
 ## Godot's stencil_mode line for a Unity stencil state ("" when the pass does not use the stencil).
@@ -435,6 +505,10 @@ static func _fill(mat: ShaderMaterial, uniforms: Array, entry: Dictionary, textu
 				mat.set_shader_parameter(uname, _shaped(Vector4(1.0 / w, 1.0 / h, w, h), ty))
 			"texture", "global":
 				if not ty.begins_with("sampler"):
+					continue
+				if LIGHT_FALLOFFS.has(unity) and ty == "sampler2D":
+					mat.set_shader_parameter(uname, light_falloff())
+					samplers[String(uname)] = "hint_default_white, filter_linear, repeat_disable"
 					continue
 				var slot: Dictionary = slots.get(unity, {})
 				var tex := _texture(slot, textures)
@@ -541,30 +615,52 @@ static func _hints(info: Dictionary, ty: String, default: String) -> String:
 	return ", ".join(hints)
 
 
-## Unity's default textures by name ("white", "black", "gray", "bump", "red"), as one-texel images.
+## Unity's default textures by name ("white", "black", "gray", "bump", "red"; an empty or unknown
+## name is "gray", Unity's ShaderLab reference, "Texture properties"), as one-texel images. A 2D
+## texture or a cubemap; "white" (and anything else) is left to the sampler's hint.
 static func _default_texture(default: String, ty: String) -> Texture:
-	if ty != "sampler2D":
+	if ty != "sampler2D" and ty != "samplerCube":
 		return null
 	var color: Color
 	match default:
+		"white":
+			return null
 		"black":
 			color = Color(0.0, 0.0, 0.0, 0.0)
-		"gray", "grey":
-			color = Color(0.5, 0.5, 0.5, 0.5)
 		"bump":
 			color = Color(0.5, 0.5, 1.0, 0.5)
 		"red":
 			color = Color(1.0, 0.0, 0.0, 0.0)
 		_:
-			return null
-	var ref: WeakRef = _defaults.get(default)
-	var tex: ImageTexture = ref.get_ref() as ImageTexture if ref != null else null
+			color = Color(0.5, 0.5, 0.5, 0.5)
+	var key := "%s %s" % [ty, color]
+	var ref: WeakRef = _defaults.get(key)
+	var tex: Texture = ref.get_ref() as Texture if ref != null else null
 	if tex == null:
 		var image := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 		image.fill(color)
-		tex = ImageTexture.create_from_image(image)
-		_defaults[default] = weakref(tex)
+		if ty == "samplerCube":
+			var cube := Cubemap.new()
+			cube.create_from_images([image, image, image, image, image, image])
+			tex = cube
+		else:
+			tex = ImageTexture.create_from_image(image)
+		_defaults[key] = weakref(tex)
 	return tex
+
+
+## Unity's falloff lookup for a point light (its built-in _LightTexture0): at the squared distance in
+## ranges x, 1 / (1 + 25 x), faded to 0 between x = 0.64 and 1 (the light's vertex falloff and its
+## cut-off; the same curve as Unity's per-vertex lights, unity_4LightAtten0 = 25 / range^2).
+static func light_falloff() -> ImageTexture:
+	if _falloff == null:
+		var image := Image.create(FALLOFF_WIDTH, 1, false, Image.FORMAT_RGBAH)
+		for i in FALLOFF_WIDTH:
+			var x := float(i) / float(FALLOFF_WIDTH - 1)
+			var a := 1.0 / (1.0 + 25.0 * x) * clampf((1.0 - x) / (1.0 - 0.64), 0.0, 1.0)
+			image.set_pixel(i, 0, Color(a, a, a, a))
+		_falloff = ImageTexture.create_from_image(image)
+	return _falloff
 
 
 ## A Unity state with each `[_Prop]` name replaced by the material's float (or the shader's default).

@@ -34,6 +34,9 @@ const SPECTATOR_ONLY: int = 1 << 14
 const PREVIEW: int = 1 << 15
 
 const ALL: int = (1 << 16) - 1
+## Beside WORLD on a Vivify map's own objects: the bundle's point lights light only these
+## (game/vivify/lighting.gd). No camera needs it in its mask.
+const VIVIFY_LIT: int = 1 << 16
 
 ## The player never sees their own avatar: a body that trails the real one by any amount is worse
 ## than none.

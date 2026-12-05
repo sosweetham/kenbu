@@ -138,10 +138,12 @@ fn default_value(ty: &str, d: &[f32; 4]) -> String {
     }
 }
 
-fn builtin_decls(names: &BTreeSet<String>) -> String {
+fn builtin_decls(names: &BTreeSet<String>, light: bool) -> String {
     let mut s = String::new();
     for n in names {
-        if let (Some(b), Some(e)) = (builtins::computed(n), builtins::expression(n)) {
+        if let (Some(b), Some(e)) = (builtins::computed_in(n, light), builtins::expression_in(n, light)) {
+            // Godot's light() has no VIEW_INDEX: fragment() hands it over.
+            let e = if light { e.replace("VIEW_INDEX", "kenbu_view_index") } else { e };
             if b.array > 0 {
                 let _ = writeln!(s, "\t{} {n}[{}] = {e};", b.ty, b.array);
             } else {
@@ -153,7 +155,8 @@ fn builtin_decls(names: &BTreeSet<String>) -> String {
 }
 
 /// Translates one pass: its vertex, domain (when tessellated) and pixel programs, with the GrabPass
-/// textures before it.
+/// textures before it. A ForwardAdd pass (`light`) runs its pixel program once per point light in
+/// Godot's `light()` and adds what it returns (`KENBU_ADD`), as Unity draws the pass once per light.
 pub fn translate(
     vs: &Program,
     ds: Option<&Program>,
@@ -161,6 +164,7 @@ pub fn translate(
     grab_names: &[String],
     properties: &[Property],
     title: &str,
+    light: bool,
 ) -> Result<PassShader> {
     let vsd = dxbc::shader(vs.code)?;
     let psd = dxbc::shader(ps.code)?;
@@ -182,6 +186,7 @@ pub fn translate(
             grab_names,
             properties: &kinds,
             name,
+            light: light && stage == Stage::Pixel,
         })
     };
     let vf = context(Stage::Vertex, &vsd, vs.params, "kenbu_vs");
@@ -190,7 +195,13 @@ pub fn translate(
         (Some(d), Some(p)) => Some(context(Stage::Domain, d, p.params, "kenbu_ds")),
         _ => None,
     };
-    assemble(&vsd, dsd.as_ref().zip(df.as_ref()), &psd, &vf, &pf, properties, title)
+    if light {
+        let before: Vec<&StageFunction> = [Some(&vf), df.as_ref()].into_iter().flatten().collect();
+        if let Some(n) = before.iter().flat_map(|f| f.uniforms.iter().map(|u| &u.unity)).find(|n| builtins::LIGHT_NAMES.contains(&n.as_str())) {
+            bail!("the vertex program reads the light ({n}), which only light() knows");
+        }
+    }
+    assemble(&vsd, dsd.as_ref().zip(df.as_ref()), &psd, &vf, &pf, properties, title, light)
 }
 
 /// Expressions for the input registers of a later stage from the outputs of an earlier one, linked by
@@ -239,6 +250,7 @@ fn link(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn assemble(
     vsd: &dxbc::Shader,
     domain: Option<(&dxbc::Shader, &StageFunction)>,
@@ -247,6 +259,7 @@ fn assemble(
     pf: &StageFunction,
     properties: &[Property],
     title: &str,
+    light: bool,
 ) -> Result<PassShader> {
     let props: HashMap<String, &Property> = properties.iter().map(|p| (p.name.clone(), p)).collect();
     let stages: Vec<&StageFunction> = [Some(vf), domain.map(|d| d.1), Some(pf)].into_iter().flatten().collect();
@@ -290,7 +303,11 @@ fn assemble(
                 t,
                 "vec4(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y, FRAGCOORD.z, 1.0 / FRAGCOORD.w)".into(),
             )),
-            Some(sv::IS_FRONT_FACE) => ps_inputs.push((r, t, "bvec4(FRONT_FACING)".into())),
+            Some(sv::IS_FRONT_FACE) => ps_inputs.push((
+                r,
+                t,
+                if light { "bvec4(kenbu_front_facing > 0.5)" } else { "bvec4(FRONT_FACING)" }.into(),
+            )),
             Some(sv::SAMPLE_INDEX | sv::PRIMITIVE_ID) => ps_inputs.push((r, t, "uvec4(0u)".into())),
             _ => linked.push((r, t)),
         }
@@ -311,9 +328,17 @@ fn assemble(
 
     let mut code = String::new();
     let _ = writeln!(code, "shader_type spatial;");
-    let _ = writeln!(code, "render_mode unshaded, fog_disabled, blend_mix, cull_back, depth_draw_opaque;");
-    let _ = writeln!(code, "#define KENBU_OPAQUE");
-    let _ = writeln!(code, "#define KENBU_GLOW(c) (c).a");
+    if light {
+        let _ = writeln!(
+            code,
+            "render_mode blend_add, depth_draw_never, cull_back, ambient_light_disabled, shadows_disabled, fog_disabled;"
+        );
+        let _ = writeln!(code, "#define KENBU_ADD(c) (c).rgb");
+    } else {
+        let _ = writeln!(code, "render_mode unshaded, fog_disabled, blend_mix, cull_back, depth_draw_opaque;");
+        let _ = writeln!(code, "#define KENBU_OPAQUE");
+        let _ = writeln!(code, "#define KENBU_GLOW(c) (c).a");
+    }
     let _ = writeln!(code);
     let _ = writeln!(code, "// {title}");
     let _ = writeln!(
@@ -336,9 +361,19 @@ fn assemble(
     for (name, flat) in varyings.values() {
         let _ = writeln!(code, "varying {}vec4 {name};", if *flat { "flat " } else { "" });
     }
+    if light {
+        // What only fragment() knows, for light().
+        let _ = writeln!(code, "varying vec3 kenbu_view_vertex;");
+        let _ = writeln!(code, "varying float kenbu_front_facing;");
+        let _ = writeln!(code, "varying flat int kenbu_view_index;");
+    }
     let _ = writeln!(code);
     code.push_str(builtins::HELPERS);
     let _ = writeln!(code);
+    if light {
+        code.push_str(builtins::LIGHT_HELPERS);
+        let _ = writeln!(code);
+    }
     code.push_str(&vf.code);
     let _ = writeln!(code);
     if let Some((_, f)) = domain {
@@ -351,7 +386,7 @@ fn assemble(
     // vertex()
     let _ = writeln!(code, "void vertex() {{");
     let vb: BTreeSet<String> = vf.builtins.iter().cloned().collect();
-    code.push_str(&builtin_decls(&vb));
+    code.push_str(&builtin_decls(&vb, false));
     let mut args: Vec<String> = vf.builtins.clone();
     for &(r, t) in &vf.inputs {
         let e = vsd
@@ -373,7 +408,7 @@ fn assemble(
         // vertex (content/translated: tessellation detail is lost, displacement is kept).
         let mut dargs: Vec<String> = f.builtins.clone();
         let db: BTreeSet<String> = f.builtins.iter().filter(|b| !vb.contains(*b)).cloned().collect();
-        code.push_str(&builtin_decls(&db));
+        code.push_str(&builtin_decls(&db, false));
         for (r, t, e) in link(&f.inputs, &d.inputs, &vsd.outputs, &vf.outputs, |src| format!("o{}", src.register)) {
             let _ = writeln!(code, "\t{} d{r} = {e};", ty_vec(t, 4));
             dargs.push(format!("d{r}"));
@@ -386,16 +421,46 @@ fn assemble(
     }
     if let Some(p) = pos_reg {
         let _ = writeln!(code, "\tPOSITION = {prefix}{p};");
+        if light {
+            // Over the base pass's depth, as Unity's ZTest LEqual passes the same position: the two
+            // passes' programs may round differently (reversed z, nearer is greater).
+            let _ = writeln!(code, "\tPOSITION.z *= 1.00002;");
+        }
     }
     for (r, (name, _)) in &varyings {
         let _ = writeln!(code, "\t{name} = {prefix}{r};");
     }
     let _ = writeln!(code, "}}\n");
 
-    // fragment()
-    let _ = writeln!(code, "void fragment() {{");
+    // fragment(), and for a ForwardAdd pass light()
     let pb: BTreeSet<String> = pf.builtins.iter().cloned().collect();
-    code.push_str(&builtin_decls(&pb));
+    if light {
+        let _ = writeln!(code, "void fragment() {{");
+        let _ = writeln!(code, "\tALBEDO = vec3(1.0);");
+        let _ = writeln!(code, "\tALPHA = 1.0;");
+        let _ = writeln!(code, "\tROUGHNESS = 1.0;");
+        let _ = writeln!(code, "\tMETALLIC = 0.0;");
+        let _ = writeln!(code, "\tSPECULAR = 0.0;");
+        let _ = writeln!(code, "\tkenbu_view_vertex = VERTEX;");
+        let _ = writeln!(code, "\tkenbu_front_facing = FRONT_FACING ? 1.0 : 0.0;");
+        let _ = writeln!(code, "\tkenbu_view_index = int(VIEW_INDEX);");
+        let _ = writeln!(code, "}}\n");
+        // Kenbu's own lights are directional; a Vivify point light is an OmniLight3D.
+        let _ = writeln!(code, "void light() {{");
+        let _ = writeln!(code, "\tif (!LIGHT_IS_DIRECTIONAL && ATTENUATION > 0.0) {{");
+        let _ = writeln!(
+            code,
+            "\tvec3 kenbu_world = (KENBU_MIRROR_Z * INV_VIEW_MATRIX * vec4(kenbu_view_vertex, 1.0)).xyz;"
+        );
+        let _ = writeln!(
+            code,
+            "\tvec3 kenbu_to_light = normalize((KENBU_MIRROR_Z * vec4(mat3(INV_VIEW_MATRIX) * LIGHT, 0.0)).xyz);"
+        );
+        let _ = writeln!(code, "\tvec3 KENBU_LIGHT_POS = kenbu_world + kenbu_to_light * kenbu_light_reach(ATTENUATION);");
+    } else {
+        let _ = writeln!(code, "void fragment() {{");
+    }
+    code.push_str(&builtin_decls(&pb, light));
     let mut args: Vec<String> = pf.builtins.clone();
     for (r, t, e) in &ps_inputs {
         let _ = writeln!(code, "\t{} v{r} = {e};", ty_vec(*t, 4));
@@ -417,6 +482,10 @@ fn assemble(
         .map(|e| e.register)
         .or_else(|| pf.outputs.keys().next().copied());
     match target {
+        Some(t) if light && pf.outputs.contains_key(&t) => {
+            let _ = writeln!(code, "\tDIFFUSE_LIGHT += max(KENBU_ADD(o{t}), vec3(0.0));");
+            let _ = writeln!(code, "\t}}");
+        }
         Some(t) if pf.outputs.contains_key(&t) => {
             let _ = writeln!(code, "#ifdef KENBU_NO_GLOW");
             let _ = writeln!(code, "\tALBEDO = o{t}.rgb;");
@@ -428,11 +497,15 @@ fn assemble(
             let _ = writeln!(code, "#endif");
         }
         _ => {
-            let _ = writeln!(code, "\tALBEDO = vec3(0.0);");
+            if light {
+                let _ = writeln!(code, "\t}}");
+            } else {
+                let _ = writeln!(code, "\tALBEDO = vec3(0.0);");
+            }
             warnings.push("pixel program writes no colour".into());
         }
     }
-    if pf.writes_depth {
+    if pf.writes_depth && !light {
         let _ = writeln!(code, "\tDEPTH = oDepth;");
     }
     let _ = writeln!(code, "}}");

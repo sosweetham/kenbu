@@ -4,7 +4,7 @@
 use crate::analysis::Ty;
 use crate::dxbc::{self, Comps, Stage, op, reg};
 use crate::emit::{self, StageContext};
-use crate::pass;
+use crate::{builtins, pass};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -219,6 +219,7 @@ fn translate_ps(code: Vec<Vec<u32>>, params: serde_json::Value) -> emit::StageFu
         grab_names: &[],
         properties: &props,
         name: "kenbu_fs",
+        light: false,
     };
     emit::stage_function(&cx)
 }
@@ -348,6 +349,7 @@ fn a_pass_wires_unity_space_into_godot() {
         &[],
         &props,
         "test",
+        false,
     )
     .unwrap();
     let c = &out.code;
@@ -499,4 +501,56 @@ fn gles_programs_become_godot_shaders() {
     assert!(c.contains("POSITION = KENBU_GODOT_FROM_GL * kenbu_Position;"), "{c}");
     assert!(!c.contains("return;"), "Godot refuses return in vertex(): {c}");
     assert!(c.contains("ALBEDO = kenbu_glowing(SV_Target0.rgb, KENBU_GLOW(SV_Target0));"), "{c}");
+}
+
+/// Unity's ForwardAdd pass, once per light: Godot's light() runs it, the light's position, colour
+/// and frame come from Godot's light, and the pass adds its colour to the diffuse light.
+#[test]
+fn a_light_pass_runs_per_light() {
+    let (vs, ps, vp, _) = unlit_pair();
+    let pp = json!({"cbuffers": [
+        {"name": "$Globals", "slot": 0, "size": 64, "matrices": [], "vectors": [
+            {"name": "_LightColor0", "offset": 32, "dim": 4, "array": 0, "type": 0},
+            {"name": "_Glow", "offset": 48, "dim": 1, "array": 0, "type": 0}]}],
+        "textures": []});
+    let out = pass::translate(
+        &pass::Program { code: &vs, params: &vp },
+        None,
+        &pass::Program { code: &ps, params: &pp },
+        &[],
+        &[],
+        "test",
+        true,
+    )
+    .unwrap();
+    let c = &out.code;
+    assert!(c.contains("render_mode blend_add, depth_draw_never"), "{c}");
+    assert!(c.contains("ambient_light_disabled"), "{c}");
+    assert!(c.contains("void light() {"), "{c}");
+    assert!(c.contains("LIGHT_COLOR / PI"), "{c}");
+    assert!(c.contains("KENBU_LIGHT_POS"), "{c}");
+    assert!(c.contains("DIFFUSE_LIGHT += max(KENBU_ADD("), "{c}");
+    assert!(!c.contains("uniform vec4 _LightColor0"), "the light's colour is not a uniform: {c}");
+
+    // The same pass with its vertex program reading the light cannot run per light.
+    let mut vp_light = vp.clone();
+    vp_light["cbuffers"][1]["matrices"][0]["name"] = json!("unity_WorldToLight");
+    let refused = pass::translate(
+        &pass::Program { code: &vs, params: &vp_light },
+        None,
+        &pass::Program { code: &ps, params: &pp },
+        &[],
+        &[],
+        "test",
+        true,
+    );
+    assert!(refused.is_err());
+    assert!(refused.err().unwrap().to_string().contains("only light() knows"));
+}
+
+#[test]
+fn the_eye_index_follows_the_view() {
+    assert_eq!(builtins::expression_in("unity_StereoEyeIndex", false).as_deref(), Some("int(VIEW_INDEX)"));
+    assert!(builtins::expression_in("_LightColor0", false).is_none());
+    assert_eq!(builtins::expression_in("_LightColor0", true).as_deref(), Some("vec4(LIGHT_COLOR / PI, 1.0)"));
 }

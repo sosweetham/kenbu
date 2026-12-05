@@ -370,6 +370,9 @@ pub struct StageContext<'a> {
     pub properties: &'a HashMap<String, (i32, i32)>,
     /// Function name.
     pub name: &'a str,
+    /// The pixel program of a ForwardAdd pass, run in Godot's `light()`: the light it draws is a
+    /// computed built-in (builtins.rs `light_computed`).
+    pub light: bool,
 }
 
 struct Emitter<'a> {
@@ -799,7 +802,7 @@ impl<'a> Emitter<'a> {
     /// The Godot name of a constant-buffer variable: a Unity built-in the stage receives, or a
     /// uniform.
     fn variable(&mut self, var: &Var) -> String {
-        if builtins::computed(&var.name).is_some() {
+        if builtins::computed_in(&var.name, self.cx.light).is_some() {
             self.used_builtins.insert(var.name.clone());
             return var.name.clone();
         }
@@ -1696,7 +1699,7 @@ pub fn stage_function(cx: &StageContext) -> StageFunction {
     let mut params: Vec<String> = Vec::new();
     let builtins: Vec<String> = e.used_builtins.iter().cloned().collect();
     for b in &builtins {
-        if let Some(bi) = builtins::computed(b) {
+        if let Some(bi) = builtins::computed_in(b, cx.light) {
             let decl = if bi.array > 0 { format!("{} {b}[{}]", bi.ty, bi.array) } else { format!("{} {b}", bi.ty) };
             params.push(format!("in {decl}"));
         }

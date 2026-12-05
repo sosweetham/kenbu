@@ -23,6 +23,8 @@ const ContentLoader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
 const Space = preload("res://content/space.gd")
 const Translated = preload("res://content/translated/translated.gd")
+const Lighting = preload("res://game/vivify/lighting.gd")
+const Materials = preload("res://content/materials.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
@@ -55,7 +57,8 @@ var _rests: Array[Transform3D] = []
 var _tracked: PackedInt32Array = PackedInt32Array()
 ## Property channels: one per (target, property name), each with its events in time order.
 var _channels: Array[Channel] = []
-## Every material pass the bundle made, with its uniforms: [ShaderMaterial, {name: Variant.Type}].
+## Every material pass the bundle made, with its uniforms and those of them that are its material's
+## properties: [ShaderMaterial, {name: Variant.Type}, {name: true}].
 var _passes: Array = []
 ## Note prefabs: key -> prototype and pool (`_note_key`).
 var _note_prototypes: Dictionary = {}
@@ -68,6 +71,7 @@ var _build_at: int = 0
 var _build_map: Beatmap = null
 ## InstantiatePrefab id -> the instances it made, while the instances are made.
 var _by_id: Dictionary = {}
+var _lighting: Lighting = null
 
 
 ## One property on a set of materials, as SetMaterialProperty and SetGlobalProperty events leave it.
@@ -75,7 +79,8 @@ class Channel:
 	extends RefCounted
 	var name: StringName = &""
 	var type: int = Vivify.Type.FLOAT
-	## [ShaderMaterial pass, Variant.Type of its uniform].
+	## [ShaderMaterial pass, Variant.Type of its uniform, the uniform's name, the conversion
+	## (content/materials.gd `family_value`)].
 	var targets: Array = []
 	## What the materials held before any event: per target.
 	var originals: Array = []
@@ -140,6 +145,10 @@ func build_some(until_usec: int) -> bool:
 		match _stage:
 			Stage.PREPARE:
 				if ContentLoader.finish_some(model, until_usec):
+					_lighting = Lighting.new()
+					_lighting.prepare(model, vivify)
+					for w in _lighting.warnings:
+						_warn(w)
 					_list_passes()
 					_tracks = _tracks_of(_build_map)
 					_next_stage()
@@ -149,6 +158,7 @@ func build_some(until_usec: int) -> bool:
 					_build_at += 1
 				else:
 					_by_id.clear()
+					_lighting.collect(_pivots)
 					_next_stage()
 			Stage.CHANNELS:
 				_make_channels()
@@ -200,6 +210,8 @@ func advance(t: float) -> void:
 			_follow(i)
 	for channel in _channels:
 		_play(channel, t)
+	if _lighting != null:
+		_lighting.advance(t)
 
 
 ## Puts every material back as the bundle had it and frees the instances: the model is kept for a
@@ -208,7 +220,7 @@ func finish() -> void:
 	for channel in _channels:
 		for k in channel.targets.size():
 			var target: Array = channel.targets[k]
-			(target[0] as ShaderMaterial).set_shader_parameter(channel.name, channel.originals[k])
+			(target[0] as ShaderMaterial).set_shader_parameter(target[2], channel.originals[k])
 	_channels.clear()
 	if get_parent() != null:
 		get_parent().remove_child(self)
@@ -253,7 +265,7 @@ func _copy(asset: String) -> Node3D:
 	var copy := source.duplicate() as Node3D
 	copy.visible = true
 	copy.transform = Transform3D(Space.TURN, Vector3.ZERO)
-	_on_layer(copy, Layers.WORLD)
+	_on_layer(copy, Layers.WORLD | Layers.VIVIFY_LIT)
 	return copy
 
 
@@ -359,9 +371,12 @@ func _follow(index: int) -> void:
 func _list_passes() -> void:
 	for built: Dictionary in model.materials:
 		var m: Material = built.get("material")
+		var owned: Dictionary = {}
+		for unity: Variant in (built.get("uniforms", {}) as Dictionary):
+			owned[built.uniforms[unity]] = true
 		while m != null:
 			if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
-				_passes.append([m, _uniforms(m as ShaderMaterial)])
+				_passes.append([m, _uniforms(m as ShaderMaterial), owned])
 			m = m.next_pass
 
 
@@ -390,7 +405,7 @@ func _make_channels() -> void:
 				channel = _channel(property, material)
 				by_key[key] = channel
 				if channel.targets.is_empty():
-					_warn("Vivify: no shader in the bundle reads %s" % property.name)
+					_warn("Vivify: no shader in the bundle reads %s%s" % [property.name, "" if material != null else " as a global"])
 				else:
 					_channels.append(channel)
 			channel.times.append(event.time)
@@ -412,15 +427,26 @@ func _channel(property: Vivify.Property, material: Material) -> Channel:
 	var channel := Channel.new()
 	channel.name = property.name
 	channel.type = property.type
+	var family: Array = Materials.family_uniform(property.name)
 	for pass_entry: Array in _passes:
 		var uniforms: Dictionary = pass_entry[1]
-		if not uniforms.has(property.name):
-			continue
+		var uname := property.name
+		var kind := ""
+		if not uniforms.has(uname):
+			# A material Kenbu builds from one of its own families names its uniforms its own way.
+			if family.is_empty() or not uniforms.has(family[0]):
+				continue
+			uname = family[0]
+			kind = family[1]
 		if material != null and not _in_chain(material, pass_entry[0]):
 			continue
+		# Shader.SetGlobal* reaches only what no material property sets: a property the shader declares
+		# always has its material's value.
+		if material == null and (pass_entry[2] as Dictionary).has(uname):
+			continue
 		var pass_material: ShaderMaterial = pass_entry[0]
-		channel.targets.append([pass_material, uniforms[property.name]])
-		channel.originals.append(pass_material.get_shader_parameter(property.name))
+		channel.targets.append([pass_material, uniforms[uname], uname, kind])
+		channel.originals.append(pass_material.get_shader_parameter(uname))
 	return channel
 
 
@@ -445,7 +471,7 @@ func _play(channel: Channel, t: float) -> void:
 		channel.shown = null
 		channel.ended = false
 		for i in channel.targets.size():
-			(channel.targets[i][0] as ShaderMaterial).set_shader_parameter(channel.name, channel.originals[i])
+			(channel.targets[i][0] as ShaderMaterial).set_shader_parameter(channel.targets[i][2], channel.originals[i])
 		return
 	var property := channel.properties[k]
 	if property.points == null:
@@ -470,7 +496,10 @@ func _play(channel: Channel, t: float) -> void:
 		return
 	channel.shown = value
 	for target: Array in channel.targets:
-		(target[0] as ShaderMaterial).set_shader_parameter(channel.name, _shaped(value, int(target[1])))
+		var shaped: Variant = _shaped(value, int(target[1]))
+		if not String(target[3]).is_empty():
+			shaped = Materials.family_value(_shaped(value, TYPE_VECTOR4), String(target[3]))
+		(target[0] as ShaderMaterial).set_shader_parameter(target[2], shaped)
 
 
 static func _shaped(value: Variant, type: int) -> Variant:

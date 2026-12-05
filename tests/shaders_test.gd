@@ -69,6 +69,30 @@ void fragment() {
 """
 
 
+## A ForwardAdd pass as kenbu-shader writes it (pass.rs): run per light in light().
+const LIGHT_TEMPLATE: String = """shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_back, ambient_light_disabled, shadows_disabled, fog_disabled;
+#define KENBU_ADD(c) (c).rgb
+
+uniform sampler2D _LightTexture0 : source_color, hint_default_black, filter_linear_mipmap, repeat_enable;
+
+varying vec3 kenbu_view_vertex;
+
+void fragment() {
+	ALBEDO = vec3(1.0);
+	ALPHA = 1.0;
+	kenbu_view_vertex = VERTEX;
+}
+
+void light() {
+	if (!LIGHT_IS_DIRECTIONAL && ATTENUATION > 0.0) {
+	vec4 o0 = texture(_LightTexture0, vec2(length(kenbu_view_vertex) * 0.01)) * vec4(LIGHT_COLOR / PI, 1.0);
+	DIFFUSE_LIGHT += max(KENBU_ADD(o0), vec3(0.0));
+	}
+}
+"""
+
+
 ## Godot's shader errors while a shader compiles.
 class Catch extends Logger:
 	var errors: PackedStringArray = []
@@ -112,6 +136,7 @@ func _run() -> void:
 	_check_complete()
 	_check_synthetic()
 	_check_order()
+	_check_lighting()
 	_check_models()
 	Loader.remove_tree(_work)
 	print("shaders_test: %d checks, %d failures" % [_checks, _failures])
@@ -331,6 +356,83 @@ func _check_order() -> void:
 	_expect(int(by_queue[3005]) == 5, "an opaque material keeps queue - 3000: %s" % [by_queue])
 
 
+## Unity's per-light pass (ForwardAdd) built apart for a scene's point lights, a depth prepass folded
+## into Godot's alpha prepass, a colourless pass as depth only, Unity's grey default texture and the
+## point light falloff lookup.
+func _check_lighting() -> void:
+	var alpha_only := Translated.header_for(_state(1, 0, {"color_mask": 1}))
+	_expect(bool(alpha_only.depth_only) and alpha_only.defines.has("#define KENBU_ALPHA(c) 0.0"),
+		"ColorMask A (a depth and alpha prepass) draws depth only: %s" % [alpha_only.defines])
+	var one_one := Translated.add_header_for(_state(1, 1, {"zwrite": 0}))
+	_expect(one_one.modes.has("blend_add") and not one_one.modes.has("unshaded") and one_one.defines.has("#define KENBU_ADD(c) (c).rgb"),
+		"a One One light pass adds its colour, shaded: %s %s" % [one_one.get("modes"), one_one.get("defines")])
+	var faded := Translated.add_header_for(_state(5, 1, {"zwrite": 0}))
+	_expect(faded.defines.has("#define KENBU_ADD(c) ((c).rgb * clamp((c).a, 0.0, 1.0))"), "a SrcAlpha One light pass scales by alpha")
+	_expect(Translated.add_header_for(_state(1, 0)).is_empty(), "a light pass that does not add is left out")
+	_expect(Translated.add_header_for(_state(1, 1, {"color_mask": 0})).is_empty(), "a colourless light pass is left out")
+	var falloff := Translated.light_falloff().get_image()
+	var w := falloff.get_width()
+	_expect(absf(falloff.get_pixel(0, 0).r - 1.0) < 0.01, "falloff 1 at the light")
+	var half := int(round(0.5 * (w - 1)))
+	var x := float(half) / float(w - 1)
+	_expect(absf(falloff.get_pixel(half, 0).r - 1.0 / (1.0 + 25.0 * x)) < 0.005, "falloff 1 / (1 + 25 x) inside: %s" % falloff.get_pixel(half, 0))
+	_expect(falloff.get_pixel(w - 1, 0).r < 0.001, "falloff 0 at the range")
+	var grey: Texture2D = Translated._default_texture("", "sampler2D")
+	_expect(grey != null and absf(grey.get_image().get_pixel(0, 0).r - 0.5) < 0.01, "an empty default name is Unity's grey")
+	var cube := Translated._default_texture("", "samplerCube") as Cubemap
+	_expect(cube != null and cube.get_layers() == 6, "a cube property with no default is a grey cubemap")
+	_expect(Translated._default_texture("white", "sampler2D") == null, "white is left to the hint")
+	_expect(Materials.family_uniform(&"_LightDir") == [&"light_dir", "direction"], "a map's _LightDir reaches Lit Glow's light_dir")
+	_expect(Materials.family_value(Vector4(1.0, 2.0, 3.0, 0.0), "direction") == Vector3(1.0, 2.0, -3.0),
+		"a Unity world direction is turned into Kenbu's world")
+
+	var dir := _work.path_join("lighting")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("shaders"))
+	for f: String in ["cc_0", "cc_1"]:
+		var file := FileAccess.open(dir.path_join("shaders/%s.gdshader" % f), FileAccess.WRITE)
+		file.store_string(TEMPLATE)
+		file.close()
+	var light_file := FileAccess.open(dir.path_join("shaders/cc_2.gdshader"), FileAccess.WRITE)
+	light_file.store_string(LIGHT_TEMPLATE)
+	light_file.close()
+	var prepass := _state(1, 0, {"color_mask": 1})
+	var blend := _state(5, 10, {"zwrite": 0, "color_mask": 14})
+	var add := _state(1, 1, {"zwrite": 0})
+	var falloff_uniform := {"name": "_LightTexture0", "unity": "_LightTexture0", "type": "sampler2D", "array": 0, "role": "global", "texture": ""}
+	var index := {
+		"format": Translated.FORMAT,
+		"translator": "kenbu-shader test",
+		"materials": {"21": {"name": "grass", "shader": "Test/Lit", "shader_id": "7", "translation": "cc", "states": [prepass, blend, add]}},
+		"translations": {"cc": {"shader": "Test/Lit", "keywords": [], "queue": "Transparent", "warnings": [], "passes": [
+			{"file": "shaders/cc_0.gdshader", "light_mode": "FORWARDBASE", "state": prepass, "uniforms": [], "unsupported": []},
+			{"file": "shaders/cc_1.gdshader", "light_mode": "FORWARDBASE", "state": blend, "uniforms": [], "unsupported": []},
+			{"file": "shaders/cc_2.gdshader", "light_mode": "FORWARDADD", "state": add, "uniforms": [falloff_uniform], "unsupported": []}]}},
+		"shaders": {"7": {"name": "Test/Lit", "translations": ["cc"]}},
+	}
+	var out := FileAccess.open(dir.path_join("shaders.json"), FileAccess.WRITE)
+	out.store_string(JSON.stringify(index))
+	out.close()
+	var entry := {"name": "grass", "unity_id": "21", "render_queue": -1, "shader": {"name": "Test/Lit", "unity_id": "7", "properties": []},
+		"floats": {}, "colors": {}, "textures": {}}
+	Translated.attach([entry], dir)
+	var built := Translated.build(entry, [], [])
+	_expect(not built.is_empty(), "a material with a prepass and a light pass builds")
+	if built.is_empty():
+		return
+	var first: ShaderMaterial = built.material
+	_expect(first.next_pass == null and first.shader.code.contains("depth_prepass_alpha") and first.shader.code.contains("blend_mix"),
+		"a depth prepass becomes the blended pass's alpha prepass: %s" % first.shader.code.substr(0, 160))
+	var light: ShaderMaterial = built.get("add_pass")
+	_expect(light != null and light.shader.code.contains("blend_add") and light.shader.code.contains("ambient_light_disabled"),
+		"the light pass is built apart, additive and shaded")
+	if light != null:
+		_expect(light.get_shader_parameter(&"_LightTexture0") == Translated.light_falloff(), "the light pass reads Unity's falloff")
+		_expect(light.shader.code.contains("uniform sampler2D _LightTexture0 : hint_default_white, filter_linear, repeat_disable;"),
+			"the falloff is linear and clamped")
+		_expect(_compiles(light.shader.code).is_empty(), "the light pass compiles: %s" % [_compiles(light.shader.code)])
+	_expect(_compiles(first.shader.code).is_empty(), "the blended pass with its prepass compiles: %s" % [_compiles(first.shader.code)])
+
+
 func _compiles(code: String) -> PackedStringArray:
 	_catch.take()
 	var shader := Shader.new()
@@ -394,6 +496,11 @@ func _check_models() -> void:
 				_expect(e.is_empty(), "%s: %s (%s) compiles: %s" % [id, entry.get("name", ""), built.shader, e.slice(0, 3)])
 				compiled += 1
 				mat = mat.next_pass
+			var add: ShaderMaterial = built.get("add_pass")
+			if add != null:
+				var e := _compiles(add.shader.code)
+				_expect(e.is_empty(), "%s: %s (%s) point light pass compiles: %s" % [id, entry.get("name", ""), built.shader, e.slice(0, 3)])
+				compiled += 1
 			var game: Dictionary = model.materials[m]
 			var ported := Materials.KNOWN.has(String(built.shader)) or Materials.ports.has(String(built.shader))
 			_expect(ported or bool(game.get("translated", false)),

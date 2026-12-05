@@ -61,7 +61,11 @@ pub fn computed(name: &str) -> Option<Computed> {
         }
         "unity_LODFade" => c("vec4", 0, "vec4(1.0, 1.0, 0.0, 0.0)"),
         "unity_RenderingLayer" => c("vec4", 0, "vec4(0.0)"),
-        "unity_StereoEyeIndex" => c("int", 0, "0"),
+        // Godot draws both eyes of a headset in one multiview pass, each view with its own matrices.
+        "unity_StereoEyeIndex" => c("int", 0, "int(VIEW_INDEX)"),
+        // Vivify's MultipassKeywordController sets the camera's Camera.MonoOrStereoscopicEye: Left 0,
+        // Right 1, Mono 2. Kenbu's desktop view is drawn as Godot's left (mono) view.
+        "_StereoActiveEye" => c("float", 0, "(VIEW_INDEX == VIEW_RIGHT ? 1.0 : 0.0)"),
         "unity_StereoMatrixVP" => c("mat4", 2, "mat4[2](MATRIX_VP_, MATRIX_VP_)"),
         "unity_StereoMatrixV" => c("mat4", 2, "mat4[2](MATRIX_V_, MATRIX_V_)"),
         "unity_StereoMatrixInvV" => c("mat4", 2, "mat4[2](MATRIX_INV_V_, MATRIX_INV_V_)"),
@@ -94,9 +98,40 @@ pub fn computed(name: &str) -> Option<Computed> {
     })
 }
 
-/// The expression for a computed built-in, its placeholders filled.
-pub fn expression(name: &str) -> Option<String> {
-    let b = computed(name)?;
+/// The light a ForwardAdd pass draws, which a translated ForwardAdd pass reads in Godot's `light()`
+/// (pass.rs) from the Godot light being applied: kenbu-import's point lights become OmniLight3Ds
+/// with no decay, whose attenuation (1 - (d/range)^4)^2 gives the distance in ranges, d/range
+/// (`kenbu_light_reach`). Unity's point light coordinate, unity_WorldToLight x world position, is
+/// the position from the light in ranges, so its length is that distance and the shader's own
+/// falloff lookup (_LightTexture0, bound by content/translated) gives Unity's attenuation.
+/// KENBU_LIGHT_POS is a point on the line to the light, d/range from the fragment: the direction to
+/// the light is exact, the distance in metres is not kept.
+pub fn light_computed(name: &str) -> Option<Computed> {
+    Some(match name {
+        "_WorldSpaceLightPos0" => c("vec4", 0, "vec4(KENBU_LIGHT_POS, 1.0)"),
+        // Godot's LIGHT_COLOR is the light's linear colour x energy x PI.
+        "_LightColor0" => c("vec4", 0, "vec4(LIGHT_COLOR / PI, 1.0)"),
+        "unity_WorldToLight" => c("mat4", 0, "kenbu_world_to_light(KENBU_LIGHT_POS)"),
+        _ => return None,
+    })
+}
+
+/// Unity's names for the light a pass draws, which a ForwardAdd pass may read only in its pixel
+/// program (pass.rs).
+pub const LIGHT_NAMES: &[&str] = &["_WorldSpaceLightPos0", "_LightColor0", "unity_WorldToLight", "_LightTexture0"];
+
+/// A built-in computed in a stage, or in a ForwardAdd pass's `light()` (`light`).
+pub fn computed_in(name: &str, light: bool) -> Option<Computed> {
+    if light && let Some(b) = light_computed(name) {
+        return Some(b);
+    }
+    computed(name)
+}
+
+/// The expression for a computed built-in in a stage, or in a ForwardAdd pass's `light()` (`light`),
+/// its placeholders filled.
+pub fn expression_in(name: &str, light: bool) -> Option<String> {
+    let b = computed_in(name, light)?;
     Some(b.expr.replace("MATRIX_VP_", MATRIX_VP).replace("MATRIX_V_", MATRIX_V).replace("MATRIX_INV_V_", MATRIX_INV_V))
 }
 
@@ -123,6 +158,17 @@ pub fn global_default(name: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// Helpers of a ForwardAdd pass's `light()` (`light_computed`).
+pub const LIGHT_HELPERS: &str = "// The distance from the light in ranges, from the attenuation of a Godot light with no decay.
+float kenbu_light_reach(float attenuation) {
+	return sqrt(sqrt(max(1.0 - sqrt(clamp(attenuation, 0.0, 1.0)), 0.0)));
+}
+
+mat4 kenbu_world_to_light(vec3 light_pos) {
+	return mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(-light_pos, 1.0));
+}
+";
 
 /// Helpers the computed built-ins and the wrappers use.
 pub const HELPERS: &str = "const mat4 KENBU_MIRROR_X = mat4(vec4(-1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));

@@ -21,7 +21,7 @@ const CAPABILITY: String = "Vivify"
 const BUNDLE_KEYS: PackedStringArray = ["windows2019", "windows2021"]
 const BUNDLE_FILES: PackedStringArray = ["bundleWindows2019.vivify", "bundleWindows2021.vivify"]
 
-enum Kind { INSTANTIATE, DESTROY, MATERIAL, GLOBAL }
+enum Kind { INSTANTIATE, DESTROY, MATERIAL, GLOBAL, RENDERING }
 ## Vivify's property types (MaterialProperty.cs MaterialPropertyType).
 enum Type { FLOAT, COLOR, VECTOR, TEXTURE, KEYWORD }
 const TYPES: Dictionary = {
@@ -35,9 +35,13 @@ const TARGETS: Dictionary = {
 	"colorNotes": Target.COLOR_NOTES, "burstSliders": Target.CHAIN_HEADS,
 	"burstSliderElements": Target.CHAIN_LINKS, "bombNotes": Target.BOMBS, "saber": Target.SABERS,
 }
-## Events Vivify has that Kenbu does not play. SetRenderingSettings changes Unity's ambient light,
-## fog, shadows and quality, none of which Kenbu's lighting has a counterpart for.
-const UNPLAYED: PackedStringArray = ["Blit", "SetRenderingSettings", "CreateCamera", "CreateScreenTexture", "SetCameraProperty",
+## The RenderSettings keys of SetRenderingSettings Kenbu plays (game/vivify/lighting.gd): Unity's
+## ambient light, which translated shaders read. Fog, skybox, sun, reflections and the quality and XR
+## settings are counted as not played.
+const RENDER_SETTINGS: PackedStringArray = ["ambientMode", "ambientIntensity", "ambientLight", "ambientSkyColor",
+	"ambientEquatorColor", "ambientGroundColor"]
+## Events Vivify has that Kenbu does not play.
+const UNPLAYED: PackedStringArray = ["Blit", "CreateCamera", "CreateScreenTexture", "SetCameraProperty",
 	"SetAnimatorProperty", "DeclareCullingTexture", "DeclareRenderTexture", "DestroyTexture"]
 
 
@@ -199,6 +203,8 @@ func _read_event(raw: Dictionary) -> void:
 			_set_properties(Kind.GLOBAL, data, beat)
 		"AssignObjectPrefab":
 			_assign_prefab(data, beat)
+		"SetRenderingSettings":
+			_rendering(data, beat)
 		_:
 			if UNPLAYED.has(type):
 				_skip(type)
@@ -266,6 +272,36 @@ func _set_properties(kind: int, data: Dictionary, beat: float) -> void:
 		var property := _property(item, event.duration > 0.0)
 		if property != null:
 			event.properties.append(property)
+	if not event.properties.is_empty():
+		events.append(event)
+
+
+## SetRenderingSettings (SetRenderingSettings.cs): each `renderSettings` key Kenbu plays as a property
+## named for it, a constant or a curve over the duration, as SetMaterialProperty's are.
+func _rendering(data: Dictionary, beat: float) -> void:
+	var event := _event(Kind.RENDERING, beat)
+	var duration: Variant = data.get("duration")
+	if duration is float and _tempo != null:
+		event.duration = 60.0 * float(duration) / _tempo.bpm_at(beat)
+	var easing: Variant = data.get("easing")
+	if easing is String:
+		event.easing = maxi(Easing.parse(easing), 0)
+	for group: String in data:
+		if group in ["duration", "easing"]:
+			continue
+		if group != "renderSettings" or not data[group] is Dictionary:
+			_skip("SetRenderingSettings " + group)
+			continue
+		var settings: Dictionary = data[group]
+		for key: String in settings:
+			if not RENDER_SETTINGS.has(key):
+				_skip("SetRenderingSettings " + key)
+				continue
+			var raw: Variant = settings[key]
+			var color := key.ends_with("Color") or key == "ambientLight"
+			var property := _property({"id": key, "type": "Color" if color else "Float", "value": raw}, event.duration > 0.0)
+			if property != null:
+				event.properties.append(property)
 	if not event.properties.is_empty():
 		events.append(event)
 

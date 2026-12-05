@@ -6,6 +6,10 @@
 //! others. Enabled are the material's keywords and, for ForwardBase passes, `DIRECTIONAL` and
 //! `LIGHTPROBE_SH` (a directional light and probe lighting, no shadows, lightmaps or fog). Stereo,
 //! instancing and fog variants are never enabled: Kenbu renders each view with its own matrices.
+//!
+//! ForwardAdd passes, which Unity draws once per pixel light, are translated in their `POINT`
+//! variant after the passes above (light mode "FORWARDADD"): content/translated draws one where a
+//! Vivify scene has point lights (pass.rs runs it per light in Godot's `light()`).
 
 use crate::asset::{self, Pass, ShaderAsset, StageKind, SubProgram};
 use crate::pass::{self, PassShader};
@@ -16,6 +20,8 @@ use std::collections::BTreeSet;
 /// Light modes Unity's forward renderer draws (others are shadow, deferred, meta and vertex-lit).
 pub const FORWARD: &[&str] = &["", "ALWAYS", "FORWARDBASE", "SRPDEFAULTUNLIT"];
 const VERTEX_LIT: &[&str] = &["VERTEX", "VERTEXLM", "VERTEXLMRGBM"];
+/// The light mode of Unity's per-light pass.
+pub const FORWARD_ADD: &str = "FORWARDADD";
 
 pub struct Translated {
     pub name: String,
@@ -144,6 +150,7 @@ pub fn translate(a: &ShaderAsset, material_keywords: &[String], others: &[&Shade
     let forward_exists = ss.passes.iter().any(|p| p.kind != 2 && FORWARD.contains(&light_mode(p).as_str()));
     let mut grab_names: Vec<String> = Vec::new();
     let mut passes = Vec::new();
+    let mut adds = Vec::new();
     let mut warnings = Vec::new();
     for (pi, p) in ss.passes.iter().enumerate() {
         match p.kind {
@@ -182,6 +189,7 @@ pub fn translate(a: &ShaderAsset, material_keywords: &[String], others: &[&Shade
                     material_keywords,
                     &grab_names,
                     &format!("{} via UsePass in {}", p.use_name, a.name),
+                    false,
                 ) {
                     Ok(t) => passes.push(t),
                     Err(e) => warnings.push(format!("UsePass {:?}: {e:#}", p.use_name)),
@@ -191,21 +199,30 @@ pub fn translate(a: &ShaderAsset, material_keywords: &[String], others: &[&Shade
             _ => {}
         }
         let lm = light_mode(p);
-        let draws = FORWARD.contains(&lm.as_str()) || (!forward_exists && VERTEX_LIT.contains(&lm.as_str()));
-        if !draws {
-            continue;
-        }
         let title = format!(
             "{}: subshader {ss_index}, pass {pi}{}",
             a.name,
             if p.name.is_empty() { String::new() } else { format!(" ({})", p.name) }
         );
-        passes
-            .push(translate_pass(a, p, material_keywords, &grab_names, &title).with_context(|| format!("pass {pi}"))?);
+        if lm == FORWARD_ADD {
+            match translate_pass(a, p, material_keywords, &grab_names, &title, true) {
+                Ok(t) => adds.push(t),
+                Err(e) => warnings.push(format!("pass {pi} (ForwardAdd) left out: {e:#}")),
+            }
+            continue;
+        }
+        let draws = FORWARD.contains(&lm.as_str()) || (!forward_exists && VERTEX_LIT.contains(&lm.as_str()));
+        if !draws {
+            continue;
+        }
+        passes.push(
+            translate_pass(a, p, material_keywords, &grab_names, &title, false).with_context(|| format!("pass {pi}"))?,
+        );
     }
     if passes.is_empty() {
         bail!("shader {:?} draws no forward pass", a.name);
     }
+    passes.append(&mut adds);
     Ok(Translated { name: a.name.clone(), keywords: material_keywords.to_vec(), passes, queue, warnings })
 }
 
@@ -215,12 +232,16 @@ fn translate_pass(
     material_keywords: &[String],
     grab_names: &[String],
     title: &str,
+    light: bool,
 ) -> Result<TranslatedPass> {
     let lm = light_mode(p);
     let mut enabled: BTreeSet<String> = material_keywords.iter().cloned().collect();
     if lm == "FORWARDBASE" {
         enabled.insert("DIRECTIONAL".into());
         enabled.insert("LIGHTPROBE_SH".into());
+    }
+    if light {
+        enabled.insert("POINT".into());
     }
     let vs_subs = p.stages.get(&StageKind::Vertex).ok_or_else(|| anyhow!("pass has no vertex program"))?;
     let ps_subs = p.stages.get(&StageKind::Fragment).ok_or_else(|| anyhow!("pass has no pixel program"))?;
@@ -246,6 +267,7 @@ fn translate_pass(
         grab_names,
         &a.properties,
         title,
+        light,
     )?;
     if ds.is_some() {
         shader.warnings.push("tessellation runs once per vertex (Godot has no tessellator)".into());

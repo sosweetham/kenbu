@@ -327,7 +327,7 @@ pub fn gles_pairs(path: &Path, out_dir: &Path) -> Result<Value> {
             .iter()
             .filter(|p| p.kind == 0 && shader::FORWARD.contains(&shader::light_mode(p).as_str()))
             .collect();
-        for (k, tp) in t.passes.iter().enumerate() {
+        for (k, tp) in t.passes.iter().filter(|p| p.light_mode != shader::FORWARD_ADD).enumerate() {
             let Some(gp) = gpasses.get(k) else { continue };
             let mut enabled: BTreeSet<String> = m.keywords.iter().cloned().collect();
             if tp.light_mode == "FORWARDBASE" {

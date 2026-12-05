@@ -20,6 +20,7 @@ const VivifyScene = preload("res://game/vivify/scene.gd")
 const Model = preload("res://content/model.gd")
 const Game = preload("res://game/game.gd")
 const Song = preload("res://maps/song.gd")
+const Lighting = preload("res://game/vivify/lighting.gd")
 
 const EPSILON: float = 0.001
 const CONTENT_DIR: String = "user://vivify_test_content"
@@ -55,6 +56,7 @@ func _process(_delta: float) -> bool:
 		return false
 	_started = true
 	_check_reader()
+	_check_ambient()
 	_check_support()
 	var songs_dir := OS.get_environment("SONGS_DIR")
 	if songs_dir.is_empty():
@@ -90,10 +92,11 @@ func _check_reader() -> void:
 			"asset": "assets/a.prefab", "anyDirectionAsset": "assets/d.prefab"}, "saber": {"type": "Both", "asset": "s"}}},
 		{"b": 8.0, "t": "AssignObjectPrefab", "d": {"colorNotes": {"track": "Notes", "asset": "assets/b.prefab"}}},
 		{"b": 0.0, "t": "Blit", "d": {"asset": "x"}},
-		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {}}},
+		{"b": 10.0, "t": "SetRenderingSettings", "d": {"duration": 2.0, "renderSettings": {"ambientIntensity": [[0.0, 0.0], [1.0, 1.0]],
+			"ambientLight": [1.0, 0.0, 0.0, 1.0], "fog": true}, "lightmapSettings": {}}},
 	]
 	var v := Vivify.read(events, beatmap, "/nowhere", {"windows2019": 7}, _points) as Vivify
-	_expect_eq("events read", v.events.size(), 4)
+	_expect_eq("events read", v.events.size(), 5)
 	_expect_eq("sorted: global first", v.events[0].kind, Vivify.Kind.GLOBAL)
 	var make: Vivify.Event = v.events[2]
 	_expect_eq("instantiate kind", make.kind, Vivify.Kind.INSTANTIATE)
@@ -122,9 +125,42 @@ func _check_reader() -> void:
 	var unsorted := Vivify.read([events[5], events[4]], beatmap, "/nowhere", {}, _points) as Vivify
 	_expect_eq("unsorted: before the later assignment", unsorted.prefab_for(PackedInt32Array([0]), 3.0), 1)
 	_expect_eq("unsorted: after it", unsorted.prefab_for(PackedInt32Array([0]), 5.0), 0)
-	for key: String in ["Blit", "SetRenderingSettings", "AssignObjectPrefab saber", "texture properties", "keyword properties"]:
+	for key: String in ["Blit", "SetRenderingSettings fog", "SetRenderingSettings lightmapSettings", "AssignObjectPrefab saber",
+			"texture properties", "keyword properties"]:
 		_expect(v.skipped.has(key), "skipped lists " + key)
+	var rendering: Vivify.Event = v.events[4]
+	_expect_eq("rendering settings kind", rendering.kind, Vivify.Kind.RENDERING)
+	_expect_near("rendering settings duration in seconds", rendering.duration, 1.0)
+	_expect_eq("rendering settings played", rendering.properties.size(), 2)
+	_expect(rendering.properties[0].points != null, "animated ambient intensity is a curve")
+	_expect_eq("ambient light is a colour", rendering.properties[1].value, Color(1.0, 0.0, 0.0, 1.0))
 	_expect_eq("no bundle in the folder", v.bundle_file()[0], "")
+
+
+## Unity's ambient as the spherical harmonics its shaders read (UnityCG.cginc ShadeSH9): Trilight
+## exact up, level and down; Skybox Unity's default sky scaled; Beat Saber's start black.
+func _check_ambient() -> void:
+	var tri := Lighting._ambient({&"ambientMode": Lighting.AMBIENT_TRILIGHT, &"ambientSkyColor": Color.WHITE,
+		&"ambientEquatorColor": Color(0.5, 0.5, 0.5), &"ambientGroundColor": Color.BLACK})
+	var grey := Color(0.5, 0.5, 0.5).srgb_to_linear().r
+	_expect_near("trilight up is the sky", _sh(tri, Vector3.UP), 1.0)
+	_expect_near("trilight level is the equator", _sh(tri, Vector3.RIGHT), grey)
+	_expect_near("trilight level any way round", _sh(tri, Vector3.BACK), grey)
+	_expect_near("trilight down is the ground", _sh(tri, Vector3.DOWN), 0.0)
+	var sky := Lighting._ambient({&"ambientMode": Lighting.AMBIENT_SKYBOX, &"ambientIntensity": 2.0})
+	_expect_near("skybox ambient is the default sky scaled", _sh(sky, Vector3.UP), Lighting.DEFAULT_SKY.r * 2.0)
+	_expect_near("Beat Saber starts with no ambient", _sh(Lighting._ambient(Lighting.SETTINGS), Vector3.UP), 0.0)
+	var flat := Lighting._ambient({&"ambientMode": Lighting.AMBIENT_FLAT, &"ambientLight": Color(0.5, 0.5, 0.5)})
+	_expect_near("flat ambient everywhere", _sh(flat, Vector3.DOWN), grey)
+
+
+## ShadeSH9's red for a Unity world normal.
+func _sh(values: Dictionary, n: Vector3) -> float:
+	var a: Vector4 = values[&"unity_SHAr"]
+	var b: Vector4 = values[&"unity_SHBr"]
+	var c: Vector4 = values[&"unity_SHC"]
+	var quad := Vector4(n.x * n.y, n.y * n.z, n.z * n.z, n.z * n.x)
+	return a.dot(Vector4(n.x, n.y, n.z, 1.0)) + b.dot(quad) + c.x * (n.x * n.x - n.y * n.y)
 
 
 func _check_support() -> void:
@@ -166,10 +202,12 @@ func _check_lifelike(songs_dir: String) -> void:
 	for key: String in ["Blit", "SetCameraProperty", "AssignObjectPrefab saber", "AssignObjectPrefab burstSliders"]:
 		_expect(v.skipped.has(key), "Lifelike skips " + key)
 	_expect_eq("Lifelike checksums", v.checksums.get("windows2019"), 2049252416)
-	VivifyBundle.prepare(v)
-	_expect(v.model == null and v.problem.contains("no bundle"), "Lifelike has no bundle: " + v.problem)
-	_expect(beatmap.warnings.has("Vivify: the song folder has no bundle Kenbu reads, nothing of it is shown"),
-		"Lifelike's warnings say the bundle is missing")
+	# The bundle is in some copies of the folder and not in others.
+	if v.bundle_file()[0] == "":
+		VivifyBundle.prepare(v)
+		_expect(v.model == null and v.problem.contains("no bundle"), "Lifelike has no bundle: " + v.problem)
+		_expect(beatmap.warnings.has("Vivify: the song folder has no bundle Kenbu reads, nothing of it is shown"),
+			"Lifelike's warnings say the bundle is missing")
 	for line in v.skipped_lines():
 		_expect(beatmap.warnings.has(line), "warnings name " + line)
 
@@ -202,10 +240,12 @@ func _check_turret(songs_dir: String) -> void:
 	ContentLoader.content_dir = "user://content"
 
 
-## A global property on a uniform two of the bundle's translated shaders declare.
-func _tolerance_probe() -> Vivify.Event:
+## A material property animated on a uniform the bundle's translated shaders declare, on the
+## material asset `asset` ("" makes it a global).
+func _tolerance_probe(asset: String) -> Vivify.Event:
 	var probe := Vivify.Event.new()
-	probe.kind = Vivify.Kind.GLOBAL
+	probe.kind = Vivify.Kind.MATERIAL if not asset.is_empty() else Vivify.Kind.GLOBAL
+	probe.asset = asset
 	probe.time = 1.0
 	probe.duration = 2.0
 	var property := Vivify.Property.new()
@@ -217,16 +257,22 @@ func _tolerance_probe() -> Vivify.Event:
 
 
 func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
-	var probe := _tolerance_probe()
+	var asset := _asset_of(v.model, "_Tolerance")
+	_expect(not asset.is_empty(), "a material of the bundle declares _Tolerance")
+	var probe := _tolerance_probe(asset)
+	# Unity's Shader.SetGlobal* never reaches a property a shader declares: its material's value wins.
+	var global := _tolerance_probe("")
 	v.events.append(probe)
+	v.events.append(global)
 	var holder := Node3D.new()
 	root.add_child(holder)
 	var started := Time.get_ticks_usec()
 	var scene := VivifyScene.start(holder, beatmap, Callable(), PackedColorArray([Color.RED, Color.BLUE])) as VivifyScene
 	print("vivify_test: Turret Orchestra's scene built on the main thread in %.0f ms" % ((Time.get_ticks_usec() - started) / 1000.0))
 	v.events.erase(probe)
+	v.events.erase(global)
 	# Song time 0 at the start, before the probe: the bundle's own value.
-	var material := _first_with(v.model, &"_Tolerance")
+	var material := _first_with(v.model, &"_Tolerance", asset)
 	var original: Variant = material.get_shader_parameter(&"_Tolerance") if material != null else null
 	_expect_eq("Turret instances", scene.instance_count(), 8)
 	var tempo := beatmap.tempo
@@ -241,7 +287,7 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_expect_eq("shown again after seeking back", scene.shown_count(), 6)
 	_expect_near("elevator raised by its track", scene.instance(2).position.y, 6.3)
 	_expect_near("elevator keeps its x", scene.instance(2).position.x, 0.2)
-	_expect(scene.channel_count() == 1, "the global reaches the bundle's shaders")
+	_expect(scene.channel_count() == 1, "the material property reaches its material, the global nothing: %d" % scene.channel_count())
 	_expect(scene.has_note(0, 0, false) and scene.has_note(0, 1, true), "note prefabs for both colours")
 	var note := scene.take_note(0, 1, false)
 	_expect(note != null, "a note prefab is taken")
@@ -249,11 +295,11 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_expect(material != null, "a translated pass reads _Tolerance")
 	if material != null:
 		scene.advance(2.0)
-		_expect_near("global halfway", float(material.get_shader_parameter(&"_Tolerance")), 0.5)
+		_expect_near("property halfway", float(material.get_shader_parameter(&"_Tolerance")), 0.5)
 		scene.advance(5.0)
-		_expect_near("global at its end", float(material.get_shader_parameter(&"_Tolerance")), 1.0)
+		_expect_near("property at its end", float(material.get_shader_parameter(&"_Tolerance")), 1.0)
 		scene.advance(0.5)
-		_expect_eq("global before its event", material.get_shader_parameter(&"_Tolerance"), original)
+		_expect_eq("property before its event", material.get_shader_parameter(&"_Tolerance"), original)
 		scene.advance(5.0)
 		scene.finish()
 		_expect_eq("finish puts the bundle's value back", material.get_shader_parameter(&"_Tolerance"), original)
@@ -268,9 +314,10 @@ func _check_quit_paused(beatmap: Beatmap, v: Vivify) -> void:
 	var world := Node3D.new()
 	world.add_to_group(Game.WORLD_GROUP)
 	root.add_child(world)
-	var material := _first_with(v.model, &"_Tolerance")
+	var asset := _asset_of(v.model, "_Tolerance")
+	var material := _first_with(v.model, &"_Tolerance", asset)
 	var original: Variant = material.get_shader_parameter(&"_Tolerance") if material != null else null
-	var probe := _tolerance_probe()
+	var probe := _tolerance_probe(asset)
 	v.events.append(probe)
 	var game := Game.new()
 	root.add_child(game)
@@ -297,8 +344,29 @@ func _scenes_in(world: Node) -> int:
 	return n
 
 
-func _first_with(model: RefCounted, name: StringName) -> ShaderMaterial:
-	for built: Dictionary in (model as Model).materials:
+## A bundle path for the first material whose shader declares `property` ("" when none does).
+## Turret Orchestra's bundle lists only its prefabs by path, so the material is listed here as a
+## map's SetMaterialProperty would name it.
+func _asset_of(model: RefCounted, property: String) -> String:
+	var sidecar := (model as Model).sidecar
+	var materials: Array = sidecar.get("materials", [])
+	for i in materials.size():
+		var shader: Dictionary = (materials[i] as Dictionary).get("shader", {})
+		for p: Dictionary in shader.get("properties", []):
+			if p.get("name") == property:
+				var path := "assets/kenbu test/%d.mat" % i
+				(sidecar.get_or_add("by_path", {}) as Dictionary)[path] = {"material": i}
+				return path
+	return ""
+
+
+## The first pass declaring uniform `name`, in the material of bundle path `asset` when one is given.
+func _first_with(model: RefCounted, name: StringName, asset: String = "") -> ShaderMaterial:
+	var built_materials: Array = (model as Model).materials
+	if not asset.is_empty():
+		var entry: Dictionary = ((model as Model).sidecar.get("by_path", {}) as Dictionary).get(asset, {})
+		built_materials = [built_materials[int(entry.get("material", 0))]]
+	for built: Dictionary in built_materials:
 		var m: Material = built.get("material")
 		while m != null:
 			if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
