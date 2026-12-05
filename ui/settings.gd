@@ -86,6 +86,8 @@ var no_fail: bool = false
 var autoplay_desktop: bool = true
 ## Turns the environment's flashes into soft fades (game/world.gd).
 var reduce_flashing: bool = false
+## A map's downloaded video plays on a screen in the world (maps/cinema.gd).
+var map_videos: bool = true
 ## One of RIDES: a map that moves the player (Noodle Extensions' AssignPlayerToTrack) carries the
 ## headset player as written, without its turns, or not at all. The desktop preview always shows
 ## the map as written.
@@ -187,6 +189,7 @@ func load() -> Error:
 		autoplay_desktop)
 	reduce_flashing = _flag(file.get_value("play", "reduce_flashing", reduce_flashing),
 		reduce_flashing)
+	map_videos = _flag(file.get_value("play", "map_videos", map_videos), map_videos)
 	ride = _choice(file.get_value("comfort", "ride", ride), RIDES, ride)
 	ride_fade = _flag(file.get_value("comfort", "ride_fade", ride_fade), ride_fade)
 	turn_lanes = _flag(file.get_value("comfort", "turn_lanes", turn_lanes), turn_lanes)
@@ -258,6 +261,7 @@ func save() -> Error:
 	file.set_value("play", "no_fail", no_fail)
 	file.set_value("play", "autoplay_desktop", autoplay_desktop)
 	file.set_value("play", "reduce_flashing", reduce_flashing)
+	file.set_value("play", "map_videos", map_videos)
 	file.set_value("comfort", "ride", ride)
 	file.set_value("comfort", "ride_fade", ride_fade)
 	file.set_value("comfort", "turn_lanes", turn_lanes)

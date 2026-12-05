@@ -58,6 +58,9 @@ to run wherever Godot and OpenXR run.
 - Noodle Extensions: objects that move, turn, scale and dissolve along their own paths, fake
   objects, per-object jump settings, and a player carried along the map's track (with a setting
   for how much of that ride you take).
+- Map videos (the Cinema mod's `cinema-video.json`): download a map's music video from its song
+  page, and it plays on a curved screen in Kenbu's world, in time with the song, where the map puts
+  it and with its colour correction. Needs yt-dlp to download and ffmpeg to play.
 - The base game's v3 and v4 event-box lighting (colour groups so far).
 
 **Play**
@@ -111,6 +114,7 @@ to run wherever Godot and OpenXR run.
 | Custom sabers, note sets and walls | Work in the desktop preview; not yet tried in a headset. Animations, particle systems and sounds inside models are not played, and shader stages Godot cannot express are approximated. |
 | Avatar and body calibration | Checked in the desktop preview and against recorded play. Known issues are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). |
 | Avatars and platforms from BeatMods | Avatars can be used as your body, with known issues. Platforms: download only. |
+| Map videos (Cinema) | Works in the desktop preview; not yet tried in a headset. The mod's changes to the game's own environment are not played. |
 | Vivify | Not supported. A map that needs it plays with its Chroma and Noodle parts. |
 
 Known issues and gaps are listed part by part in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -160,6 +164,8 @@ For a bigger change, please open an issue first so the design can be agreed befo
 - A songs folder: one folder per map, the way BeatSaver's zip files unpack. It can start empty,
   since the BeatSaver page downloads into it.
 - For custom models: Rust 1.88 or newer, with Cargo and Clippy.
+- For map videos: [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download them and
+  [FFmpeg](https://ffmpeg.org) to play them (on a Mac: `brew install yt-dlp ffmpeg`).
 - For VR on a Mac: [OpenLoop][openloop] and a Meta Quest 3. Elsewhere: an OpenXR runtime (untested).
 - The scripts in `scripts/` are Bash. On Windows, run the Godot commands they wrap directly
   (shown below), or use a Bash such as Git Bash.
@@ -250,8 +256,8 @@ lists the other folders some tests can use.
 
 ### Where Kenbu keeps its data
 
-Settings, scores, BeatMods downloads and converted models are kept in Godot's user data folder
-for Kenbu:
+Settings, scores, BeatMods downloads, converted models and downloaded map videos (`cinema/`) are
+kept in Godot's user data folder for Kenbu:
 
 - macOS: `~/Library/Application Support/Godot/app_userdata/Kenbu/`
 - Windows: `%APPDATA%\Godot\app_userdata\Kenbu\`
@@ -343,14 +349,16 @@ Kenbu rests on the work of the community around custom maps. It follows the docu
 of the projects below, and adapts code only from the MIT-licensed ones, as
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records.
 
-- **Maps and map mods:** Heck, Chroma and Noodle Extensions; Mapping Extensions and SongCore; the
-  BSMG wiki and heckdocs; BeatSaber-JSMap; ArcViewer; ChroMapper; BeatSaver's map validator.
+- **Maps and map mods:** Heck, Chroma and Noodle Extensions; Mapping Extensions and SongCore;
+  Cinema; the BSMG wiki and heckdocs; BeatSaber-JSMap; ArcViewer; ChroMapper; BeatSaver's map
+  validator.
 - **Gameplay rules:** JDFixer, SimSaber, ReBeat and bs-cordl.
 - **Models:** CustomSabersLite and SabersCore; CustomNotes; CustomWalls; Beat Saber Custom Avatars;
   CustomPlatforms; AssetBundleLoadingTools and SiraUtil; the modding SDK shaders in
   AssetCreationProject; and, for Unity's file formats, UnityPy, AssetStudio and rabex.
 - **Cameras and replays:** Camera2; BeatLeader's open replay format.
 - **Services:** BeatSaver and BeatMods, whose public APIs Kenbu's browsers use.
+- **Tools Kenbu runs when installed:** yt-dlp and FFmpeg, for map videos.
 - **Assets:** menu music by yd, The Cynic Project, Cleyton Kauffman, HitCtrl and Bogart VGM; the
   avatar's body by Quaternius; the Outfit typeface by The Outfit Project Authors; Lucide icons.
 - **Engine:** Godot Engine and its contributors.

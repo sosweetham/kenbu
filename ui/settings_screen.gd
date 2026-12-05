@@ -135,6 +135,9 @@ func _ready() -> void:
 		"Without a headset the map plays itself, so you can watch it.", "autoplay_desktop")
 	_switch(column, "sun-dim", "Reduce flashing",
 		"Turns the lights' flashes into soft fades.", "reduce_flashing")
+	_switch(column, "clapperboard", "Map videos",
+		"Plays a map's music video on a big screen in the world, once you download it from "
+		+ "the song's page.", "map_videos")
 	column.add_child(_section("Comfort"))
 	_choice(column, "train-front", "Ride with the map",
 		"Some maps move you through their world. No turns carries you along but never "

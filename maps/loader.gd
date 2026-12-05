@@ -14,6 +14,7 @@ const Reader = preload("res://maps/reader.gd")
 const Chroma = preload("res://maps/chroma.gd")
 const Noodle = preload("res://maps/noodle.gd")
 const EventBoxes = preload("res://maps/event_boxes.gd")
+const Cinema = preload("res://maps/cinema.gd")
 
 const RANKS: Dictionary = {"Easy": 1, "Normal": 3, "Hard": 5, "Expert": 7, "ExpertPlus": 9}
 const EMPTY: Dictionary = {}
@@ -216,6 +217,8 @@ static func load_song(folder: String) -> Song:
 		_read_info_v4(info, song, files)
 	else:
 		_read_info_v2(info, song, files)
+	if files.has(Cinema.FILE_NAME):
+		song.cinema = Cinema.read(folder) as Cinema
 	return song
 
 

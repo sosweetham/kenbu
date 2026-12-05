@@ -32,6 +32,7 @@ const Stature = preload("res://xr/stature.gd")
 const WorldPanel = preload("res://xr/panel.gd")
 const Notice = preload("res://xr/notice.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
+const Decoder = preload("res://game/cinema/decoder.gd")
 
 ## Panel distances from the eyes in VR, in metres.
 const SCREEN_DISTANCE: float = 2.1
@@ -117,6 +118,8 @@ var _scan_task: int = -1
 var _scan_out: Dictionary = {}
 var _load_task: int = -1
 var _load_out: Dictionary = {}
+## The video option (game/world.gd `begin_song`) of the song loaded last, {} without one.
+var _video: Dictionary = {}
 var _after_notice: Callable = Callable()
 var _focused: bool = true
 var _panels: Array[WorldPanel] = []
@@ -341,7 +344,8 @@ func play(song: Song, difficulty: Difficulty) -> void:
 	_show_notice("Loading %s…" % song.title, true)
 	var out := {}
 	_load_out = out
-	_load_task = WorkerThreadPool.add_task(_load_level.bind(song, difficulty, out), false, "Load map")
+	_load_task = WorkerThreadPool.add_task(_load_level.bind(song, difficulty, settings.map_videos, out),
+		false, "Load map")
 
 
 ## Back into the paused song.
@@ -358,9 +362,10 @@ func _scan_folder(dir: String, out: Dictionary) -> void:
 	out["songs"] = Library.scan(dir)
 
 
-func _load_level(song: Song, difficulty: Difficulty, out: Dictionary) -> void:
+func _load_level(song: Song, difficulty: Difficulty, videos: bool, out: Dictionary) -> void:
 	out["beatmap"] = Loader.load_beatmap(song, difficulty, true)
 	out["audio"] = Media.load_audio(song.audio_path)
+	out["video"] = Decoder.video_option(song.cinema, song.folder) if videos else {}
 
 
 func _on_scan_done() -> void:
@@ -375,6 +380,7 @@ func _on_scan_done() -> void:
 func _on_load_done() -> void:
 	var beatmap: Beatmap = _load_out.get("beatmap")
 	var audio: AudioStream = _load_out.get("audio")
+	_video = _load_out.get("video", {})
 	_load_out = {}
 	if beatmap == null or audio == null:
 		_set_state(State.BROWSE)
@@ -397,6 +403,7 @@ func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
 	else:
 		_avatar_eyes = _player_height()
 	_options["player_height"] = _avatar_eyes
+	_options["video"] = _video
 	game = Game.new()
 	game.name = "Game"
 	game.process_mode = Node.PROCESS_MODE_PAUSABLE
