@@ -368,14 +368,16 @@ func _check_mod_badges(menu: Menu, songs: Array[Song]) -> void:
 				_expect(badges.contains("Required · supported"),
 					"%s / %s: badges %s" % [song.title, difficulty.name, badges])
 			print("     badges of %s / %s: %s" % [song.title, difficulty.name, badges])
-	# Lifelike's folder has no Vivify bundle: its badge says so, and it still plays.
+	# Lifelike's download lost its Vivify bundle: without it the badge says so, and it still plays.
 	for song in songs:
 		if not song.folder.get_file().begins_with("43a25 ") or song.difficulties.is_empty():
 			continue
 		menu.select_song(song)
 		menu.select_difficulty(song.difficulties[0])
 		var lifelike := " | ".join(menu.badge_texts())
-		_expect(lifelike.contains("Vivify: Required · " + Menu.VIVIFY_NO_BUNDLE), "Lifelike: badges %s" % lifelike)
+		var badge := "supported" if FileAccess.file_exists(song.folder.path_join("bundleWindows2021.vivify")) \
+			or FileAccess.file_exists(song.folder.path_join("bundleWindows2019.vivify")) else Menu.VIVIFY_NO_BUNDLE
+		_expect(lifelike.contains("Vivify: Required · " + badge), "Lifelike: badges %s" % lifelike)
 		_expect(not _button(menu, "Play").disabled, "a Vivify map without its bundle cannot be played")
 	# Every mod the library needs may be supported: a requirement no mod has stands in for one.
 	if not seen_unsupported and not songs.is_empty() and not songs[0].difficulties.is_empty():

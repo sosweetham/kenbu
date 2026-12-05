@@ -21,24 +21,44 @@ const CAPABILITY: String = "Vivify"
 const BUNDLE_KEYS: PackedStringArray = ["windows2019", "windows2021"]
 const BUNDLE_FILES: PackedStringArray = ["bundleWindows2019.vivify", "bundleWindows2021.vivify"]
 
-enum Kind { INSTANTIATE, DESTROY, MATERIAL, GLOBAL }
+enum Kind { INSTANTIATE, DESTROY, MATERIAL, GLOBAL, ANIMATOR }
 ## Vivify's property types (MaterialProperty.cs MaterialPropertyType).
 enum Type { FLOAT, COLOR, VECTOR, TEXTURE, KEYWORD }
 const TYPES: Dictionary = {
 	"Float": Type.FLOAT, "Color": Type.COLOR, "Vector": Type.VECTOR, "Texture": Type.TEXTURE,
 	"Keyword": Type.KEYWORD,
 }
-## AssignObjectPrefab's object kinds (AssignObjectPrefab.cs): notes, chain heads and links, bombs and
-## sabers. Kenbu plays the notes'.
-enum Target { COLOR_NOTES, CHAIN_HEADS, CHAIN_LINKS, BOMBS, SABERS }
+## What AssignObjectPrefab gives a prefab to (AssignObjectPrefab.cs, NotePrefabManager.cs,
+## DebrisPrefabManager.cs, SaberPrefabManager.cs): notes (dots apart), chain heads and links, bombs,
+## the cut pieces of notes, chain heads and links, and each hand's saber and trail.
+enum Target { COLOR_NOTES, ANY_DIRECTION, CHAIN_HEADS, CHAIN_LINKS, BOMBS, NOTE_DEBRIS, CHAIN_HEAD_DEBRIS,
+	CHAIN_LINK_DEBRIS, LEFT_SABER, RIGHT_SABER, LEFT_TRAIL, RIGHT_TRAIL }
+## The object keys of AssignObjectPrefab, and the debris target of each (-1: none).
 const TARGETS: Dictionary = {
 	"colorNotes": Target.COLOR_NOTES, "burstSliders": Target.CHAIN_HEADS,
-	"burstSliderElements": Target.CHAIN_LINKS, "bombNotes": Target.BOMBS, "saber": Target.SABERS,
+	"burstSliderElements": Target.CHAIN_LINKS, "bombNotes": Target.BOMBS,
 }
+## Dots break into the colour notes' pieces (DebrisPrefabManager: by gameplay type, Normal for both).
+const DEBRIS_OF: Dictionary = {
+	Target.COLOR_NOTES: Target.NOTE_DEBRIS, Target.ANY_DIRECTION: Target.NOTE_DEBRIS, Target.CHAIN_HEADS: Target.CHAIN_HEAD_DEBRIS,
+	Target.CHAIN_LINKS: Target.CHAIN_LINK_DEBRIS,
+}
+## A saber's `type` (SaberPrefabInfo.SaberType flags).
+const SABER_TYPES: Dictionary = {"Left": 1, "Right": 2, "Both": 3}
+## Vivify's animator property types (AnimatorProperty.cs AnimatorPropertyType).
+enum AnimatorType { BOOL, FLOAT, INTEGER, TRIGGER }
+const ANIMATOR_TYPES: Dictionary = {
+	"Bool": AnimatorType.BOOL, "Float": AnimatorType.FLOAT, "Integer": AnimatorType.INTEGER,
+	"Trigger": AnimatorType.TRIGGER,
+}
+## FollowedSaberTrail.InitProperties' defaults: the trail runs from the blade's base 1 m along it,
+## 0.4 s long.
+const TRAIL_TOP: Vector3 = Vector3(0.0, 0.0, 1.0)
+const TRAIL_SECONDS: float = 0.4
 ## Events Vivify has that Kenbu does not play. SetRenderingSettings changes Unity's ambient light,
 ## fog, shadows and quality, none of which Kenbu's lighting has a counterpart for.
 const UNPLAYED: PackedStringArray = ["Blit", "SetRenderingSettings", "CreateCamera", "CreateScreenTexture", "SetCameraProperty",
-	"SetAnimatorProperty", "DeclareCullingTexture", "DeclareRenderTexture", "DestroyTexture"]
+	"DeclareCullingTexture", "DeclareRenderTexture", "DestroyTexture"]
 
 
 ## A material or global property an event sets: a constant (`value`) or, with a duration, a curve
@@ -76,19 +96,45 @@ class Event:
 	var has_local_rotation: bool = false
 	var has_scale: bool = false
 	var properties: Array[Property] = []
+	## SetAnimatorProperty's.
+	var animator_properties: Array[AnimatorProperty] = []
 
 
-## One AssignObjectPrefab entry: from `time` on, objects of `target` on `tracks` show `asset`
-## (`any_direction_asset` for a dot note) instead of, or with (`additive`), the game's look.
+## A SetAnimatorProperty parameter: a constant (`value`: bool or float) or, with a duration, a curve.
+class AnimatorProperty:
+	extends RefCounted
+	var name: StringName = &""
+	var type: int = AnimatorType.FLOAT
+	var value: Variant = null
+	## Points.Kind.FLOAT, or null.
+	var points: RefCounted = null
+
+
+## One AssignObjectPrefab assignment to one target: from `time` on, `asset` (empty for null, the
+## game's own look) joins the prefabs of `target` on `tracks` (none for a saber or trail), or
+## replaces them unless `additive` (loadMode). Trails carry their placement.
 class ObjectPrefab:
 	extends RefCounted
 	var time: float = 0.0
+	## Place in the file, which orders assignments at the same time.
+	var order: int = 0
 	var target: int = Target.COLOR_NOTES
 	var tracks: PackedInt32Array = PackedInt32Array()
 	var asset: String = ""
-	var any_direction_asset: String = ""
-	var debris_asset: String = ""
 	var additive: bool = false
+	var top: Vector3 = TRAIL_TOP
+	var bottom: Vector3 = Vector3.ZERO
+	var seconds: float = TRAIL_SECONDS
+
+
+## What an object shows: the prefabs (asset paths, sorted; for a trail, indices of the ObjectPrefab
+## entries that carry them) and whether the game's own look is hidden, which it is when one of the
+## object's tracks holds no null (BeatmapObjectPrefabManager.Spawn).
+class Look:
+	extends RefCounted
+	var assets: PackedStringArray = PackedStringArray()
+	var entries: PackedInt32Array = PackedInt32Array()
+	var hide_original: bool = false
 
 
 ## Info `_assetBundle` checksums by key ("windows2019" -> CRC-32), or empty when the info has none.
@@ -98,6 +144,11 @@ var folder: String = ""
 ## Events in time order (stable), AssignObjectPrefab entries apart.
 var events: Array[Event] = []
 var object_prefabs: Array[ObjectPrefab] = []
+## Every distinct look objects take (`look_for`), shared by index.
+var looks: Array[Look] = []
+## The times of AssignObjectPrefab events for notes, bombs and chains, sorted: objects in flight
+## then take their look again (NotePrefabManager.RefreshObjects).
+var assign_times: PackedFloat64Array = PackedFloat64Array()
 ## What is not played: "Blit" -> 1, "AssignObjectPrefab saber" -> 2, ...
 var skipped: Dictionary = {}
 ## Set by game/vivify/bundle.gd once the bundle is read: the content/model.gd, or null with `problem`.
@@ -107,6 +158,9 @@ var problem: String = ""
 var _tempo: Tempo = null
 var _points: Callable = Callable()
 var _track_index: Dictionary = {}
+var _look_index: Dictionary = {}
+## `looks` grows from the spawner's plan on a worker and from the scene on the main thread.
+var _look_lock: Mutex = Mutex.new()
 
 
 ## Reads `events` (the v3 `customEvents` list) for `beatmap`. `points` is maps/chroma.gd's
@@ -125,6 +179,11 @@ static func read(raw_events: Variant, beatmap: Beatmap, folder_: String, checksu
 			if item is Dictionary:
 				vivify._read_event(item)
 	vivify.events.sort_custom(func(a: Event, b: Event) -> bool: return a.time < b.time)
+	vivify.object_prefabs.sort_custom(func(a: ObjectPrefab, b: ObjectPrefab) -> bool:
+		return a.time < b.time or (a.time == b.time and a.order < b.order))
+	for entry in vivify.object_prefabs:
+		if entry.target < Target.LEFT_SABER and not vivify.assign_times.has(entry.time):
+			vivify.assign_times.append(entry.time)
 	return vivify
 
 
@@ -147,22 +206,96 @@ func bundle_file() -> Array:
 	return ["", -1]
 
 
-## The AssignObjectPrefab entry a note on `tracks` that appears at `time` shows, or -1: the latest
-## assignment before it on one of its tracks (AssignObjectPrefab.cs keeps one per track). Latest
-## by time, then by place in the file: Heck does not ask for customEvents in time order.
-func prefab_for(tracks: PackedInt32Array, time: float) -> int:
-	var found := -1
+## The look (index into `looks`) an object of `target` on `tracks` takes when it spawns at `time`,
+## or -1 when it keeps the game's own look only. Per track the prefab set starts as {null}; a Single
+## assignment empties it first, then the asset (or null) joins it (PrefabDictionary.AddPrefabPool).
+## The object shows every prefab of every one of its tracks' sets.
+func look_for(target: int, tracks: PackedInt32Array, time: float) -> int:
 	if tracks.is_empty():
-		return found
-	for p in object_prefabs.size():
-		var entry := object_prefabs[p]
-		if entry.time > time or (found >= 0 and entry.time < object_prefabs[found].time):
-			continue
-		for track in tracks:
-			if entry.tracks.has(track):
-				found = p
+		return -1
+	var assets := PackedStringArray()
+	var hide := false
+	for track in tracks:
+		var set := PackedStringArray()
+		var has_null := true
+		var touched := false
+		for entry in object_prefabs:
+			if entry.time > time:
 				break
+			if entry.target != target or not entry.tracks.has(track):
+				continue
+			touched = true
+			if not entry.additive:
+				set.clear()
+				has_null = false
+			if entry.asset.is_empty():
+				has_null = true
+			elif not set.has(entry.asset):
+				set.append(entry.asset)
+		if not touched:
+			continue
+		hide = hide or not has_null
+		for a in set:
+			if not assets.has(a):
+				assets.append(a)
+	return _look(assets, PackedInt32Array(), hide)
+
+
+## A saber's or trail's looks over the song (`hand` 0 left, 1 right): [time, look] in time order, the
+## first from 0 (-1: the game's own). PrefabList keeps one set for the hand, starting as {null}.
+func hand_timeline(target: int) -> Array:
+	var out: Array = [[0.0, -1]]
+	var assets := PackedStringArray()
+	var entries := PackedInt32Array()
+	var has_null := true
+	for i in object_prefabs.size():
+		var entry := object_prefabs[i]
+		if entry.target != target:
+			continue
+		if not entry.additive:
+			assets.clear()
+			entries.clear()
+			has_null = false
+		if entry.asset.is_empty():
+			has_null = true
+		elif target == Target.LEFT_TRAIL or target == Target.RIGHT_TRAIL:
+			entries.append(i)
+		elif not assets.has(entry.asset):
+			assets.append(entry.asset)
+		var look := _look(assets, entries, not has_null)
+		if (out.back() as Array)[0] == entry.time:
+			out.back()[1] = look
+		else:
+			out.append([entry.time, look])
+	return out
+
+
+## Look `index`, safe beside a worker adding looks.
+func look(index: int) -> Look:
+	_look_lock.lock()
+	var found := looks[index]
+	_look_lock.unlock()
 	return found
+
+
+func _look(assets: PackedStringArray, entries: PackedInt32Array, hide: bool) -> int:
+	if assets.is_empty() and entries.is_empty() and not hide:
+		return -1
+	var sorted := assets.duplicate()
+	sorted.sort()
+	var key := "%s|%s|%s" % [hide, ",".join(sorted), entries]
+	_look_lock.lock()
+	var index: int = _look_index.get(key, -1)
+	if index < 0:
+		var look := Look.new()
+		look.assets = sorted
+		look.entries = entries
+		look.hide_original = hide
+		looks.append(look)
+		index = looks.size() - 1
+		_look_index[key] = index
+	_look_lock.unlock()
+	return index
 
 
 ## Lines for the beatmap's warnings: what is skipped, with counts.
@@ -199,6 +332,8 @@ func _read_event(raw: Dictionary) -> void:
 			_set_properties(Kind.GLOBAL, data, beat)
 		"AssignObjectPrefab":
 			_assign_prefab(data, beat)
+		"SetAnimatorProperty":
+			_set_animator(data, beat)
 		_:
 			if UNPLAYED.has(type):
 				_skip(type)
@@ -320,31 +455,115 @@ static func _end_of(points: Points, type: int) -> Variant:
 
 func _assign_prefab(data: Dictionary, beat: float) -> void:
 	var additive: bool = data.get("loadMode") == "Additive"
+	var time := _tempo.seconds(beat) if _tempo != null else beat
 	for key: String in data:
 		if key == "loadMode":
 			continue
-		if not TARGETS.has(key) or not data[key] is Dictionary:
+		if not data[key] is Dictionary:
+			_skip("AssignObjectPrefab " + key)
+			continue
+		var entry: Dictionary = data[key]
+		if key == "saber":
+			_assign_saber(entry, time, additive)
+			continue
+		if not TARGETS.has(key):
 			_skip("AssignObjectPrefab " + key)
 			continue
 		var target: int = TARGETS[key]
-		var entry: Dictionary = data[key]
-		if target != Target.COLOR_NOTES:
-			_skip("AssignObjectPrefab " + key)
-			continue
-		var prefab := ObjectPrefab.new()
-		prefab.time = _tempo.seconds(beat) if _tempo != null else beat
-		prefab.target = target
-		prefab.tracks = _tracks(entry.get("track"))
-		prefab.asset = _asset(entry.get("asset"))
-		prefab.any_direction_asset = _asset(entry.get("anyDirectionAsset"))
-		prefab.debris_asset = _asset(entry.get("debrisAsset"))
-		prefab.additive = additive
-		if not prefab.debris_asset.is_empty():
-			_skip("AssignObjectPrefab debrisAsset")
-		if prefab.tracks.is_empty():
+		var tracks := _tracks(entry.get("track"))
+		if tracks.is_empty():
 			_skip("AssignObjectPrefab without a known track")
 			continue
-		object_prefabs.append(prefab)
+		# An absent key assigns nothing; null assigns the game's own look (AssignObjectPrefabData).
+		if entry.has("asset"):
+			_add_prefab(target, tracks, entry["asset"], additive, time)
+		if entry.has("debrisAsset"):
+			if DEBRIS_OF.has(target):
+				_add_prefab(DEBRIS_OF[target], tracks, entry["debrisAsset"], additive, time)
+			else:
+				_skip("AssignObjectPrefab %s debrisAsset" % key)
+		if entry.has("anyDirectionAsset") and target == Target.COLOR_NOTES:
+			_add_prefab(Target.ANY_DIRECTION, tracks, entry["anyDirectionAsset"], additive, time)
+
+
+func _assign_saber(entry: Dictionary, time: float, additive: bool) -> void:
+	var hands: int = SABER_TYPES.get(entry.get("type"), 0)
+	if hands == 0:
+		_skip("AssignObjectPrefab saber without a type")
+		return
+	for hand in 2:
+		if hands & (1 << hand) == 0:
+			continue
+		if entry.has("asset"):
+			_add_prefab(Target.LEFT_SABER + hand, PackedInt32Array(), entry["asset"], additive, time)
+		if entry.has("trailAsset"):
+			var trail := _add_prefab(Target.LEFT_TRAIL + hand, PackedInt32Array(), entry["trailAsset"], additive, time)
+			if trail == null:
+				continue
+			var top: Variant = _vector3(entry.get("trailTopPos"))
+			var bottom: Variant = _vector3(entry.get("trailBottomPos"))
+			if top != null:
+				trail.top = top
+			if bottom != null:
+				trail.bottom = bottom
+			if entry.get("trailDuration") is float:
+				trail.seconds = entry["trailDuration"]
+
+
+func _add_prefab(target: int, tracks: PackedInt32Array, asset: Variant, additive: bool, time: float) -> ObjectPrefab:
+	if not (asset == null or asset is String):
+		return null
+	var prefab := ObjectPrefab.new()
+	prefab.time = time
+	prefab.order = object_prefabs.size()
+	prefab.target = target
+	prefab.tracks = tracks
+	prefab.asset = _asset(asset)
+	prefab.additive = additive
+	object_prefabs.append(prefab)
+	return prefab
+
+
+## SetAnimatorProperty (SetAnimatorProperty.cs): on the Animators of the prefab placed with `id`.
+func _set_animator(data: Dictionary, beat: float) -> void:
+	var event := _event(Kind.ANIMATOR, beat)
+	if not data.get("id") is String:
+		return
+	event.ids = PackedStringArray([data["id"]])
+	var duration: Variant = data.get("duration")
+	if duration is float and _tempo != null:
+		event.duration = 60.0 * float(duration) / _tempo.bpm_at(beat)
+	var easing: Variant = data.get("easing")
+	if easing is String:
+		event.easing = maxi(Easing.parse(easing), 0)
+	var list: Variant = data.get("properties")
+	if not list is Array:
+		return
+	for item: Variant in list:
+		if not item is Dictionary or not (item as Dictionary).get("id") is String:
+			continue
+		var type: int = ANIMATOR_TYPES.get((item as Dictionary).get("type"), -1)
+		if type < 0:
+			continue
+		var property := AnimatorProperty.new()
+		property.name = StringName(String(item["id"]))
+		property.type = type
+		var raw: Variant = item.get("value")
+		if raw is bool or raw is float:
+			property.value = raw
+		elif type != AnimatorType.TRIGGER:
+			var points: Variant = _points.call(raw, Points.Kind.FLOAT, 1.0, false) if _points.is_valid() else null
+			if not points is RefCounted:
+				continue
+			if event.duration > 0.0:
+				property.points = points
+			else:
+				property.value = (points as Points).sample_float(1.0)
+		else:
+			continue
+		event.animator_properties.append(property)
+	if not event.animator_properties.is_empty():
+		events.append(event)
 
 
 ## Unity's container keys are lower case (AssetBundle.LoadAsset matches without case).

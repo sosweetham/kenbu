@@ -23,19 +23,25 @@ const ContentLoader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
 const Space = preload("res://content/space.gd")
 const Translated = preload("res://content/translated/translated.gd")
+const Animator = preload("res://game/vivify/animator.gd")
+const SaberTrail = preload("res://content/sabers/trail.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
 ## The stages of the build (`build_some`), in order.
 enum Stage { PREPARE, INSTANCES, CHANNELS, NOTES, DONE }
 
-## Note prefabs made ahead per kind and colour; more are made only if more fly at once.
+## Copies of each look made ahead per colour; more are made only if more fly at once.
 const NOTES_AHEAD: int = 12
 ## Every scene playing is in it (spectator/scenery.gd keeps the desktop camera out of its walls).
 const GROUP: StringName = &"kenbu_vivify_scene"
 ## The note colour property Vivify sets on a note prefab's materials (NoteColorizer, heckdocs
 ## "AssignObjectPrefab").
 const NOTE_COLOR: StringName = &"_Color"
+## A look's copy keeps its own material passes under this meta (`set_look_cutout`).
+const PASSES: StringName = &"kenbu_vivify_passes"
+## The asset a copy was made from.
+const ASSET: StringName = &"kenbu_vivify_asset"
 
 var vivify: Vivify = null
 var model: Model = null
@@ -51,15 +57,36 @@ var _instance_tracks: Array[PackedInt32Array] = []
 var _starts: PackedFloat64Array = PackedFloat64Array()
 var _ends: PackedFloat64Array = PackedFloat64Array()
 var _shown: PackedByteArray = PackedByteArray()
-var _rests: Array[Transform3D] = []
+## Per instance, its pose before tracks move it: place, turn and size apart, as a scale of 0 (a prefab
+## hidden until a track grows it) has no turn to take back out of a basis.
+var _rest_places: PackedVector3Array = PackedVector3Array()
+var _rest_turns: Array[Quaternion] = []
+var _rest_sizes: PackedVector3Array = PackedVector3Array()
+## Per instance, the InstantiatePrefab ids it answers to (SetAnimatorProperty).
+var _instance_ids: Array[PackedStringArray] = []
 var _tracked: PackedInt32Array = PackedInt32Array()
 ## Property channels: one per (target, property name), each with its events in time order.
 var _channels: Array[Channel] = []
 ## Every material pass the bundle made, with its uniforms: [ShaderMaterial, {name: Variant.Type}].
 var _passes: Array = []
-## Note prefabs: key -> prototype and pool (`_note_key`).
-var _note_prototypes: Dictionary = {}
-var _note_pools: Dictionary = {}
+## Looks of objects: key -> prototype (null when none of its prefabs is in the bundle) and pool
+## (`_look_key`), and the keys still to make while building.
+var _look_prototypes: Dictionary = {}
+var _look_pools: Dictionary = {}
+var _look_queue: Array = []
+## Bundle material pass -> the copies made of it for objects and trails, which its channels set too.
+var _copies: Dictionary = {}
+## Saber and trail looks over the song per hand ([time, look], maps/vivify.gd `hand_timeline`), the
+## blades they go on and what each shows.
+var _saber_timelines: Array = [[], []]
+var _trail_timelines: Array = [[], []]
+var _blades: Array = []
+var _saber_shown: Array = [-2, -2]
+var _trail_shown: Array = [-2, -2]
+## Unity Animators playing: [player (game/vivify/animator.gd), start time, instance or -1, its
+## SetAnimatorProperty events, the next of them].
+var _players: Array = []
+var _animation: Animator.Library = null
 var _colors: PackedColorArray = PackedColorArray([Color.RED, Color.BLUE])
 ## Where `build_some` is: its stage, the next event or note prefab entry in it, and the beatmap
 ## (for the tracks) until the build is done.
@@ -142,23 +169,31 @@ func build_some(until_usec: int) -> bool:
 				if ContentLoader.finish_some(model, until_usec):
 					_list_passes()
 					_tracks = _tracks_of(_build_map)
+					_animation = Animator.Library.new(model)
+					for hand in 2:
+						_saber_timelines[hand] = vivify.hand_timeline(Vivify.Target.LEFT_SABER + hand)
+						_trail_timelines[hand] = vivify.hand_timeline(Vivify.Target.LEFT_TRAIL + hand)
 					_next_stage()
 			Stage.INSTANCES:
 				if _build_at < vivify.events.size():
 					_make_instance(vivify.events[_build_at])
 					_build_at += 1
 				else:
+					_bind_animator_events()
 					_by_id.clear()
 					_next_stage()
 			Stage.CHANNELS:
 				_make_channels()
 				_next_stage()
 			Stage.NOTES:
-				# Per entry: left and right, each an arrow and a dot.
-				if _build_at < vivify.object_prefabs.size() * 4:
-					_make_note_prototype(_build_at / 4, (_build_at / 2) % 2, _build_at % 2 == 1)
+				if _build_at == 0:
+					_gather_looks()
+				if _build_at < _look_queue.size():
+					if not _look_prototypes.has(_look_queue[_build_at]):
+						_make_look_pool(_look_queue[_build_at])
 					_build_at += 1
 				else:
+					_look_queue.clear()
 					_next_stage()
 		if _stage == Stage.DONE:
 			_build_map = null
@@ -200,6 +235,9 @@ func advance(t: float) -> void:
 			_follow(i)
 	for channel in _channels:
 		_play(channel, t)
+	_animate(t)
+	if not _blades.is_empty():
+		_follow_sabers(t)
 
 
 ## Puts every material back as the bundle had it and frees the instances: the model is kept for a
@@ -210,6 +248,7 @@ func finish() -> void:
 			var target: Array = channel.targets[k]
 			(target[0] as ShaderMaterial).set_shader_parameter(channel.name, channel.originals[k])
 	_channels.clear()
+	_players.clear()
 	if get_parent() != null:
 		get_parent().remove_child(self)
 	queue_free()
@@ -226,6 +265,11 @@ func instance(index: int) -> Node3D:
 
 func channel_count() -> int:
 	return _channels.size()
+
+
+## How many Unity Animators play.
+func animator_count() -> int:
+	return _players.size()
 
 
 func shown_count() -> int:
@@ -251,6 +295,7 @@ func _copy(asset: String) -> Node3D:
 	if source == null:
 		return null
 	var copy := source.duplicate() as Node3D
+	copy.set_meta(ASSET, asset)
 	copy.visible = true
 	copy.transform = Transform3D(Space.TURN, Vector3.ZERO)
 	_on_layer(copy, Layers.WORLD)
@@ -277,8 +322,10 @@ func _make_instance(event: Vivify.Event) -> void:
 			var root := source.transform
 			var turned := Transform3D(Space.TURN, Vector3.ZERO) * root * Transform3D(Space.TURN, Vector3.ZERO)
 			var place := turned.origin
-			var turn := turned.basis.get_rotation_quaternion()
 			var size := turned.basis.get_scale()
+			var turn := Quaternion.IDENTITY
+			if absf(turned.basis.determinant()) > 1e-12:
+				turn = turned.basis.orthonormalized().get_rotation_quaternion()
 			if event.has_position:
 				place = event.position
 			if event.has_rotation:
@@ -297,13 +344,17 @@ func _make_instance(event: Vivify.Event) -> void:
 			add_child(pivot)
 			var index := _pivots.size()
 			_pivots.append(pivot)
-			_rests.append(pivot.transform)
+			_rest_places.append(place)
+			_rest_turns.append(turn)
+			_rest_sizes.append(size)
+			_instance_ids.append(event.ids)
 			_instance_tracks.append(event.tracks)
 			_starts.append(event.time)
 			_ends.append(INF)
 			_shown.append(0)
 			if not event.tracks.is_empty():
 				_tracked.append(index)
+			_start_animators_of(copy, event.asset, event.time, index)
 			for id in event.ids:
 				var list: PackedInt32Array = _by_id.get(id, PackedInt32Array())
 				list.append(index)
@@ -336,10 +387,9 @@ func _tracks_of(beatmap: Beatmap) -> Tracks:
 
 ## TransformController.UpdatePos: what a track has set replaces that part of the pose.
 func _follow(index: int) -> void:
-	var rest := _rests[index]
-	var place := rest.origin
-	var turn := rest.basis.get_rotation_quaternion()
-	var size := rest.basis.get_scale()
+	var place := _rest_places[index]
+	var turn := _rest_turns[index]
+	var size := _rest_sizes[index]
 	var found := _tracks.combine(_instance_tracks[index])
 	if found & Tracks.HAS_SCALE:
 		size = _tracks.scale
@@ -421,6 +471,9 @@ func _channel(property: Vivify.Property, material: Material) -> Channel:
 		var pass_material: ShaderMaterial = pass_entry[0]
 		channel.targets.append([pass_material, uniforms[property.name]])
 		channel.originals.append(pass_material.get_shader_parameter(property.name))
+		for copy: ShaderMaterial in _copies.get(pass_material, []):
+			channel.targets.append([copy, uniforms[property.name]])
+			channel.originals.append(pass_material.get_shader_parameter(property.name))
 	return channel
 
 
@@ -498,80 +551,341 @@ static func _shaped(value: Variant, type: int) -> Variant:
 	return v
 
 
-# --- Note prefabs ---------------------------------------------------------------------------------
+# --- Object prefabs: notes, chains, bombs, cut pieces --------------------------------------------
 
-## The key of a note prefab: AssignObjectPrefab entry, colour, dot or arrow.
-static func _note_key(prefab: int, color: int, any_direction: bool) -> int:
-	return prefab * 4 + color * 2 + (1 if any_direction else 0)
-
-
-## The prototype and pool of entry `p`'s note prefab in `color`, a dot or an arrow (`_note_key`).
-func _make_note_prototype(p: int, color: int, dot: bool) -> void:
-	var entry := vivify.object_prefabs[p]
-	var asset := entry.any_direction_asset if dot and not entry.any_direction_asset.is_empty() else entry.asset
-	var copy := _copy(asset)
-	if copy == null:
-		if not asset.is_empty():
-			_warn("Vivify: note prefab not in the bundle, Kenbu's note shown: " + asset)
-		return
-	_on_layer(copy, Layers.NOTES)
-	_colour_note(copy, _colors[color])
-	var key := _note_key(p, color, dot)
-	_note_prototypes[key] = copy
-	var pool: Array[Node3D] = []
-	for i in NOTES_AHEAD:
-		pool.append(copy.duplicate() as Node3D)
-	_note_pools[key] = pool
+## The key of a look's copies in a colour.
+static func _look_key(look: int, color: int) -> int:
+	return look * 2 + clampi(color, 0, 1)
 
 
-## Each material of the copy made its own, with the note colour where its shader reads one.
-static func _colour_note(node: Node, color: Color) -> void:
+## Makes the copies of every look the map's objects take, in both colours, so play makes none.
+func _gather_looks() -> void:
+	var map := _build_map
+	var wanted: Dictionary = {}
+	for note in map.notes + map.fake_notes:
+		var target := Vivify.Target.CHAIN_HEADS if note.chain_head else (
+			Vivify.Target.ANY_DIRECTION if note.cut == Beatmap.Cut.ANY else Vivify.Target.COLOR_NOTES)
+		_want(wanted, vivify.look_for(target, note.tracks, note.time), note.color)
+		_want(wanted, vivify.look_for(Vivify.DEBRIS_OF[target], note.tracks, note.time), note.color)
+	for link in map.chain_links + map.fake_chain_links:
+		_want(wanted, vivify.look_for(Vivify.Target.CHAIN_LINKS, link.tracks, link.time), link.color)
+		_want(wanted, vivify.look_for(Vivify.Target.CHAIN_LINK_DEBRIS, link.tracks, link.time), link.color)
+	for bomb in map.bombs + map.fake_bombs:
+		_want(wanted, vivify.look_for(Vivify.Target.BOMBS, bomb.tracks, bomb.time), 0)
+	_look_queue = wanted.keys()
+
+
+func _want(wanted: Dictionary, look: int, color: int) -> void:
+	if look >= 0:
+		wanted[_look_key(look, color)] = true
+
+
+## A look's copy in `color`: each of its prefabs, every material its own with the colour where its
+## shader reads one (MaterialPropertyBlock _Color, NoteColorizer), and reached by the material events
+## as the shared bundle material would be. Null when none of its prefabs is in the bundle.
+func _make_look(look: int, color: Color, layer: int) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = "Look%d" % look
+	var passes: Array[ShaderMaterial] = []
+	for asset in vivify.look(look).assets:
+		var copy := _copy(asset)
+		if copy == null:
+			_warn("Vivify: object prefab not in the bundle, the game's own shown: " + asset)
+			continue
+		# Instantiated under the object, the prefab keeps its root's local pose (Object.Instantiate
+		# with a parent), which the bundle's sabers use to stand their mesh up and size it.
+		copy.transform = Transform3D(Space.TURN, Vector3.ZERO) * _prefab(asset).transform
+		_on_layer(copy, layer)
+		holder.add_child(copy)
+	if holder.get_child_count() == 0:
+		holder.free()
+		return null
+	_own_materials(holder, color, passes)
+	holder.set_meta(PASSES, passes)
+	return holder
+
+
+## Gives every mesh under `node` its own copy of its materials, `color` as _Color, each pass adopted
+## by the property channels of the pass it copies.
+func _own_materials(node: Node, color: Color, passes: Array[ShaderMaterial]) -> void:
 	var mesh := node as MeshInstance3D
 	if mesh != null and mesh.mesh != null:
-		for s in mesh.mesh.get_surface_count():
-			var m := mesh.get_surface_override_material(s)
+		for k in mesh.mesh.get_surface_count():
+			var m := mesh.get_surface_override_material(k)
 			if m == null:
 				continue
 			var own := m.duplicate(true) as Material
+			var source := m
+			var copied := own
+			while copied != null:
+				if copied is ShaderMaterial:
+					passes.append(copied as ShaderMaterial)
+					_adopt(source, copied as ShaderMaterial)
+				copied = copied.next_pass
+				source = source.next_pass if source != null else null
 			Translated.set_parameter(own, NOTE_COLOR, color)
-			mesh.set_surface_override_material(s, own)
+			mesh.set_surface_override_material(k, own)
 	for child in node.get_children():
-		_colour_note(child, color)
+		_own_materials(child, color, passes)
 
 
-## Whether AssignObjectPrefab entry `prefab` has a look for this note (game/spawner.gd asks before
-## `take_note`).
-func has_note(prefab: int, color: int, any_direction: bool) -> bool:
-	return _note_prototypes.has(_note_key(prefab, color, any_direction))
+## `copy` is drawn as `source` is: the channels that set `source` set it too.
+func _adopt(source: Material, copy: ShaderMaterial) -> void:
+	var list: Array = _copies.get(source, [])
+	list.append(copy)
+	_copies[source] = list
+	for channel in _channels:
+		for k in channel.targets.size():
+			if channel.targets[k][0] == source:
+				channel.targets.append([copy, channel.targets[k][1]])
+				channel.originals.append(channel.originals[k])
+				if channel.shown != null:
+					copy.set_shader_parameter(channel.name, _shaped(channel.shown, int(channel.targets[k][1])))
+				break
 
 
-## A note prefab for an object in flight; give it back with `give_note`.
-func take_note(prefab: int, color: int, any_direction: bool) -> Node3D:
-	var key := _note_key(prefab, color, any_direction)
-	var pool: Array[Node3D] = _note_pools.get(key, [] as Array[Node3D])
+func _make_look_pool(key: int) -> void:
+	var look := key / 2
+	var layer := Layers.DEBRIS if _is_debris(look) else Layers.NOTES
+	var prototype := _make_look(look, _colors[key % 2], layer)
+	_look_prototypes[key] = prototype
+	var pool: Array[Node3D] = []
+	if prototype != null:
+		for i in NOTES_AHEAD:
+			pool.append(_clone(prototype, _colors[key % 2]))
+	_look_pools[key] = pool
+
+
+func _is_debris(look: int) -> bool:
+	for entry in vivify.object_prefabs:
+		if entry.target >= Vivify.Target.NOTE_DEBRIS and entry.target <= Vivify.Target.CHAIN_LINK_DEBRIS \
+				and vivify.look(look).assets.has(entry.asset):
+			return true
+	return false
+
+
+## Another copy of a look's prototype, with materials of its own.
+func _clone(prototype: Node3D, color: Color) -> Node3D:
+	var copy := prototype.duplicate() as Node3D
+	var passes: Array[ShaderMaterial] = []
+	_own_materials(copy, color, passes)
+	copy.set_meta(PASSES, passes)
+	return copy
+
+
+## Whether `look` shows anything: some prefab of it is in the bundle.
+func has_look(look: int, color: int) -> bool:
+	var key := _look_key(look, color)
+	if not _look_prototypes.has(key):
+		_make_look_pool(key)
+	return _look_prototypes[key] != null
+
+
+## Whether `look` hides the game's own look: it does unless one of the object's tracks keeps null,
+## or none of its prefabs is in the bundle (Vivify assigns a null pool then).
+func look_hides(look: int, color: int) -> bool:
+	return vivify.look(look).hide_original and has_look(look, color)
+
+
+## A copy of `look` in `color` for an object in flight or a cut piece; give it back with `give_look`.
+func take_look(look: int, color: int) -> Node3D:
+	if not has_look(look, color):
+		return null
+	var key := _look_key(look, color)
+	var pool: Array[Node3D] = _look_pools[key]
 	if not pool.is_empty():
 		return pool.pop_back()
-	var prototype: Node3D = _note_prototypes.get(key)
-	return prototype.duplicate() as Node3D if prototype != null else null
+	return _clone(_look_prototypes[key], _colors[clampi(color, 0, 1)])
 
 
-func give_note(prefab: int, color: int, any_direction: bool, node: Node3D) -> void:
-	var key := _note_key(prefab, color, any_direction)
-	if _note_pools.has(key):
-		(_note_pools[key] as Array[Node3D]).append(node)
+func give_look(look: int, color: int, node: Node3D) -> void:
+	var key := _look_key(look, color)
+	if _look_pools.has(key):
+		(_look_pools[key] as Array[Node3D]).append(node)
 	else:
 		node.queue_free()
 
 
-func _exit_tree() -> void:
-	for key: int in _note_pools:
-		for node: Node3D in _note_pools[key]:
-			if node.get_parent() == null:
-				node.queue_free()
-	_note_pools.clear()
-	for key: int in _note_prototypes:
-		(_note_prototypes[key] as Node3D).queue_free()
-	_note_prototypes.clear()
+## The game's per-object values on a copy's materials, as Beat Saber's MaterialPropertyBlock gives
+## the note's renderers to the prefab (MpbControllerHijacker, NoteMaterialProperties): the dissolve
+## as _Cutout, the arrow's as _ArrowCutout (0 whole, 1 gone).
+static func set_look_cutout(node: Node3D, cutout: float, arrow_cutout: float) -> void:
+	for m: ShaderMaterial in node.get_meta(PASSES, [] as Array[ShaderMaterial]):
+		m.set_shader_parameter(&"_Cutout", cutout)
+		m.set_shader_parameter(&"_ArrowCutout", arrow_cutout)
+
+
+## A cut piece's plane (NoteDebris.Init: the cut in the piece's local frame, kept where
+## dot(p, n) + w >= 0) and how far it has faded (_Cutout, 0 to 1 over its life).
+static func set_look_cut(node: Node3D, plane: Vector4, cutout: float) -> void:
+	for m: ShaderMaterial in node.get_meta(PASSES, [] as Array[ShaderMaterial]):
+		m.set_shader_parameter(&"_CutPlane", plane)
+		m.set_shader_parameter(&"_Cutout", cutout)
+
+
+# --- Sabers and trails ----------------------------------------------------------------------------
+
+## The play's blades (game/blade.gd), whose looks AssignObjectPrefab "saber" changes.
+func take_blades(blades: Array) -> void:
+	_blades = blades
+	_saber_shown = [-2, -2]
+	_trail_shown = [-2, -2]
+	_follow_sabers(_now())
+
+
+func _follow_sabers(t: float) -> void:
+	for blade: Node in _blades:
+		if not is_instance_valid(blade):
+			continue
+		var hand := clampi(int(blade.get(&"hand")), 0, 1)
+		var look := _at(_saber_timelines[hand], t)
+		if look != _saber_shown[hand]:
+			_saber_shown[hand] = look
+			_show_saber(blade, hand, look)
+		var trail := _at(_trail_timelines[hand], t)
+		if trail != _trail_shown[hand]:
+			_trail_shown[hand] = trail
+			_show_trails(blade, hand, trail)
+
+
+static func _at(timeline: Array, t: float) -> int:
+	var look := -1
+	for step: Array in timeline:
+		if float(step[0]) > t:
+			break
+		look = int(step[1])
+	return look
+
+
+## SaberModelControllerHijacker: the prefabs hang at the saber's root, each renderer's _Color the
+## saber's colour (SetSaberManyColor), and the game's saber is hidden unless the set keeps null.
+func _show_saber(blade: Node, hand: int, look: int) -> void:
+	var node: Node3D = null
+	var hide := false
+	if look >= 0:
+		node = _make_look(look, _colors[hand], Layers.BLADES)
+		hide = node != null and vivify.look(look).hide_original
+		if node != null:
+			_start_animators(node, vivify.look(look).assets, _now())
+	blade.call(&"show_vivify_saber", node, hide)
+
+
+## FollowedSaberTrail: a trail of the bundle's material from the blade's base along
+## trailBottomPos..trailTopPos (Unity's saber frame), `trailDuration` long, _Color the saber's.
+func _show_trails(blade: Node, hand: int, look: int) -> void:
+	var trails: Array = []
+	var hide := false
+	if look >= 0:
+		hide = vivify.look(look).hide_original
+		for e in vivify.look(look).entries:
+			var entry := vivify.object_prefabs[e]
+			var material := _material(entry.asset)
+			if material == null:
+				_warn("Vivify: trail material not in the bundle, the game's trail shown: " + entry.asset)
+				hide = false
+				continue
+			var own := material.duplicate(true) as Material
+			Translated.set_parameter(own, NOTE_COLOR, _colors[hand])
+			var copied := own
+			var source := material
+			while copied != null:
+				if copied is ShaderMaterial:
+					_adopt(source, copied as ShaderMaterial)
+				copied = copied.next_pass
+				source = source.next_pass if source != null else null
+			var trail := SaberTrail.new()
+			trail.setup(entry.seconds, own)
+			trail.color = _colors[hand]
+			trail.layers = Layers.BLADES
+			# Unity's saber frame (+Z along the blade) in Kenbu's (-Z along it).
+			trails.append([trail, Vector3(entry.top.x, entry.top.y, -entry.top.z),
+				Vector3(entry.bottom.x, entry.bottom.y, -entry.bottom.z)])
+	blade.call(&"show_vivify_trails", trails, hide)
+
+
+# --- Animators -----------------------------------------------------------------------------------
+
+## The Animators of `asset`'s copy start at `start` (InstantiatePrefab's time, or the saber's), owned by
+## instance `owner` (-1: always shown).
+func _start_animators_of(copy: Node3D, asset: String, start: float, owner: int) -> void:
+	var entry: Variant = (model.sidecar.get("by_path", {}) as Dictionary).get(asset)
+	if not entry is Dictionary or not (entry as Dictionary).has("prefab"):
+		return
+	var prefab := int(entry["prefab"])
+	for template: Animator.Template in Animator.templates_for(_animation, prefab, _prefab(asset)):
+		_players.append([Animator.play(template, copy), start, owner, [], 0])
+
+
+func _start_animators(holder: Node3D, _assets: PackedStringArray, start: float) -> void:
+	for child in holder.get_children():
+		if child.has_meta(ASSET):
+			_start_animators_of(child as Node3D, String(child.get_meta(ASSET)), start, -1)
+
+
+## SetAnimatorProperty events go to the players of the instances placed with their id.
+func _bind_animator_events() -> void:
+	for event in vivify.events:
+		if event.kind != Vivify.Kind.ANIMATOR:
+			continue
+		var reached := false
+		for entry: Array in _players:
+			var owner := int(entry[2])
+			if owner >= 0 and _instance_ids[owner].has(event.ids[0]) and _starts[owner] <= event.time:
+				(entry[3] as Array).append(event)
+				reached = true
+		if not reached:
+			_warn("Vivify: SetAnimatorProperty on %s, which has no animator then" % event.ids[0])
+
+
+## Animator time is song time since the prefab was placed (AnimatorSyncController sets the Animator's
+## speed to the song's pace); seeking back replays it from its start.
+func _animate(t: float) -> void:
+	for entry: Array in _players:
+		var player: Animator = entry[0]
+		var owner := int(entry[2])
+		if owner >= 0 and _shown[owner] == 0:
+			continue
+		var start := float(entry[1])
+		var local := t - start
+		if local < 0.0:
+			continue
+		if local < player.time() - 1e-6:
+			player.reset()
+			entry[4] = 0
+		var events: Array = entry[3]
+		var next := int(entry[4])
+		while next < events.size() and (events[next] as Vivify.Event).time <= t:
+			var event: Vivify.Event = events[next]
+			player.advance(event.time - start - player.time())
+			_set_animator(player, event, event.time)
+			next += 1
+		entry[4] = next
+		for k in next:
+			var running: Vivify.Event = events[k]
+			if running.duration > 0.0 and t < running.time + running.duration:
+				_set_animator(player, running, t)
+		player.advance(local - player.time())
+		player.apply()
+
+
+## SetAnimatorProperty.SetAnimatorProperties at song time `t`: constants at once, curves sampled
+## through the event's duration and easing (a bool is on at 1 and above).
+func _set_animator(player: Animator, event: Vivify.Event, t: float) -> void:
+	for property in event.animator_properties:
+		var value: Variant = property.value
+		if property.points != null:
+			var u := clampf((t - event.time) / event.duration, 0.0, 1.0) if event.duration > 0.0 else 1.0
+			value = (property.points as Points).sample_float(Easing.apply(event.easing, u))
+		match property.type:
+			Vivify.AnimatorType.BOOL:
+				value = (float(value) >= 1.0) if not value is bool else value
+			Vivify.AnimatorType.INTEGER:
+				value = int(value)
+			Vivify.AnimatorType.TRIGGER:
+				value = bool(value)
+			_:
+				value = float(value)
+		player.set_parameter(property.name, value)
 
 
 func _warn(text: String) -> void:

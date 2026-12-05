@@ -87,13 +87,19 @@ func _check_reader() -> void:
 		{"b": 0.0, "t": "SetGlobalProperty", "d": {"properties": [{"id": "_Dir", "type": "Vector", "value": [1.0, 2.0, 3.0, 4.0]},
 			{"id": "_Kw", "type": "Keyword", "value": true}]}},
 		{"b": 0.0, "t": "AssignObjectPrefab", "d": {"loadMode": "Additive", "colorNotes": {"track": "Notes",
-			"asset": "assets/a.prefab", "anyDirectionAsset": "assets/d.prefab"}, "saber": {"type": "Both", "asset": "s"}}},
-		{"b": 8.0, "t": "AssignObjectPrefab", "d": {"colorNotes": {"track": "Notes", "asset": "assets/b.prefab"}}},
+			"asset": "assets/a.prefab", "anyDirectionAsset": "assets/d.prefab", "debrisAsset": "assets/c.prefab"},
+			"saber": {"type": "Both", "asset": "assets/s.prefab", "trailAsset": "assets/t.mat",
+				"trailTopPos": [0.0, 0.0, 0.975], "trailDuration": 0.2}}},
+		{"b": 8.0, "t": "AssignObjectPrefab", "d": {"colorNotes": {"track": "Notes", "asset": "assets/b.prefab"},
+			"burstSliders": {"track": "Notes", "asset": null}, "saber": {"type": "Right", "asset": null}}},
+		{"b": 2.0, "t": "SetAnimatorProperty", "d": {"id": "box", "duration": 2.0, "properties": [
+			{"id": "open", "type": "Bool", "value": true}, {"id": "go", "type": "Trigger", "value": true},
+			{"id": "speed", "type": "Float", "value": [[0.0, 0.0], [2.0, 1.0]]}]}},
 		{"b": 0.0, "t": "Blit", "d": {"asset": "x"}},
 		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {}}},
 	]
 	var v := Vivify.read(events, beatmap, "/nowhere", {"windows2019": 7}, _points) as Vivify
-	_expect_eq("events read", v.events.size(), 4)
+	_expect_eq("events read", v.events.size(), 5)
 	_expect_eq("sorted: global first", v.events[0].kind, Vivify.Kind.GLOBAL)
 	var make: Vivify.Event = v.events[2]
 	_expect_eq("instantiate kind", make.kind, Vivify.Kind.INSTANTIATE)
@@ -103,7 +109,14 @@ func _check_reader() -> void:
 	_expect(make.has_local_rotation and not make.has_rotation, "local rotation only")
 	_expect(make.local_rotation.is_equal_approx(Points.unity_euler(Vector3(0.0, 90.0, 0.0))), "local rotation converted")
 	_expect_eq("instance track", make.tracks, PackedInt32Array([1]))
-	_expect_eq("destroy ids", v.events[3].ids, PackedStringArray(["box", "other"]))
+	_expect_eq("destroy ids", v.events[4].ids, PackedStringArray(["box", "other"]))
+	var animator: Vivify.Event = v.events[3]
+	_expect_eq("animator kind", animator.kind, Vivify.Kind.ANIMATOR)
+	_expect_eq("animator id", animator.ids, PackedStringArray(["box"]))
+	_expect_eq("animator properties", animator.animator_properties.size(), 3)
+	_expect_eq("bool constant", animator.animator_properties[0].value, true)
+	_expect_eq("trigger type", animator.animator_properties[1].type, Vivify.AnimatorType.TRIGGER)
+	_expect(animator.animator_properties[2].points != null, "animated float over the duration")
 	var material: Vivify.Event = v.events[1]
 	_expect_near("material duration in seconds", material.duration, 1.0)
 	_expect_eq("texture property dropped", material.properties.size(), 2)
@@ -112,18 +125,42 @@ func _check_reader() -> void:
 	var global: Vivify.Event = v.events[0]
 	_expect_eq("vector stays Unity's", global.properties[0].value, Vector4(1.0, 2.0, 3.0, 4.0))
 	_expect_eq("keyword dropped", global.properties.size(), 1)
-	_expect_eq("note prefabs", v.object_prefabs.size(), 2)
-	_expect(v.object_prefabs[0].additive and not v.object_prefabs[1].additive, "load modes")
-	_expect_eq("dot asset", v.object_prefabs[0].any_direction_asset, "assets/d.prefab")
-	_expect_eq("note before the second assignment", v.prefab_for(PackedInt32Array([0]), 3.0), 0)
-	_expect_eq("note after the second assignment", v.prefab_for(PackedInt32Array([0]), 5.0), 1)
-	_expect_eq("note on another track", v.prefab_for(PackedInt32Array([1]), 5.0), -1)
+	# Entries: notes a, dots d, debris c, two sabers and two trails at 0; notes b and chains null at 8,
+	# then the right saber null.
+	_expect_eq("object prefab entries", v.object_prefabs.size(), 10)
+	var notes := PackedInt32Array([0])
+	var first := v.look_for(Vivify.Target.COLOR_NOTES, notes, 3.0)
+	_expect(first >= 0 and v.look(first).assets == PackedStringArray(["assets/a.prefab"]), "additive note look")
+	_expect(not v.look(first).hide_original, "additive keeps the game's own note")
+	var second := v.look_for(Vivify.Target.COLOR_NOTES, notes, 5.0)
+	_expect(v.look(second).assets == PackedStringArray(["assets/b.prefab"]) and v.look(second).hide_original,
+		"Single replaces the set and hides the game's note")
+	_expect_eq("note on another track", v.look_for(Vivify.Target.COLOR_NOTES, PackedInt32Array([1]), 5.0), -1)
+	_expect_eq("same set, same look", v.look_for(Vivify.Target.COLOR_NOTES, PackedInt32Array([0, 1]), 5.0), second)
+	var dot := v.look_for(Vivify.Target.ANY_DIRECTION, notes, 5.0)
+	_expect(v.look(dot).assets == PackedStringArray(["assets/d.prefab"]), "dots keep their own assignment")
+	var debris := v.look_for(Vivify.Target.NOTE_DEBRIS, notes, 1.0)
+	_expect(debris >= 0 and v.look(debris).assets == PackedStringArray(["assets/c.prefab"]), "debris look")
+	_expect_eq("null chain heads show the game's own", v.look_for(Vivify.Target.CHAIN_HEADS, notes, 5.0), -1)
+	_expect_eq("assignment times", v.assign_times, PackedFloat64Array([0.0, 4.0]))
+	var left: Array = v.hand_timeline(Vivify.Target.LEFT_SABER)
+	_expect_eq("left saber changes once", left.size(), 1)
+	_expect(v.look(int(left[0][1])).assets == PackedStringArray(["assets/s.prefab"]), "left saber prefab")
+	var right: Array = v.hand_timeline(Vivify.Target.RIGHT_SABER)
+	_expect_eq("right saber back to the game's at beat 8", right.size(), 2)
+	_expect_near("at its time", float(right[1][0]), 4.0)
+	_expect(not v.look(int(right[1][1])).hide_original, "a Single null shows the game's saber")
+	var trail: Array = v.hand_timeline(Vivify.Target.RIGHT_TRAIL)
+	var trail_entry := v.object_prefabs[v.look(int(trail[0][1])).entries[0]]
+	_expect_eq("trail top", trail_entry.top, Vector3(0.0, 0.0, 0.975))
+	_expect_near("trail duration", trail_entry.seconds, 0.2)
 	# customEvents need not be in time order: the later assignment in time wins, not the later in the file.
 	var unsorted := Vivify.read([events[5], events[4]], beatmap, "/nowhere", {}, _points) as Vivify
-	_expect_eq("unsorted: before the later assignment", unsorted.prefab_for(PackedInt32Array([0]), 3.0), 1)
-	_expect_eq("unsorted: after it", unsorted.prefab_for(PackedInt32Array([0]), 5.0), 0)
-	for key: String in ["Blit", "SetRenderingSettings", "AssignObjectPrefab saber", "texture properties", "keyword properties"]:
+	var late := unsorted.look_for(Vivify.Target.COLOR_NOTES, notes, 5.0)
+	_expect(unsorted.look(late).assets == PackedStringArray(["assets/b.prefab"]), "unsorted: the later in time wins")
+	for key: String in ["Blit", "SetRenderingSettings", "texture properties", "keyword properties"]:
 		_expect(v.skipped.has(key), "skipped lists " + key)
+	_expect(not v.skipped.has("AssignObjectPrefab saber"), "sabers are played")
 	_expect_eq("no bundle in the folder", v.bundle_file()[0], "")
 
 
@@ -162,14 +199,20 @@ func _check_lifelike(songs_dir: String) -> void:
 	_expect_eq("Lifelike destructions", counts.get(Vivify.Kind.DESTROY, 0), 14)
 	_expect_eq("Lifelike material events", counts.get(Vivify.Kind.MATERIAL, 0), 10)
 	_expect_eq("Lifelike global events", counts.get(Vivify.Kind.GLOBAL, 0), 1)
-	_expect_eq("Lifelike note prefabs", v.object_prefabs.size(), 2)
-	for key: String in ["Blit", "SetCameraProperty", "AssignObjectPrefab saber", "AssignObjectPrefab burstSliders"]:
+	for key: String in ["Blit", "SetCameraProperty"]:
 		_expect(v.skipped.has(key), "Lifelike skips " + key)
+	for key: String in ["AssignObjectPrefab saber", "AssignObjectPrefab burstSliders", "AssignObjectPrefab burstSliderElements"]:
+		_expect(not v.skipped.has(key), "Lifelike plays " + key)
+	var link_tracks := PackedInt32Array()
+	for entry in v.object_prefabs:
+		if entry.target == Vivify.Target.CHAIN_LINKS:
+			link_tracks = entry.tracks
+	var link := v.look_for(Vivify.Target.CHAIN_LINKS, link_tracks, 1.0)
+	_expect(link >= 0 and v.look(link).hide_original, "Lifelike's chain links take its prefab")
+	for hand in 2:
+		var saber: Array = v.hand_timeline(Vivify.Target.LEFT_SABER + hand)
+		_expect(int((saber.back() as Array)[1]) >= 0, "Lifelike gives hand %d a saber" % hand)
 	_expect_eq("Lifelike checksums", v.checksums.get("windows2019"), 2049252416)
-	VivifyBundle.prepare(v)
-	_expect(v.model == null and v.problem.contains("no bundle"), "Lifelike has no bundle: " + v.problem)
-	_expect(beatmap.warnings.has("Vivify: the song folder has no bundle Kenbu reads, nothing of it is shown"),
-		"Lifelike's warnings say the bundle is missing")
 	for line in v.skipped_lines():
 		_expect(beatmap.warnings.has(line), "warnings name " + line)
 
@@ -242,10 +285,13 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_expect_near("elevator raised by its track", scene.instance(2).position.y, 6.3)
 	_expect_near("elevator keeps its x", scene.instance(2).position.x, 0.2)
 	_expect(scene.channel_count() == 1, "the global reaches the bundle's shaders")
-	_expect(scene.has_note(0, 0, false) and scene.has_note(0, 1, true), "note prefabs for both colours")
-	var note := scene.take_note(0, 1, false)
-	_expect(note != null, "a note prefab is taken")
-	scene.give_note(0, 1, false, note)
+	var look := v.look_for(Vivify.Target.COLOR_NOTES, beatmap.notes[0].tracks, 1.0)
+	_expect(scene.has_look(look, 0) and scene.has_look(look, 1), "note looks for both colours")
+	var note := scene.take_look(look, 1)
+	_expect(note != null, "a note look is taken")
+	VivifyScene.set_look_cutout(note, 0.25, 1.0)
+	scene.give_look(look, 1, note)
+	_check_turret_animators(scene, tempo)
 	_expect(material != null, "a translated pass reads _Tolerance")
 	if material != null:
 		scene.advance(2.0)
@@ -260,6 +306,31 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	else:
 		scene.finish()
 	holder.free()
+
+
+## The elevator's Animator ("elivator open", Unity Euler curves on its two door bones) opens its
+## doors 2.7 s after the elevator is placed and keeps them open; the turrets' Animators play too.
+func _check_turret_animators(scene: VivifyScene, tempo: Tempo) -> void:
+	_expect(scene.animator_count() > 50, "Turret's Animators play: %d" % scene.animator_count())
+	var doors := scene.instance(2).find_children("*", "Skeleton3D", true, false)
+	_expect(not doors.is_empty(), "the elevator has a skeleton")
+	if doors.is_empty():
+		return
+	var skeleton := doors[0] as Skeleton3D
+	scene.advance(tempo.seconds(1.0))
+	var shut := _door_angles(skeleton)
+	scene.advance(10.0)
+	var open := _door_angles(skeleton)
+	_expect(absf(open - shut) > 80.0, "the elevator's doors turn open: %.1f -> %.1f degrees" % [shut, open])
+	scene.advance(tempo.seconds(1.0))
+	_expect_near("seeking back shuts them", _door_angles(skeleton), shut)
+
+
+func _door_angles(skeleton: Skeleton3D) -> float:
+	var total := 0.0
+	for bone in skeleton.get_bone_count():
+		total += rad_to_deg(skeleton.get_bone_pose_rotation(bone).get_angle())
+	return total
 
 
 ## A paused play quit or restarted (main.gd frees the game, `_finish` never runs) takes its scene

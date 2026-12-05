@@ -37,11 +37,11 @@ var shown_dissolve: float = 1.0
 var shown_arrow: float = 1.0
 
 var _custom_looks: Looks = null
-## A Vivify note prefab (game/vivify/scene.gd `take_note`) on the view, the scene it came from and
-## the key it goes back under.
+## A Vivify look (game/vivify/scene.gd `take_look`) on the view, the scene it came from and the look
+## and colour it goes back under.
 var prefab: Node3D = null
 var _prefab_scene: Object = null
-var _prefab_key: Vector3i = Vector3i(-1, 0, 0)
+var _prefab_key: Vector2i = Vector2i(-1, 0)
 ## What `_dress_custom` leaves showing of Kenbu's body, its mark and the headset's copy of the
 ## mark, which a dissolve hides and brings back.
 var _shows_body: bool = true
@@ -119,6 +119,7 @@ func set_dissolve(value: float, arrow: float) -> void:
 			custom.visible = value >= DISSOLVE_STEP
 		if prefab != null:
 			prefab.visible = value >= DISSOLVE_STEP
+			_prefab_scene.call(&"set_look_cutout", prefab, 1.0 - value, 1.0 - shown_arrow)
 		if spins:
 			mark.set_instance_shader_parameter(&"dissolve", value)
 			mark.visible = _shows_mark and value >= DISSOLVE_STEP
@@ -128,6 +129,8 @@ func set_dissolve(value: float, arrow: float) -> void:
 		mark.visible = _shows_mark and arrow >= DISSOLVE_STEP
 		headset_mark.set_instance_shader_parameter(&"dissolve", arrow)
 		headset_mark.visible = _shows_headset_mark and arrow >= DISSOLVE_STEP
+		if prefab != null:
+			_prefab_scene.call(&"set_look_cutout", prefab, 1.0 - shown_dissolve, 1.0 - arrow)
 
 
 func show_bomb(looks: Looks) -> void:
@@ -188,22 +191,28 @@ func _dress_custom(looks: Looks, variant: int, mark_at: Vector3, arrow_like: boo
 	headset_mark.visible = _shows_headset_mark
 
 
-## Shows a Vivify note prefab (AssignObjectPrefab) on the note: in place of Kenbu's body and mark,
-## or with them when `additive` (loadMode Additive). Call after `show_note`.
-func show_prefab(scene: Object, prefab_index: int, color: int, any_direction: bool, additive: bool) -> void:
+## Shows Vivify look `look` (AssignObjectPrefab) on the object in `color`: its prefabs at the
+## object's cube, in place of Kenbu's body and mark unless a track of the object keeps the game's
+## look. Call after `show_note`, `show_link` or `show_bomb`.
+func show_prefab(scene: Object, look: int, color: int) -> void:
 	drop_prefab()
-	prefab = scene.call(&"take_note", prefab_index, color, any_direction)
+	prefab = scene.call(&"take_look", look, color)
 	if prefab == null:
 		return
 	_prefab_scene = scene
-	_prefab_key = Vector3i(prefab_index, color, 1 if any_direction else 0)
+	_prefab_key = Vector2i(look, color)
 	add_child(prefab)
-	prefab.visible = true
-	if not additive:
+	prefab.visible = shown_dissolve >= DISSOLVE_STEP
+	scene.call(&"set_look_cutout", prefab, 1.0 - shown_dissolve, 1.0 - shown_arrow)
+	if bool(scene.call(&"look_hides", look, color)):
 		_shows_body = false
 		_shows_mark = false
+		_shows_headset_mark = false
 		body.visible = false
 		mark.visible = false
+		headset_mark.visible = false
+		if custom != null:
+			custom.visible = false
 
 
 func drop_prefab() -> void:
@@ -211,7 +220,7 @@ func drop_prefab() -> void:
 		return
 	remove_child(prefab)
 	if is_instance_valid(_prefab_scene):
-		_prefab_scene.call(&"give_note", _prefab_key.x, _prefab_key.y, _prefab_key.z == 1, prefab)
+		_prefab_scene.call(&"give_look", _prefab_key.x, _prefab_key.y, prefab)
 	else:
 		prefab.queue_free()
 	prefab = null
