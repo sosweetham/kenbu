@@ -267,6 +267,8 @@ func _build_blades() -> void:
 		blade.setup(hand, _looks, blade_angle, _options)
 		blade.target = _rig_node(&"grip", hand)
 		_blades.append(blade)
+	if vivify != null and is_instance_valid(vivify):
+		vivify.call(&"take_blades", _blades)
 
 
 func _build_cutter() -> void:
@@ -550,11 +552,17 @@ func _build_vivify() -> void:
 		_steps.push_front(_build_vivify)
 		return
 	_spawner.note_prefabs = vivify
+	_debris.vivify = vivify
+	if not _blades.is_empty():
+		vivify.call(&"take_blades", _blades)
 	for warning in (vivify.get(&"warnings") as PackedStringArray):
 		print("Kenbu: ", warning)
 
 
 func _end_vivify() -> void:
+	if _debris != null and is_instance_valid(_debris) and _debris.vivify != null:
+		_debris.clear()
+		_debris.vivify = null
 	if vivify != null and is_instance_valid(vivify):
 		vivify.call(&"finish")
 	vivify = null

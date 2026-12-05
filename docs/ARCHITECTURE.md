@@ -1314,12 +1314,17 @@ redistributes nothing.
   a curve eased over its duration; before the first event the bundle's own value, which `finish` puts
   back. A global reaches every translated pass that declares the uniform. Everything is a function of
   song time; seeking back replays.
-- Note prefabs: AssignObjectPrefab's `colorNotes` (arrow `asset`, dot `anyDirectionAsset`) for the
-  notes on its tracks, the latest assignment before a note appears (`Vivify.prefab_for`, worked out
-  once per note by the spawner). Each kind and colour has a prototype whose materials take the note
-  colour as `_Color` (Vivify's note shaders read it) and a pool made ahead; `ObjectView.show_prefab`
-  shows one in place of Kenbu's note, or beside it with `loadMode: Additive`, and gives it back when
-  the note goes. Judging, timing and debris stay Kenbu's.
+- Object, saber and trail prefabs: AssignObjectPrefab for colorNotes (arrows, and dots by
+  `anyDirectionAsset`), burstSliders, burstSliderElements, bombNotes, their debris assets and each hand's
+  saber and trail, one prefab set per track, Single or Additive, null keeping the game's own look
+  (`Vivify.look_for`, `hand_timeline`). Each look and colour has a pool made while the scene loads;
+  objects in flight take their look again when an assignment changes, dots break into the colour
+  notes' pieces, and `_Cutout`/`_ArrowCutout`/`_CutPlane` follow the dissolve and the cut.
+  `game/blade.gd` `show_vivify_saber` and `show_vivify_trails` mount the map's saber and trails.
+- Animators (`game/vivify/animator.gd`, from the AnimationClips and AnimatorControllers kenbu-import
+  writes into the sidecar): states, transitions, Any State, cross-fades, 1D blend trees and layers,
+  played on song time from when the prefab was placed, with SetAnimatorProperty; seeking back resets
+  them.
 - Post-processing and cameras (`maps/vivify_post.gd` reads them; `game/vivify/post.gd` plays them on
   the main thread, `game/vivify/post_effect.gd` draws on the render thread): a Compositor on the world's
   WorldEnvironment carries one CompositorEffect after the transparent pass, so both eyes and the desktop
@@ -1344,10 +1349,9 @@ redistributes nothing.
   the world's cameras see to 5000 m (Beat Saber's skies stand 1000 m out). SetRenderingSettings'
   ambient colours and intensity become the Unity globals the translated shaders read (unity_Ambient*,
   the flat probe unity_SHA*, glstate_lightmodel_ambient); its other keys are counted as not played.
-- Not played, and listed in the warnings: SetAnimatorProperty, texture and keyword properties, AssignObjectPrefab for
-  sabers, chains and bombs and its debris assets, InstantiatePrefab's `parentTrack`; Animator clips,
-  particle systems and audio inside prefabs (as for BeatMods models); a material property on a
-  material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
+- Not played, and listed in the warnings: texture and keyword properties, InstantiatePrefab's
+  `parentTrack`; particle systems, text, video players and audio inside prefabs; a material property on
+  a material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
   uniform names, so only translated shaders hear the map; SetRenderingSettings' fog, skybox, sun,
   reflections and quality settings.
 - The library: Turret Orchestra (4a2b3) plays its whole Vivify world: test chambers, turrets, the

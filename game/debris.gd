@@ -44,6 +44,15 @@ const HIDDEN := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vec
 
 ## Sparks where the blades touch each other; game/cutter.gd feeds it the contact.
 var clash_sparks: Sparks = null
+## A Vivify map's scene (game/vivify/scene.gd), whose cut-piece looks (AssignObjectPrefab
+## debrisAsset) a piece shows: per slot the copy, its look and colour, and whether it hides the
+## piece's own look.
+var vivify: Node = null
+var _prefabs: Array[Node3D] = []
+var _prefab_keys: PackedVector2Array = PackedVector2Array()
+var _hides_own: PackedByteArray = PackedByteArray()
+## Per slot, the cut as Beat Saber's debris shaders take it (`_CutPlane`).
+var _planes: PackedVector4Array = PackedVector4Array()
 
 var _looks: Looks
 var _njs: float = 10.0
@@ -92,6 +101,10 @@ func setup(looks: Looks, njs: float) -> void:
 	_rest.resize(CAPACITY)
 	_pivot.resize(CAPACITY)
 	_link.resize(CAPACITY)
+	_prefabs.resize(CAPACITY)
+	_prefab_keys.resize(CAPACITY)
+	_hides_own.resize(CAPACITY)
+	_planes.resize(CAPACITY)
 	for i in CAPACITY:
 		_pieces.append(_piece(looks.tile))
 		_link_pieces.append(_piece(looks.link))
@@ -113,7 +126,7 @@ func setup(looks: Looks, njs: float) -> void:
 ## at the player at the play's note jump speed.
 func split(centre: Vector3, direction: Vector2, offset: float, roll: float, color: int, link: bool,
 		t: float, tint: Color = Color(0.0, 0.0, 0.0, 0.0), pieces: bool = true,
-		frame: Basis = Basis.IDENTITY, flight: Vector3 = Vector3.ZERO) -> void:
+		frame: Basis = Basis.IDENTITY, flight: Vector3 = Vector3.ZERO, look: int = -1) -> void:
 	var line := direction if direction != Vector2.ZERO else Vector2.RIGHT
 	var normal := Vector2(-line.y, line.x)
 	var framed := frame != Basis.IDENTITY
@@ -150,6 +163,9 @@ func split(centre: Vector3, direction: Vector2, offset: float, roll: float, colo
 		piece.set_surface_override_material(0, _looks.cut_piece[color])
 		piece.set_instance_shader_parameter(&"chroma", tint)
 		piece.set_instance_shader_parameter(&"clip", Vector3(outward.x, outward.y, from))
+		_drop_prefab(i)
+		if look >= 0 and vivify != null and is_instance_valid(vivify):
+			_dress_prefab(i, look, color, Vector4(outward.x, outward.y, 0.0, -from))
 	var hot := (tint if tint.a > 0.0 else _looks.colors[color]).lerp(Color.WHITE, 0.45)
 	var along := Vector3(line.x, line.y, 0.0)
 	if framed:
@@ -194,12 +210,16 @@ func update(t: float) -> void:
 		if age < 0.0 or age > LIFE:
 			_alive[i] = 0
 			piece.visible = false
+			_drop_prefab(i)
 			continue
 		var gone := age / LIFE
 		var pose := Basis(_axis[i], _turn[i] * age) * _rest[i] * maxf(_scale[i] * (1.0 - gone * gone * gone), 0.001)
 		var at := _origin[i] + _velocity[i] * age + Vector3(0.0, -0.5 * GRAVITY * age * age, 0.0)
 		piece.transform = Transform3D(pose, at - pose * _pivot[i])
-		piece.visible = true
+		piece.visible = _hides_own[i] == 0
+		if _prefabs[i] != null:
+			_prefabs[i].transform = piece.transform
+			vivify.call(&"set_look_cut", _prefabs[i], _planes[i], gone)
 	for i in SPARKS:
 		if _spark_alive[i] == 0:
 			continue
@@ -232,6 +252,7 @@ func clear() -> void:
 	clash_sparks.clear()
 	for i in CAPACITY:
 		_alive[i] = 0
+		_drop_prefab(i)
 		_pieces[i].visible = false
 		_link_pieces[i].visible = false
 	for i in SPARKS:
@@ -252,6 +273,33 @@ func _piece(mesh: Mesh) -> MeshInstance3D:
 	piece.layers = Layers.DEBRIS
 	add_child(piece)
 	return piece
+
+
+## Slot `i`'s piece as Vivify's debris prefab too (DebrisPrefabManager: the prefab hangs at the
+## piece, the cut plane in its frame); `plane` is the kept side in Kenbu's note frame, which is
+## Unity's in x and y.
+func _dress_prefab(i: int, look: int, color: int, plane: Vector4) -> void:
+	var copy := vivify.call(&"take_look", look, color) as Node3D
+	if copy == null:
+		return
+	_prefabs[i] = copy
+	_prefab_keys[i] = Vector2(look, color)
+	_planes[i] = plane
+	_hides_own[i] = 1 if bool(vivify.call(&"look_hides", look, color)) else 0
+	add_child(copy)
+
+
+func _drop_prefab(i: int) -> void:
+	_hides_own[i] = 0
+	var copy := _prefabs[i]
+	if copy == null:
+		return
+	_prefabs[i] = null
+	remove_child(copy)
+	if vivify != null and is_instance_valid(vivify):
+		vivify.call(&"give_look", int(_prefab_keys[i].x), int(_prefab_keys[i].y), copy)
+	else:
+		copy.queue_free()
 
 
 ## The piece slot `i` shows: its link's or its note's.

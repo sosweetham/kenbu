@@ -80,7 +80,7 @@ class Pieces:
 
 	func split(centre: Vector3, direction: Vector2, offset: float, roll: float, color: int, link: bool,
 			t: float, tint: Color = Color(0.0, 0.0, 0.0, 0.0), pieces: bool = true,
-			frame: Basis = Basis.IDENTITY, flight: Vector3 = Vector3.ZERO) -> void:
+			frame: Basis = Basis.IDENTITY, flight: Vector3 = Vector3.ZERO, _look: int = -1) -> void:
 		splits += 1
 		super.split(centre, direction, offset, roll, color, link, t, tint, pieces, frame, flight)
 

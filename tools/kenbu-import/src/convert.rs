@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
+use crate::animation;
 use crate::builtin;
 use crate::bundle::Bundle;
 use crate::container;
@@ -44,6 +45,8 @@ const SKINNED_MESH_RENDERER: i32 = 137;
 const ASSET_BUNDLE: i32 = 142;
 const SPRITE: i32 = 213;
 const RECT_TRANSFORM: i32 = 224;
+const ANIMATION_CLIP: i32 = 74;
+const ANIMATOR_CONTROLLER: i32 = 91;
 
 /// Fields that only the editor or the prefab system use.
 const NOISE: [&str; 11] = [
@@ -239,6 +242,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         }
     }
     c.resolve_components();
+    c.bind_animators();
     let by_path = c.container_assets(&container_entries(&b)?);
     let content_type = content_type(&container_names, &c.components, package.is_some());
     let descriptor = c.descriptor(package.as_ref());
@@ -1001,10 +1005,93 @@ impl Converter<'_> {
                 s.m_RD.texture.local().and_then(|t| self.tables.texture(t)).map_or(Value::Null, |t| json!(t));
             entry["rect"] = json!([r.x, r.y, r.width, r.height]);
         }
+        // Reserved before the fields are read: a controller's clips are assets too.
         self.assets.push(entry);
         let i = self.assets.len() - 1;
         self.asset_index.insert(id, i);
+        match class.0 {
+            ANIMATOR_CONTROLLER => match self.b.read::<Dyn>(id) {
+                Ok(Dyn(fields)) => {
+                    let clips: Vec<Option<usize>> = fields["m_AnimationClips"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|c| PPtr::from_json(c).and_then(|p| p.local()).map(|p| self.asset(p)))
+                        .collect();
+                    self.assets[i]["controller"] = animation::controller(&fields, &|k| clips.get(k).copied().flatten());
+                }
+                Err(e) => self.warnings.push(format!("animator controller {id}: {e:#}")),
+            },
+            ANIMATION_CLIP => match self.b.read::<Dyn>(id) {
+                Ok(Dyn(fields)) => {
+                    let names = self.animation_names();
+                    self.assets[i]["clip"] = animation::clip(&fields, &names);
+                }
+                Err(e) => self.warnings.push(format!("animation clip {id}: {e:#}")),
+            },
+            _ => {}
+        }
         i
+    }
+
+    /// The names a clip's property hashes may stand for: the bundle's shader properties and blend
+    /// shapes.
+    fn animation_names(&self) -> animation::Names {
+        let mut material = Vec::new();
+        for m in &self.tables.materials {
+            for kind in ["textures", "floats", "ints", "colors"] {
+                if let Some(map) = m[kind].as_object() {
+                    material.extend(map.keys().cloned());
+                }
+            }
+        }
+        let shapes: Vec<String> = self.decoded.values().flat_map(|d| d.blend_channels.iter().map(|c| c.name.clone())).collect();
+        animation::Names::new(material.iter().map(String::as_str), shapes.iter().map(String::as_str))
+    }
+
+    /// Per Animator component: `paths`, the nodes its controller's clips name, by the CRC-32 of
+    /// the transform path from the Animator's GameObject (Unity binds clip curves that way).
+    fn bind_animators(&mut self) {
+        for ci in 0..self.components.len() {
+            if self.components[ci]["class"] != "Animator" {
+                continue;
+            }
+            let Some(controller) = self.components[ci]["fields"]["m_Controller"]["asset"].as_u64() else { continue };
+            let mut wanted = HashSet::new();
+            for state_clip in self.assets[controller as usize]["controller"]["machines"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|m| m["states"].as_array().into_iter().flatten())
+                .flat_map(|s| s["clips"].as_array().into_iter().flatten())
+                .filter_map(Value::as_u64)
+            {
+                for b in self.assets[state_clip as usize]["clip"]["bindings"].as_array().into_iter().flatten() {
+                    if let Some(p) = b["path"].as_u64() {
+                        wanted.insert(p as u32);
+                    }
+                }
+            }
+            let Some(root) = self.components[ci]["node"].as_u64().map(|n| n as usize) else { continue };
+            let mut paths = serde_json::Map::new();
+            let mut stack = vec![(root, String::new())];
+            while let Some((node, path)) = stack.pop() {
+                if paths.len() == wanted.len() {
+                    break;
+                }
+                let h = animation::hash(&path);
+                if wanted.contains(&h) && !paths.contains_key(&h.to_string()) {
+                    paths.insert(h.to_string(), json!(node));
+                }
+                for &child in self.children[node].iter().rev() {
+                    let name = self.g.nodes[child]["name"].as_str().unwrap_or_default();
+                    let child_path = if path.is_empty() { name.to_string() } else { format!("{path}/{name}") };
+                    stack.push((child, child_path));
+                }
+            }
+            self.components[ci]["paths"] = Value::Object(paths);
+        }
     }
 
     /// The node a transform path (relative to `from`, as an Avatar's m_TOS stores it) leads to;

@@ -53,6 +53,12 @@ var _trail_tips: PackedVector4Array = PackedVector4Array()
 var custom: SaberInstance = null
 ## The rod's own parts and trail, hidden while a custom saber is drawn.
 var _own_parts: Array[Node3D] = []
+## A Vivify map's saber for this hand (game/vivify/scene.gd), mounted at the rod's base, and its
+## trails: [content/sabers/trail.gd, top, bottom], both points from the base in the blade's frame.
+var _vivify_saber: Node3D = null
+var _vivify_trails: Array = []
+var _hides_saber: bool = false
+var _hides_trail: bool = false
 
 
 ## The pose of a blade turned `angle_degrees` lower than the grip pose it is held by, about the
@@ -148,15 +154,26 @@ func place(pose: Transform3D, velocity: Vector3) -> void:
 func forget_motion() -> void:
 	_fresh = true
 	_trail_bases[0].w = NEVER
+	for entry: Array in _vivify_trails:
+		(entry[0] as Node).call(&"restart")
 	if custom != null:
 		custom.restart_trails()
 
 
 ## Adds this frame's pose to the trail; `t` is the song time, so a paused song holds its trails.
 func leave_trail(t: float) -> void:
+	if not _vivify_trails.is_empty() and is_inside_tree():
+		var pose := global_transform
+		var from := pose * Vector3(0.0, 0.0, -START)
+		for entry: Array in _vivify_trails:
+			(entry[0] as Node).call(&"record", from + pose.basis * (entry[1] as Vector3),
+				from + pose.basis * (entry[2] as Vector3), t)
 	if custom != null:
 		if is_inside_tree():
 			custom.follow(hand, t)
+			if _hides_trail:
+				for trail: Node3D in custom.trails_of(hand):
+					trail.visible = false
 		return
 	var pose := global_transform if is_inside_tree() else transform
 	var from := pose * Vector3(0.0, 0.0, -START)
@@ -237,6 +254,45 @@ func equip(instance: SaberInstance) -> bool:
 	for part in _own_parts:
 		part.visible = false
 	return true
+
+
+## A Vivify saber prefab in place of, or beside (`hide_own` false), the blade's own look; null takes
+## it off (SaberModelControllerHijacker: the prefab hangs at the saber's root, +Z along the blade,
+## and the game's renderers are disabled). What the cutter judges stays the rod's.
+func show_vivify_saber(prefab: Node3D, hide_own: bool) -> void:
+	if _vivify_saber != null:
+		_vivify_saber.queue_free()
+		_vivify_saber = null
+	if prefab != null:
+		prefab.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -START))
+		add_child(prefab)
+		_vivify_saber = prefab
+	_hides_saber = prefab != null and hide_own
+	_show_own()
+
+
+## Vivify trails ([trail, top, bottom] each) in place of, or beside, the blade's own; [] takes them off.
+func show_vivify_trails(trails: Array, hide_own: bool) -> void:
+	for entry: Array in _vivify_trails:
+		(entry[0] as Node).queue_free()
+	_vivify_trails = trails
+	for entry: Array in trails:
+		add_child(entry[0] as Node)
+	_hides_trail = not trails.is_empty() and hide_own
+	_show_own()
+
+
+func _show_own() -> void:
+	var own := custom == null and not _hides_saber
+	for part in _own_parts:
+		part.visible = own
+	# The ribbon is the last of the rod's parts (_build_trail).
+	if custom == null and not _own_parts.is_empty():
+		_own_parts.back().visible = not _hides_trail
+	if custom != null and custom.parts[hand] != null:
+		custom.parts[hand].visible = not _hides_saber
+		for trail: Node3D in custom.trails_of(hand):
+			trail.visible = not _hides_trail
 
 
 ## The custom saber `key` (an installed saber's folder) names, shared with the other blade through

@@ -870,7 +870,7 @@ func _apply_hits() -> void:
 			_report(id, Judgement.GOOD if good else Judgement.BAD, hand)
 		_debris.split(_hit_at[k], _hit_direction[k], _hit_offset[k], _spawner.rolls[id], _spawner.colors[id],
 			kind == Spawner.Kind.LINK, _hit_time[k], _spawner.cut_tint(id), _spawner.leaves_debris[id] == 1, frame,
-			_hit_flight[k])
+			_hit_flight[k], _spawner.debris_looks[id])
 		if show:
 			continue
 		if _spawner.colors[id] == hand:
