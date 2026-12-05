@@ -68,6 +68,9 @@ pub struct Archive {
     pub compression: Compression,
     pub flags: u32,
     pub entries: Vec<Entry>,
+    /// CRC-32 of the unpacked data blocks: the checksum Unity's `AssetBundle.LoadFromFile(path, crc)`
+    /// checks, which Vivify maps list in their info file (`_assetBundle`).
+    pub crc: u32,
 }
 
 /// A big-endian cursor that fails instead of reading past the end.
@@ -215,7 +218,8 @@ pub fn read(bytes: &[u8]) -> Result<Archive> {
         let Some(range) = range else { bail!("entry {path} lies outside the bundle's data") };
         entries.push(Entry { path, flags: entry_flags, data: data[range].to_vec() });
     }
-    Ok(Archive { format, player_version, engine_version, compression, flags, entries })
+    let crc = crc32fast::hash(&data);
+    Ok(Archive { format, player_version, engine_version, compression, flags, entries, crc })
 }
 
 /// Unity's LZMA blocks are 5 property bytes followed by the raw stream, without the size field of
@@ -301,6 +305,8 @@ mod tests {
         let a = read(&bytes).unwrap();
         assert_eq!(a.compression, Compression::Lz4);
         assert_eq!(a.entries[0].data, payload);
+        // Unity's checksum is over the unpacked data, not the file.
+        assert_eq!(a.crc, crc32fast::hash(&payload));
     }
 
     #[test]

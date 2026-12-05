@@ -23,6 +23,8 @@ pub struct Bundle {
     pub serialized_name: String,
     pub file: SerializedFile,
     pub version: (u32, u32, u32),
+    /// The archive's checksum (`container::Archive::crc`).
+    pub crc: u32,
     data: Vec<u8>,
     resources: HashMap<String, Vec<u8>>,
     tpk: TypeTreeCache<TpkTypeTreeBlob>,
@@ -34,6 +36,7 @@ impl Bundle {
     pub fn from_archive(archive: Archive) -> Result<Bundle> {
         let mut serialized: Option<(String, Vec<u8>)> = None;
         let mut resources = HashMap::new();
+        let crc = archive.crc;
         for entry in archive.entries {
             // Old bundles may not flag their serialized file; it is the entry without an extension.
             let serialized_entry = entry.is_serialized()
@@ -66,6 +69,7 @@ impl Bundle {
             serialized_name,
             file,
             version,
+            crc,
             data,
             resources,
             tpk: TypeTreeCache::embedded(),
