@@ -11,9 +11,9 @@ design rests on are summarised where they matter and cited inline in the code.
 | Path | Owns |
 |---|---|
 | `main.tscn`, `main.gd` | Scene flow: browse → load → play → results; pause; settings |
-| `maps/` | Model (`song.gd`, `difficulty.gd`, `beatmap.gd`, `tempo.gd`), reading (`loader.gd`, `library.gd`, `media.gd`), `stats.gd` |
-| `game/` | `game.gd` (root of a play), `clock.gd`, `space.gd`, `jump.gd`, `rules.gd`, spawning, object views, `arcs.gd` and `arc_curve.gd` (arcs), blades, cutting, `sfx.gd` and `sfx_synth.gd` (judgement sounds and their synthesis), scoring, HUD, autoplay, `world.gd` (the environment) |
-| `ui/` | Control scenes: the menu (songs, BeatSaver, models, settings and credits pages), results, pause, the on-panel keyboard, the body calibration (`calibration.gd`); `settings.gd`, `scores.gd`, `music.gd`, `art.gd` (cover art and accents), `icons.gd` |
+| `maps/` | Model (`song.gd`, `difficulty.gd`, `beatmap.gd`, `tempo.gd`), reading (`loader.gd`, `library.gd`, `media.gd`), `stats.gd`, map videos (`cinema.gd`, `video_fetch.gd`) |
+| `game/` | `game.gd` (root of a play), `clock.gd`, `space.gd`, `jump.gd`, `rules.gd`, spawning, object views, `arcs.gd` and `arc_curve.gd` (arcs), blades, cutting, `sfx.gd` and `sfx_synth.gd` (judgement sounds and their synthesis), scoring, HUD, autoplay, `world.gd` (the environment), `cinema/` (a map's video on its screen) |
+| `ui/` | Control scenes: the menu (songs, BeatSaver, models, settings and credits pages), results, pause, the on-panel keyboard, the body calibration (`calibration.gd`), the song page's video card (`video_card.gd`); `settings.gd`, `scores.gd`, `music.gd`, `art.gd` (cover art and accents), `icons.gd` |
 | `xr/` | `rig.gd` (the headset's viewport or a desktop head, controllers, focus), `panel.gd` (a Control in the world, with a laser pointer), `stature.gd` and `tpose.gd` (the player's eye height and arm span) |
 | `spectator/` | The Mac window's camera: views, smoothing (`spring.gd`) |
 | `avatar/` | The player's body: the solver, sizing, recorded motion and its metrics |
@@ -928,6 +928,13 @@ Kenbu's own look; nothing is taken from any other game:
 - `marks_test.gd`: the triangle mesh and its place on the face, that the roll points it along each
   of the 8 cut directions, and that dots keep their disc and links their bar.
 - `ui_test.gd`, `flow_test.gd`: every menu screen for all songs, and `main.gd`'s scene flow.
+- `cinema_test.gd`: map videos (see Map videos): every key of `cinema-video.json` with its default,
+  range and conversion, bad values, the library's maps that carry one, the sync between song and
+  video time (offsets either way, speed, loop, end, fades), the screen's curve, where a video is
+  found, the downloader against stand-in yt-dlp programs (progress, a failure and its reason, cancel,
+  a program that cannot start), and, with ffmpeg installed, the decoder on a generated video whose
+  frames carry their number (the frame due at a time, held while paused, seeks back and forward, the
+  end).
 - `spectator_test.gd`: the spring against a 1000 Hz reference, snaps, keep level, the view and
   present tables, every layer and mask, the settings round trip, and `main.gd`'s wiring (the
   window draws no 3D, keys, the avatar driven once a frame with the blades' grips).
@@ -1263,6 +1270,82 @@ instance with the events it reads.
   `avatar_height(md5)`, `set_avatar_height(md5, share)` step and clamp it): how tall each avatar
   stands against the headset player (see Avatar, sizing). A hand-edited value that is no number
   reads as Automatic, one out of range is clamped, a key that is no MD5 is dropped.
+
+## Map videos (`maps/cinema.gd`, `maps/video_fetch.gd`, `game/cinema/`, `ui/video_card.gd`)
+
+A map can come with a music video for the Cinema mod (github.com/Kevga/BeatSaberCinema, GPL-3.0;
+read for its format and behaviour, no code taken): a `cinema-video.json` beside the info file names
+the video (a YouTube id or another site's address) and how it plays. Kenbu downloads it on request
+and plays it on a big screen in its own world, in time with the song. Cinema is a supported
+capability (`Difficulty.unsupported_requirements()`); 4 maps in the library carry a config, all of it
+as a suggestion.
+- `maps/cinema.gd` reads the config when the song loads (`Song.cinema`, null without one), as
+  VideoConfig.cs, Placement.cs and CurvedSurface.cs read it, already in Godot's frame: positions
+  `(x, y, -z)`, rotations by `Points.unity_euler`, the offset in seconds. Played: `videoID` /
+  `videoUrl`, `title`, `author`, `videoFile`, `duration` (shown), `offset`, `playbackSpeed`, `loop`,
+  `endVideoAt`, `screenPosition` (default 0, 12.4, 67.8), `screenRotation` (default -7, 0, 0; the
+  README says -8, the code -7), `screenHeight` (25; the width follows the video), `screenCurvature`
+  (automatic: an arc centred on the player, as the mod's curved-screen default), `curveYAxis`,
+  `screenSubsurfaces` (32, 1 to 512), `transparency`, `colorBlending`, `bloom`, `colorCorrection`
+  (brightness, contrast, saturation, hue, exposure, gamma, clamped to the README's ranges),
+  `vignette` (rectangular or elliptical, radius, softness) and `additionalScreens`. Not played, and
+  listed in `Cinema.warnings`: `environment` (changes to the game's own objects; Kenbu's world is its
+  own), `environmentName`, `allowCustomPlatform`, `mergePropGroups`,
+  `forceEnvironmentModifications`; `disableDefaultModifications` has nothing to undo, since Kenbu
+  moves nothing out of the screen's way. `configByMapper`, `bundledConfig`, `formatVersion` and
+  `userSettings` do not change playback.
+- Time: video time = song time × `playbackSpeed` + `offset` (PlaybackController.cs
+  GetReferenceTime). `frame_time(t, length)` is negative while nothing shows: before the song, before
+  the video's own start (a negative offset delays it), after its end or `endVideoAt`; a loop wraps.
+  `level(t, length)` fades in over 0.4 s as the video starts and out over its last second. The screen
+  follows the song clock (`game/clock.gd`) every frame, so pauses, seeks, a practice start and any
+  song speed carry over with no sync of their own; the mod's fixed 0.0667 s lead is Unity's player
+  lag and has no counterpart here.
+- Where the video is: the mod's own download beside the map (`videoFile`) first, else Kenbu's in
+  `Cinema.cache_dir` (`user://cinema/<videoID>.<ext>`, or `url-<hash>` for an address). Kenbu never
+  writes into a songs folder; Remove deletes only its own copy.
+- `maps/video_fetch.gd` (Node, owned by the menu): `fetch(cinema)`, `cancel(cinema)`,
+  `remove(cinema)`, `status(cinema)` (`state` IDLE / FETCHING / FAILED, `progress` 0..1 or -1,
+  `received` and `total` bytes, `message`), `signal changed(key)`. It runs yt-dlp (found on PATH or in
+  the usual Homebrew and local folders, since an app started from the Finder has only the system's
+  PATH) with `--ignore-config` and a progress template it parses, one thread per download polling
+  the process (it never blocks the main thread or waits on a full pipe). The format is H.264 up to
+  1080 lines, video only (`FORMAT`): the song plays its own audio, H.264 decodes in hardware on every
+  Mac and in software elsewhere, and a single stream needs no ffmpeg merge. A cancel kills the
+  process and removes the partial file; a failure keeps yt-dlp's last `ERROR:` line, without its
+  prefix, as the message. A missing yt-dlp is reported before anything starts.
+- `game/cinema/decoder.gd`: Godot 4.7 plays only Ogg Theora, decoding it on the main thread and
+  seeking it slowly, and a transcode would cost a second copy of every video on disk. Instead an
+  ffmpeg process (`-hwaccel videotoolbox` on macOS) seeks to the frame (`-ss` before `-i`) and writes
+  constant-rate planar YUV 4:2:0, at most 1080 lines and 60 frames a second, into a pipe; a thread
+  reads up to 6 frames ahead into R8 images, each with the video time it shows. `take(t)` on the main
+  thread hands over the newest frame due by `t` (from half a frame before it); a time behind what is
+  held (more than 0.25 s), or beyond what is decoded (more than 1.5 s), restarts ffmpeg there, and a
+  restart's frames carry its generation so none of an older one shows. Measured on this Mac
+  (M3 Max): 1080p H.264 decodes at about 300 frames a second after a start of about 0.25 s; the
+  main thread spends about 0.25 ms uploading a 1920 x 812 frame, once per video frame. `probe` reads
+  the size, rate and length with ffprobe on the load worker (`video_option`, which `main.gd` calls
+  beside the beatmap and audio; {} when the video or ffmpeg is missing, or the file holds no video).
+- `game/cinema/screen.gd` and `screen.gdshader`: `world.begin_song` builds the screen when the
+  game's options carry `video` (the setting `map_videos`, on by default, and a downloaded video);
+  `world.end_song` stops it. The mesh bends through the arc in `subsurfaces` strips about the
+  player's side, as CurvedSurface.cs does; extra screens share the mesh and material. The shader turns
+  BT.709 limited-range YUV into colour, applies the colour correction in display space and the
+  exposure in linear, and the vignette and fade. The mod's soft additive blending (on unless
+  `colorBlending` is false) is drawn with premultiplied alpha, alpha taken from the brightest channel:
+  dark parts of the video let the world through, as the mod's screen does. `transparency: false` puts
+  a black body behind the screen, fading with it, so nothing shines through. `bloom` lifts bright
+  pixels above 1 (by 0.35 at bloom 1) for the world's glow, whose threshold is 1. The screen is
+  unshaded, without fog, and drawn after the world's transparent parts.
+- `ui/video_card.gd`, on the song page under the mod badges for a map with a video: its title and
+  uploader, and Download (with progress and Cancel) or Remove; what to install when yt-dlp or ffmpeg
+  is missing, and the download's error.
+- Tools: `tools/cinema_shot.gd` renders the world with a map's video at chosen song times (downloading
+  it first when needed) and prints the frame time due against the one shown.
+- Not done: the mod's environment changes (Kenbu's world is its own) and its per-environment screen
+  placements (Kenbu has one world, so the solo default stands), the in-game offset editor and video
+  search, playlists' `customData.cinema`, a video in the menu's song preview, and a screen that
+  dims and slows with a failed song (Kenbu ends the play instead).
 
 ## BeatSaver browser (`maps/beatsaver.gd`, `ui/`)
 

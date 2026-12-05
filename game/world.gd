@@ -31,6 +31,7 @@ const STRIP_SHADER: Shader = preload("res://game/env/strip.gdshader")
 const STAND_SHADER: Shader = preload("res://game/env/stand.gdshader")
 const LightIds = preload("res://game/env/light_ids.gd")
 const ChromaLights = preload("res://game/env/chroma_lights.gd")
+const CinemaScreen = preload("res://game/cinema/screen.gd")
 const LightBoxes = preload("res://game/env/light_boxes.gd")
 
 const GROUP: StringName = &"kenbu_world"
@@ -188,6 +189,8 @@ var _highway_hidden: Array[Node3D] = []
 var _lights: Lights = null
 ## The song's Chroma environment, when its map asks for one.
 var _stage: ChromaStage = null
+## The map's video on its screen, while a song with one plays (`begin_song` option `video`).
+var _screen: CinemaScreen = null
 var _song_time: Callable = Callable()
 var _tempo: Tempo = null
 var _reduce_flashing: bool = false
@@ -299,7 +302,9 @@ func _ready() -> void:
 
 
 ## Starts `beatmap`'s light show. `song_time` returns the song time in seconds; `options` are the
-## game's (`reduce_flashing`), with `song_length` in seconds (0 when unknown).
+## game's (`reduce_flashing`), with `song_length` in seconds (0 when unknown) and, for a map whose
+## video is downloaded, `video`: {"cinema": maps/cinema.gd, "path": the file, "info":
+## game/cinema/decoder.gd probe(), "ffmpeg": its path}, which puts the video on a screen.
 func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, options: Dictionary) -> void:
 	_drop_tasks()
 	_reduce_flashing = bool(options.get("reduce_flashing", reduce_flashing))
@@ -336,6 +341,13 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 		_stage.light_source = _lights.slot_color
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
+	_end_screen()
+	var video: Dictionary = options.get("video", {})
+	if not video.is_empty():
+		_screen = CinemaScreen.new()
+		_screen.setup(video["cinema"], video["path"], video["info"], video["ffmpeg"],
+			float(song_time.call()))
+		add_child(_screen)
 	_apply_platform_hides()
 	if platform != null:
 		var wall := Palette.wall(difficulty) if difficulty != null else Palette.VEIL
@@ -348,6 +360,7 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 ## Back to the idle look.
 func end_song() -> void:
 	_end_stage()
+	_end_screen()
 	_drop_tasks()
 	if _lights != null and _lights.plays_lights():
 		_lay_lights(null)
@@ -451,6 +464,17 @@ func _shown_alone(part_name: StringName) -> bool:
 	return true
 
 
+## The map's video screen, or null.
+func screen() -> CinemaScreen:
+	return _screen
+
+
+func _end_screen() -> void:
+	if _screen != null and is_instance_valid(_screen):
+		_screen.finish()
+	_screen = null
+
+
 func _end_stage() -> void:
 	if _stage != null and is_instance_valid(_stage):
 		_stage.finish()
@@ -481,6 +505,8 @@ func _process(delta: float) -> void:
 		_lights.advance(t)
 		if _stage != null:
 			_stage.advance(t)
+		if _screen != null:
+			_screen.advance(t)
 		_follow_beat(t)
 		_follow_triggers()
 	_cross = move_toward(_cross, 1.0 if _lights != null else 0.0, delta / CROSS_SECONDS)

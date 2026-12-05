@@ -40,6 +40,7 @@ const Platforms = preload("res://content/platforms/platforms.gd")
 const Platform = preload("res://content/platforms/platform.gd")
 const ContentLoader = preload("res://content/loader.gd")
 const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
+const Decoder = preload("res://game/cinema/decoder.gd")
 
 ## Panel distances from the eyes in VR, in metres.
 const SCREEN_DISTANCE: float = 2.1
@@ -129,6 +130,8 @@ var _load_out: Dictionary = {}
 var _load_read: bool = false
 ## Custom models of the play still being read and finished (`_read_content`).
 var _content_pending: int = 0
+## The video option (game/world.gd `begin_song`) of the song loaded last, {} without one.
+var _video: Dictionary = {}
 var _after_notice: Callable = Callable()
 var _focused: bool = true
 var _panels: Array[WorldPanel] = []
@@ -364,8 +367,8 @@ func play(song: Song, difficulty: Difficulty) -> void:
 	var out := {}
 	_load_out = out
 	_load_task = WorkerThreadPool.add_task(
-		_load_level.bind(song, difficulty, not Sfx.has_streams(), out), false, "Load map")
-	_read_content(settings.game_options(rig.is_xr()))
+		_load_level.bind(song, difficulty, not Sfx.has_streams(), settings.map_videos, out), false,
+		"Load map")
 
 
 ## From Play until the play begins: the map and audio, the custom models, the play's own build.
@@ -409,9 +412,11 @@ func _scan_folder(dir: String, out: Dictionary) -> void:
 	out["songs"] = Library.scan(dir)
 
 
-func _load_level(song: Song, difficulty: Difficulty, sounds: bool, out: Dictionary) -> void:
+func _load_level(song: Song, difficulty: Difficulty, sounds: bool, videos: bool,
+		out: Dictionary) -> void:
 	out["beatmap"] = Loader.load_beatmap(song, difficulty, true)
 	out["audio"] = Media.load_audio(song.audio_path)
+	out["video"] = Decoder.video_option(song.cinema, song.folder) if videos else {}
 	if sounds:
 		out["sounds"] = Sfx.make_streams()
 
@@ -431,6 +436,7 @@ func _on_load_done() -> void:
 	var audio: AudioStream = _load_out.get("audio")
 	if _load_out.has("sounds"):
 		Sfx.keep_streams(_load_out["sounds"])
+	_video = _load_out.get("video", {})
 	_load_out = {}
 	if beatmap == null or audio == null:
 		_set_state(State.BROWSE)
@@ -452,6 +458,7 @@ func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
 	else:
 		_avatar_eyes = _player_height()
 	_options["player_height"] = _avatar_eyes
+	_options["video"] = _video
 	game = Game.new()
 	game.name = "Game"
 	game.process_mode = Node.PROCESS_MODE_PAUSABLE

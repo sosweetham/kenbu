@@ -10,6 +10,8 @@ const DISPLAY: Dictionary = {
 ## Condition; "Chroma Lighting Events" is the legacy name).
 const CHROMA_CAPABILITIES: PackedStringArray = ["Chroma", "Chroma Lighting Events"]
 const NOODLE_CAPABILITY: String = "Noodle Extensions"
+## The map's video plays on a screen in Kenbu's world (maps/cinema.gd).
+const CINEMA_CAPABILITY: String = "Cinema"
 ## Note speed when the info gives 0 or less. The base game substitutes a per-difficulty default
 ## whose values are undocumented; these are JSMap's (beatmap/helpers/njs.ts L28-44).
 const DEFAULT_NJS: Dictionary = {
@@ -104,7 +106,8 @@ func heck() -> bool:
 func unsupported_requirements() -> PackedStringArray:
 	var out := PackedStringArray()
 	for r in requirements:
-		if r != "Mapping Extensions" and r != NOODLE_CAPABILITY and not CHROMA_CAPABILITIES.has(r):
+		if r != "Mapping Extensions" and r != NOODLE_CAPABILITY and r != CINEMA_CAPABILITY \
+				and not CHROMA_CAPABILITIES.has(r):
 			out.append(r)
 	return out
 

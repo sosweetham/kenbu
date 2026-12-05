@@ -36,6 +36,8 @@ const Equalizer = preload("res://ui/equalizer.gd")
 const Music = preload("res://ui/music.gd")
 const SettingsScreen = preload("res://ui/settings_screen.gd")
 const Credits = preload("res://ui/credits.gd")
+const VideoCard = preload("res://ui/video_card.gd")
+const VideoFetch = preload("res://maps/video_fetch.gd")
 
 const PAGES: PackedStringArray = ["songs", "beatsaver", "models", "settings", "credits"]
 ## `previewed_avatar` when no avatar is to be shown (ui/models_tab.gd NO_AVATAR).
@@ -208,6 +210,9 @@ var _difficulty_choices: Array[Difficulty] = []
 var _stat_labels: Dictionary = {}
 var _stats_status: Label
 var _mods: VBoxContainer
+## The map's video, for a map with one (ui/video_card.gd), and the downloads it starts.
+var _video_card: VideoCard
+var _video_fetch: VideoFetch
 var _mod_badges: HFlowContainer
 var _mod_note: Label
 var _notes: VBoxContainer
@@ -231,7 +236,13 @@ var _waiting_page: bool = false
 func _ready() -> void:
 	theme = Style.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_fetch = VideoFetch.new()
+	_video_fetch.name = "VideoFetch"
+	add_child(_video_fetch)
 	_build()
+	_video_card.set_fetch(_video_fetch)
+	if _settings != null:
+		_video_card.set_videos_on(_settings.map_videos)
 	_preview = AudioStreamPlayer.new()
 	_preview.bus = Music.MUSIC_BUS
 	add_child(_preview)
@@ -336,6 +347,8 @@ func set_settings(settings: Settings) -> void:
 		settings.saved.connect(_on_settings_saved)
 	if is_node_ready():
 		_settings_screen.set_settings(settings)
+		if settings != null:
+			_video_card.set_videos_on(settings.map_videos)
 	if _models_client != null:
 		_models_client.call(&"set_settings", settings)
 	if settings == null:
@@ -473,6 +486,7 @@ func _show_delete_state() -> void:
 
 func _on_settings_saved() -> void:
 	_show_preview_mode()
+	_video_card.set_videos_on(_settings.map_videos)
 	if _page == "settings":
 		avatar_preview_changed.emit()
 
@@ -617,6 +631,11 @@ func stats_ready() -> bool:
 
 
 ## The mod badges as displayed, "Name: status" each.
+## The song page's video card (ui/video_card.gd).
+func video_card() -> Control:
+	return _video_card
+
+
 func badge_texts() -> PackedStringArray:
 	return _badge_texts.duplicate()
 
@@ -779,6 +798,7 @@ func _show_song() -> void:
 	_build_difficulty_buttons()
 	_set_difficulty(_pick_difficulty(_difficulty_choices))
 	_delete_song.visible = not _confirming_delete
+	_video_card.show_song(song)
 
 
 func _show_nothing() -> void:
@@ -804,6 +824,7 @@ func _show_nothing() -> void:
 	_fill_tiles({}, "—")
 	_stats_status.visible = false
 	_mods.visible = false
+	_video_card.show_song(null)
 	_notes.visible = false
 	_show_best()
 	_play.disabled = true
@@ -1906,6 +1927,8 @@ func _build_details() -> Control:
 	_mod_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_mods.add_child(_mod_note)
 	inner.add_child(_mods)
+	_video_card = VideoCard.new()
+	inner.add_child(_video_card)
 	_stats_status = Style.label("", &"Dim")
 	_stats_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats_status.add_theme_color_override("font_color", Style.CORE)
