@@ -31,6 +31,8 @@ enum Stage { PREPARE, INSTANCES, CHANNELS, NOTES, DONE }
 
 ## Note prefabs made ahead per kind and colour; more are made only if more fly at once.
 const NOTES_AHEAD: int = 12
+## Every scene playing is in it (spectator/scenery.gd keeps the desktop camera out of its walls).
+const GROUP: StringName = &"kenbu_vivify_scene"
 ## The note colour property Vivify sets on a note prefab's materials (NoteColorizer, heckdocs
 ## "AssignObjectPrefab").
 const NOTE_COLOR: StringName = &"_Color"
@@ -104,6 +106,7 @@ static func begin(parent: Node3D, beatmap: Beatmap, song_time: Callable, colors:
 		return null
 	var scene: Node3D = new()
 	scene.name = "VivifyScene"
+	scene.add_to_group(GROUP)
 	parent.add_child(scene)
 	scene.call(&"_begin", beatmap, song_time, colors)
 	return scene

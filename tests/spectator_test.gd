@@ -21,6 +21,8 @@ const Debris = preload("res://game/debris.gd")
 const Spawner = preload("res://game/spawner.gd")
 const Beatmap = preload("res://maps/beatmap.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
+const Scenery = preload("res://spectator/scenery.gd")
+const VivifyScene = preload("res://game/vivify/scene.gd")
 
 const SETTINGS_PATH: String = "user://spectator_test_settings.cfg"
 const EMPTY_SONGS_DIR: String = "user://spectator_test_no_songs"
@@ -42,6 +44,18 @@ class FakeAvatar:
 
 	func calibrate(eye_height: float, arm_span: float) -> void:
 		calibrations.append(Vector2(eye_height, arm_span))
+
+
+## Stands in for game/vivify/scene.gd: placed prefabs, by index.
+class FakeScene:
+	extends Node3D
+	var pivots: Array[Node3D] = []
+
+	func instance_count() -> int:
+		return pivots.size()
+
+	func instance(index: int) -> Node3D:
+		return pivots[index]
 
 
 var _failures: int = 0
@@ -66,6 +80,7 @@ func _run() -> void:
 	_check_view_choice()
 	_check_present_divisor()
 	_check_frame_time()
+	_check_scenery()
 	_check_masks()
 	_check_game_layers()
 	_check_settings()
@@ -266,6 +281,36 @@ func _check_frame_time() -> void:
 		"a dropped frame counts as two periods")
 	_expect(is_equal_approx(Spectator.frame_time(0.0163, 0.0), 0.0163),
 		"without a headset the frame time is the measured one")
+
+
+## A wall of a Vivify scene between the player's head and a static view's camera pulls the camera in
+## to just short of it; with the wall gone, or none in the way, the pose is kept.
+func _check_scenery() -> void:
+	var scene := FakeScene.new()
+	scene.add_to_group(VivifyScene.GROUP)
+	root.add_child(scene)
+	var pivot := Node3D.new()
+	scene.add_child(pivot)
+	scene.pivots.append(pivot)
+	var wall := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(4.0, 4.0, 0.2)
+	wall.mesh = box
+	wall.position = Vector3(0.0, 1.7, 1.5)
+	pivot.add_child(wall)
+	var scenery := Scenery.new()
+	var head := Vector3(0.0, 1.7, 0.0)
+	var behind := Transform3D(Basis.IDENTITY, Vector3(0.0, 1.7, 2.4))
+	var pulled := scenery.clear(self, 0, head, behind)
+	_expect(is_equal_approx(pulled.origin.z, 1.4 - Scenery.MARGIN) and is_zero_approx(pulled.origin.x),
+		"scenery: the camera stops short of the wall: %s" % pulled.origin)
+	var beside := Transform3D(Basis.IDENTITY, Vector3(3.0, 1.2, 0.0))
+	_expect(scenery.clear(self, 1, head, beside) == beside, "scenery: a camera with no wall in the way stays")
+	wall.visible = false
+	_expect(scenery.clear(self, 2, head, behind) == behind, "scenery: a hidden wall does not pull the camera")
+	scene.free()
+	_expect(scenery.clear(self, 2 + Scenery.REFRESH_FRAMES, head, behind) == behind,
+		"scenery: with no scene the camera stays")
 
 
 func _check_masks() -> void:

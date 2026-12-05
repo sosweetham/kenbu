@@ -10,6 +10,7 @@ const Rig = preload("res://xr/rig.gd")
 const Settings = preload("res://ui/settings.gd")
 const Layers = preload("res://game/layers.gd")
 const Spring = preload("res://spectator/spring.gd")
+const Scenery = preload("res://spectator/scenery.gd")
 const Style = preload("res://ui/style.gd")
 
 enum View { FIRST_PERSON, SHOULDER, BEHIND, SIDE, FOLLOW }
@@ -73,6 +74,7 @@ var _toast_tween: Tween = null
 var _present_every: int = 1
 var _window_drawn: bool = true
 var _frame: int = 0
+var _scenery: Scenery = Scenery.new()
 
 
 func _init() -> void:
@@ -299,7 +301,10 @@ func _place_camera(dt: float) -> void:
 			_follow(Transform3D(facing * Basis(Vector3.RIGHT, FOLLOW_PITCH),
 				head.origin + facing * FOLLOW_OFFSET), dt)
 		_:
-			_camera.transform = stage * _static_poses[_view]
+			var pose := stage * _static_poses[_view]
+			if _rig != null and is_inside_tree():
+				pose = _scenery.clear(get_tree(), _frame, _rig.head().global_position, pose)
+			_camera.transform = pose
 
 
 ## Smooths in the play space and only then places the camera in the world, so moving the play

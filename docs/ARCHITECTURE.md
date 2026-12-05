@@ -1689,7 +1689,11 @@ unless one is picked, and Kenbu's blades stay the default.
   field has focus); the choice is saved.
   The fixed views are posed in `spectator.stage`, which `main.gd` sets every frame to the play
   space (in a song the game's lane frame): they ride with a carried player and swing round with
-  turned lanes. First person and Follow smooth inside the play space and so ride already.
+  turned lanes. First person and Follow smooth inside the play space and so ride already. A fixed
+  view whose line from the player's head to the camera meets a Vivify scene's placed prefab is
+  pulled in to 0.25 m short of it (`spectator/scenery.gd`; the meshes' triangles, made one mesh a
+  frame as the line first crosses their bounds, since they have no collision): Turret Orchestra
+  carries the player up a shaft whose wall held Behind's camera, which showed only that wall.
 - Smoothing (`spectator/spring.gd`): a critically damped spring (ω = 2k) solved exactly for a
   target that moved linearly during the frame, so it does not depend on the frame rate; rotation
   on the rotation vector. Off / Light (16, 8) / Medium (10, 4) / Heavy (6, 2) for position and
