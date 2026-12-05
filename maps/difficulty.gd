@@ -10,6 +10,7 @@ const DISPLAY: Dictionary = {
 ## Condition; "Chroma Lighting Events" is the legacy name).
 const CHROMA_CAPABILITIES: PackedStringArray = ["Chroma", "Chroma Lighting Events"]
 const NOODLE_CAPABILITY: String = "Noodle Extensions"
+const VIVIFY_CAPABILITY: String = "Vivify"
 ## Note speed when the info gives 0 or less. The base game substitutes a per-difficulty default
 ## whose values are undocumented; these are JSMap's (beatmap/helpers/njs.ts L28-44).
 const DEFAULT_NJS: Dictionary = {
@@ -68,6 +69,8 @@ var chroma: bool = false
 ## Noodle Extensions is on: "Noodle Extensions" among the requirements (FeaturesModule.cs Condition reads requirements
 ## only).
 var noodle: bool = false
+## Vivify is on: "Vivify" among the requirements (maps/vivify.gd).
+var vivify: bool = false
 ## v2 `_environmentRemoval` from the info's difficulty custom data: names whose objects Chroma hides
 ## (Chroma LegacyEnvironmentRemoval.cs), as written.
 var environment_removal: PackedStringArray = PackedStringArray()
@@ -95,16 +98,17 @@ func rotates() -> bool:
 	return characteristic == "360Degree" or characteristic == "90Degree"
 
 
-## Heck's tracks and custom events are read: Chroma or Noodle Extensions is on.
+## Heck's tracks and custom events are read: Chroma, Noodle Extensions or Vivify is on.
 func heck() -> bool:
-	return chroma or noodle
+	return chroma or noodle or vivify
 
 
 ## Requirements Kenbu cannot honour yet; such maps still play with their objects' base data.
 func unsupported_requirements() -> PackedStringArray:
 	var out := PackedStringArray()
 	for r in requirements:
-		if r != "Mapping Extensions" and r != NOODLE_CAPABILITY and not CHROMA_CAPABILITIES.has(r):
+		if r != "Mapping Extensions" and r != NOODLE_CAPABILITY and r != VIVIFY_CAPABILITY \
+				and not CHROMA_CAPABILITIES.has(r):
 			out.append(r)
 	return out
 

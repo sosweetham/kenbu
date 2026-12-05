@@ -31,6 +31,9 @@ var contributors: Array[Dictionary] = []
 ## Characteristic name -> {"label": String, "icon_path": String} for the sets that carry their own
 ## (`_characteristicLabel` / `_characteristicIconImageFilename`, v4 `characteristicData`).
 var characteristic_info: Dictionary = {}
+## Vivify's bundle checksums from the info's custom data (`_assetBundle`, v4 `assetBundle`): key
+## ("windows2019") -> CRC-32.
+var asset_bundles: Dictionary = {}
 
 
 func characteristics() -> PackedStringArray:
