@@ -12,7 +12,7 @@ design rests on are summarised where they matter and cited inline in the code.
 |---|---|
 | `main.tscn`, `main.gd` | Scene flow: browse → load → play → results; pause; settings |
 | `maps/` | Model (`song.gd`, `difficulty.gd`, `beatmap.gd`, `tempo.gd`), reading (`loader.gd`, `library.gd`, `media.gd`), `stats.gd` |
-| `game/` | `game.gd` (root of a play), `clock.gd`, `space.gd`, `jump.gd`, `rules.gd`, spawning, object views, `arcs.gd` and `arc_curve.gd` (arcs), blades, cutting, `sfx.gd` and `sfx_synth.gd` (judgement sounds and their synthesis), scoring, HUD, autoplay, `world.gd` (the environment) |
+| `game/` | `game.gd` (root of a play), `clock.gd`, `space.gd`, `jump.gd`, `rules.gd`, spawning, object views, `arcs.gd` and `arc_curve.gd` (arcs), blades, cutting, `sfx.gd` and `sfx_synth.gd` (judgement sounds and their synthesis), scoring, HUD, autoplay, `world.gd` (the environment), `vivify/` (what a Vivify map builds from its own bundle) |
 | `ui/` | Control scenes: the menu (songs, BeatSaver, models, settings and credits pages), results, pause, the on-panel keyboard, the body calibration (`calibration.gd`); `settings.gd`, `scores.gd`, `music.gd`, `art.gd` (cover art and accents), `icons.gd` |
 | `xr/` | `rig.gd` (the headset's viewport or a desktop head, controllers, focus), `panel.gd` (a Control in the world, with a laser pointer), `stature.gd` and `tpose.gd` (the player's eye height and arm span) |
 | `spectator/` | The Mac window's camera: views, smoothing (`spring.gd`) |
@@ -182,7 +182,8 @@ Read as Chroma and Heck read it (github.com/Aeroluna/Heck at 3bbcaf67, MIT; the 
   library's 310,000 box events costs about 1.1 s a full pass. Their groups always count in
   `light_event_count`.
 - Warnings: one line per kind of ignored data with counts (Noodle Extensions data outside Noodle
-  maps and what Kenbu has no motion for in them, Vivify data, unknown keys, entries Chroma skips),
+  maps and what Kenbu has no motion for in them, what of Vivify is not played, unknown keys, entries
+  Chroma skips),
   never one per occurrence.
 - Measured over the whole library (424 files, three passes each, CPU time on this Mac, before and
   after runs alternated): the loader with all Chroma data takes 3 to 13% less than before it read
@@ -196,7 +197,7 @@ Read as Noodle Extensions and the base game read them (Heck at 3bbcaf67, MIT; th
 - The gate: "Noodle Extensions" among a difficulty's requirements (`Difficulty.noodle`; a suggestion
   does nothing, FeaturesModule.cs), in a v2 or v3 file under a v2 info (`Beatmap.noodle`). It also
   switches Heck's part on (see "Chroma and Heck data"). `Difficulty.unsupported_requirements()` no
-  longer lists it; Vivify stays listed.
+  longer lists it, nor Vivify ("Vivify" below).
 - Each object's keys (`maps/noodle.gd`; `chroma.gd` hands them over instead of counting them) go into
   the object, converted: `coordinates` / v2 `_position` and `tailCoordinates` into its own lane and
   row (lane = x + 2, Noodle counting lanes from the centre; a missing or null entry keeps the
@@ -841,6 +842,12 @@ Kenbu's own look; nothing is taken from any other game:
   allocating, with their cost; and, through the loader, Lagtrain's player spin, LU2 hops, GO's `time`
   hold, V1's dissolve and PPP's notes facing ahead on a frame without turns, Lifelike's 100 m ride with
   its notes and Turret Orchestra's 10 m lift.
+- `vivify_test.gd`: Vivify's reader on events worked by hand (kinds, times, Godot space, properties,
+  what is skipped, which note prefab a note takes); Vivify counted as supported; the library's two
+  Vivify maps through the loader: what each asks for, Lifelike's missing bundle, Turret Orchestra's
+  bundle converted (needs `tools/bin`), refused under a wrong checksum, its prefabs shown and removed
+  at their times and lifted by their track, a global property animated and put back, and its note
+  prefabs pooled.
 - `play_frame_test.gd`: the lane yaw from made-up lanes worked by hand and from That's Life 360 and
   90, Golden Hour and the built-in 360; the player's frame in each ride setting for Lifelike,
   Lagtrain and Turret Orchestra, with what the map hangs on the player; the comfort fade and the
@@ -1003,8 +1010,8 @@ builds from its own geometry and lights is reproduced as written.
   `chroma_env_test.gd` (stage, tracks, geometry, materials), with the research's vectors in
   `tests/fixtures/chroma/`.
 - Noodle Extensions, which shares Heck's tracks, has its own sections ("Noodle Extensions and lane
-  rotation", "Objects in flight", "Rotation and the play frame"). Out of scope: Vivify (the map's own
-  Unity bundles and post-processing); a map that requires it plays with its Chroma and Noodle parts.
+  rotation", "Objects in flight", "Rotation and the play frame"). So has Vivify, which builds from the
+  map's own Unity bundle ("Vivify" below).
 
 ### Chroma lights, event boxes and object colours (`game/env/`, `game/chroma_tint.gd`)
 
@@ -1208,6 +1215,65 @@ instance with the events it reads.
 - `tests/noodle_heck_test.gd` checks them against the research's vectors (`vectors/notes.json`,
   `walls.json`, `parent_player.json`), cases worked by hand and the library.
 
+## Vivify (`maps/vivify.gd`, `game/vivify/`)
+
+Vivify (github.com/Aeroluna/Vivify, MIT) lets a map ship its own Unity asset bundle
+(`bundleWindows2019.vivify` and siblings beside the info file) and place its prefabs, drive its
+materials and replace the game's objects with them on Heck's custom events. Kenbu reads the bundle
+with its own model tools and plays what the library's two Vivify maps use, as the mod's classes
+do; the decision is [Vivify plays from the map's own bundle](../.sloppy/notes/01M863554X92FN22N8HNM10881.md).
+The bundle is the map's own content, shipped with it; Kenbu converts it in the user's data folder and
+redistributes nothing.
+
+- The gate: "Vivify" among a difficulty's requirements (`Difficulty.vivify`), in a v3 file. It switches
+  Heck's tracks on (`Difficulty.heck()`), and `unsupported_requirements()` no longer lists it.
+- Data (`maps/vivify.gd`, on the loader's worker, from `customEvents` after Chroma's reader): events in
+  time order (InstantiatePrefab with its id, tracks and TransformData in Godot space; DestroyObject;
+  SetMaterialProperty and SetGlobalProperty with each property a constant or a point definition over
+  the event's duration), the AssignObjectPrefab entries for notes, and the info's `_assetBundle`
+  checksums (`Song.asset_bundles`). Asset paths are lower case, as the bundle's container keys them.
+  What is not played is counted in `skipped` and lands in the beatmap's warnings ("Vivify: Blit not
+  played (1)").
+- The bundle (`game/vivify/bundle.gd`, on the same worker, from `main.gd` `_load_level`): the first of
+  `bundleWindows2019.vivify`, `bundleWindows2021.vivify` that exists goes through
+  `content/loader.gd` `install` (kenbu-import, then kenbu-shader for the Direct3D 11 programs) into
+  `user://content/unknown/<md5>/`, once. kenbu-import's sidecar gives `source.crc` (CRC-32 of the
+  unpacked data, the checksum `AssetBundle.LoadFromFile` checks and the info lists) and `by_path`
+  (each container path to a prefab's glTF node or a material's sidecar index, materials no renderer
+  uses converted too). A checksum that differs from the info's refuses the bundle, as the mod does.
+  The model is read off the GPU there and kept for a retry of the same map; `main.gd` frees it at quit.
+  Android bundles carry GLSL ES programs only and are not tried; Turret Orchestra's Windows 2021
+  bundle does not convert yet (its serialized file names a common string the type-tree table lacks).
+- The scene (`game/vivify/scene.gd`), built by `game.gd` `start` before the music, under the world
+  beside the Chroma stage (the player's ride carries the player past it): the model's textures and
+  materials are made, and every InstantiatePrefab becomes a pivot holding a copy of its prefab, turned
+  by `content/space.gd` TURN, all made then and shown from the event's time until a DestroyObject of
+  its id. A prefab on tracks follows them each frame as TransformController does (Heck's tracks from
+  `game/heck/tracks.gd`, fed the transform events of tracks with `TRACK_VIVIFY`). Material and global
+  properties are channels per material and name: the latest event at the song time sets the value,
+  a curve eased over its duration; before the first event the bundle's own value, which `finish` puts
+  back. A global reaches every translated pass that declares the uniform. Everything is a function of
+  song time; seeking back replays.
+- Note prefabs: AssignObjectPrefab's `colorNotes` (arrow `asset`, dot `anyDirectionAsset`) for the
+  notes on its tracks, the latest assignment before a note appears (`Vivify.prefab_for`, worked out
+  once per note by the spawner). Each kind and colour has a prototype whose materials take the note
+  colour as `_Color` (Vivify's note shaders read it) and a pool made ahead; `ObjectView.show_prefab`
+  shows one in place of Kenbu's note, or beside it with `loadMode: Additive`, and gives it back when
+  the note goes. Judging, timing and debris stay Kenbu's.
+- Not played, and listed in the warnings: Blit, CreateCamera, CreateScreenTexture, SetCameraProperty,
+  SetAnimatorProperty, SetRenderingSettings, texture and keyword properties, AssignObjectPrefab for
+  sabers, chains and bombs and its debris assets, InstantiatePrefab's `parentTrack`; Animator clips,
+  particle systems and audio inside prefabs (as for BeatMods models); a material property on a
+  material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
+  uniform names, so only translated shaders hear the map. Blit needs the map's image-effect shader
+  as a full-screen pass, which the translator does not emit yet (its output is spatial shaders); no
+  library map with a bundle uses it.
+- The library: Turret Orchestra (4a2b3) plays its whole Vivify world: test chambers, turrets, the
+  elevator riding up with the player, the turret choir, the exit door and the outdoor ending, with
+  companion-cube notes. Lifelike (43a25) ships no bundle (its BeatSaver zip has none either), so it
+  plays its Chroma and Noodle parts and says the bundle is missing.
+- Tools: `tools/noodle_shot.gd` renders a Vivify map like any other (it plays through `main.gd`).
+
 ## Menu music, credits and settings (`ui/`)
 
 - `ui/music.gd`: plays `assets/music/` (see its `CREDITS.md`) in the menus as a crossfaded
@@ -1279,7 +1345,9 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   blocks and mips, PNG only for uncompressed/decoded formats) and `sidecar.json` (format 1: the
   descriptor, every component with references resolved to glTF node / material / texture
   indices, every material's shader name, declared properties and saved values, renderer and
-  GameObject activity, the humanoid map). Exit codes: 0 ok, 1 error, 2 usage, 3 timeout.
+  GameObject activity, the humanoid map, `by_path`: each container path to a prefab's node or a
+  material's index, and `source.crc`: Unity's bundle checksum). Exit codes: 0 ok, 1 error, 2 usage,
+  3 timeout.
   What it guarantees in the glTF: Unity's left-handed space mirrored once; skin influences merged
   per joint with unused slots zero; a mesh with only a second UV set gets a zero first set; morph
   targets are each channel's last frame, written as sparse accessors (dense when smaller) on
