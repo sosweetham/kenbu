@@ -24,6 +24,14 @@ const FAR: float = 5000.0
 const CLIP_OFFSET: float = 0.15
 ## Kenbu's own score plates and panels are no part of the world the mirror shows.
 const NOT_REFLECTED: int = Layers.ON_MIRROR | Layers.HUD | Layers.MENUS
+## How much of the reflected light each environment's mirror material gives back. The game's mirror
+## materials darken their reflection by amounts that are not public; Billie's is measured from 43a25
+## Lifelike's footage at 76 s, where its water shows the reflected sunset at about a quarter of the
+## sky's display brightness (a tenth in linear light), in the sky's hue.
+const REFLECTANCES: Dictionary = {"BillieEnvironment": 0.1}
+
+## The share of the reflected light shown, from REFLECTANCES.
+var reflectance: float = 1.0
 
 var _viewport: SubViewport = null
 var _camera: Camera3D = null
@@ -35,8 +43,9 @@ var _on_mirror: Array[GeometryInstance3D] = []
 var _clipped_at: float = NAN
 
 
-func _init() -> void:
+func _init(environment: String = "") -> void:
 	name = "Mirror"
+	reflectance = REFLECTANCES.get(environment, 1.0)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(SIZE, SIZE)
 	mesh = plane
@@ -72,7 +81,7 @@ func _process(_delta: float) -> void:
 		_unclip()
 		return
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_material.set_shader_parameter(&"strength", 1.0)
+	_material.set_shader_parameter(&"strength", reflectance)
 	if global_position.y != _clipped_at:
 		_clip()
 	var view := eye.global_transform

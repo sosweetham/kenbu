@@ -8,7 +8,8 @@
 ##   triangle is cut the Direct3D way, in rings: a ring of n parts holds 3 (n + n - 2) triangles round
 ##   a ring of n - 2 parts, down to one triangle (odd n) or a point (even n). Every triangle grows one
 ##   blade at its first corner. Here each base triangle takes its inside count all round, and the
-##   camera stands at the mesh's origin.
+##   camera stands at the mesh's origin: Lifelike's edges reach _MaxStages within 250 edge lengths of
+##   the camera (_ViewLOD 500, _MaxStages 2), which takes in the whole field wherever the player is.
 ## - Geometry, per blade at the corner's position p, normal N and tangent T (w the handedness):
 ##   p.xy += rand(N) x _RandomPositions; the blade turns rand(p) x 2 pi about the normal and bends
 ##   rand(p.zzx) x _BendRotationRandom x pi/2 about -tangent; it is (rand(p.zyx) x 2 - 1) x
@@ -17,8 +18,11 @@
 ##   (+-width (1 - t), forward t^_BladeCurve, height t) through tangent frame x turn x bend, and a tip
 ##   (0, forward, height); the whole offset grows by saturate(distance to the camera / _ViewLOD) x 2 + 1.
 ##   rand(v) = frac(sin(dot(v, (12.9898, 78.233, 53.539))) x 43758.547).
-## - Fragment: lerp(_BottomColor, _TopColor, v), unlit, its alpha the glow.
-## The wind rotation (sin and cos of _Time.y and p, at most _WindStrength x pi / 4) is left out.
+## - Wind: before the turn, the blade rotates in the tangent frame by _WindStrength x pi / 4 x cos(a)
+##   about (cos a, sin a, 0), a = p.x + p.z + _Time.y. The vertex shader does it each frame from the
+##   tangent frame's first two axes in the blade's own space (custom data and colour) and p.x + p.z.
+## - Fragment: lerp(_BottomColor, _TopColor, v), unlit, its alpha the glow of Beat Saber's bloom
+##   (Shaders.SCENE_GLOW_ENERGY, as the bundle's translated shaders glow).
 ##
 ## Space: positions are worked in Unity's object space and stored in the glTF node's (x negated).
 extends RefCounted
@@ -34,10 +38,22 @@ const BODY: String = """
 uniform vec4 top_color : source_color = vec4(0.57, 0.84, 0.32, 1.0);
 uniform vec4 bottom_color : source_color = vec4(0.0625, 0.375, 0.07, 1.0);
 uniform float view_lod = 48.0;
+uniform float wind_strength = 0.0;
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	VERTEX *= clamp(distance(root, CAMERA_POSITION_WORLD) / max(view_lod, 1e-4), 0.0, 1.0) * 2.0 + 1.0;
+	mat3 to_world = mat3(MODEL_MATRIX);
+	vec3 offset = VERTEX - root;
+	offset *= clamp(distance(root, CAMERA_POSITION_WORLD) / max(view_lod, 1e-4), 0.0, 1.0) * 2.0 + 1.0;
+	float a = INSTANCE_CUSTOM.w + TIME;
+	vec3 axis = to_world * (cos(a) * INSTANCE_CUSTOM.xyz + sin(a) * COLOR.rgb);
+	if (dot(axis, axis) > 1e-12) {
+		axis = normalize(axis);
+		// Unity's object space is mirrored in Godot's, which turns a rotation the other way.
+		float angle = -wind_strength * 0.78539816 * cos(a);
+		offset = offset * cos(angle) + cross(axis, offset) * sin(angle) + axis * dot(axis, offset) * (1.0 - cos(angle));
+	}
+	VERTEX = root + offset;
 }
 
 void fragment() {
@@ -123,6 +139,8 @@ func grow_some(until_usec: int) -> bool:
 func instance() -> MultiMeshInstance3D:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.use_custom_data = true
 	multimesh.mesh = _blade()
 	multimesh.instance_count = _count
 	if _count > 0:
@@ -136,12 +154,13 @@ func instance() -> MultiMeshInstance3D:
 	var material := ShaderMaterial.new()
 	if _shader == null:
 		_shader = Shader.new()
-		_shader.code = "shader_type spatial;\nrender_mode unshaded, fog_disabled, cull_disabled;\n\nconst float GLOW_ENERGY = %s;\nconst float GLOW_WHITEN = %s;\n%s\n%s" % [
-			str(Shaders.GLOW_ENERGY), str(Shaders.GLOW_WHITEN), Shaders.HELPERS, BODY]
+		_shader.code = "shader_type spatial;\nrender_mode unshaded, fog_disabled, cull_disabled, world_vertex_coords;\n\nconst float GLOW_ENERGY = %s;\nconst float GLOW_WHITEN = %s;\n%s\n%s" % [
+			str(Shaders.SCENE_GLOW_ENERGY), str(Shaders.SCENE_GLOW_WHITEN), Shaders.HELPERS, BODY]
 	material.shader = _shader
 	material.set_shader_parameter(&"top_color", _color("_TopColor", Color(0.57, 0.84, 0.32, 1.0)))
 	material.set_shader_parameter(&"bottom_color", _color("_BottomColor", Color(0.0625, 0.375, 0.07, 1.0)))
 	material.set_shader_parameter(&"view_lod", _float("_ViewLOD", 48.0))
+	material.set_shader_parameter(&"wind_strength", _float("_WindStrength", 0.0))
 	shown.material_override = material
 	return shown
 
@@ -202,10 +221,14 @@ func _blade_at(a: int, b: int, c: int, w: Vector3) -> void:
 	var height := (_rand(Vector3(pos.z, pos.y, pos.x)) * 2.0 - 1.0) * _float("_BladeHeightRandom", 0.3) + _float("_BladeHeight", 0.5)
 	var width := (_rand(Vector3(pos.x, pos.z, pos.y)) * 2.0 - 1.0) * _float("_BladeWidthRandom", 0.02) + _float("_BladeWidth", 0.05)
 	var forward := maxf(_rand(Vector3(pos.y, pos.y, pos.z)) * _float("_BladeForward", 0.38), 1e-4)
-	var blade := MIRROR_X * frame * turn * bend * Basis.from_scale(Vector3(width, forward, height))
+	var rest := turn * bend * Basis.from_scale(Vector3(width, forward, height))
+	var blade := MIRROR_X * frame * rest
 	var origin := MIRROR_X * pos
+	# The tangent frame's x and y axes in the blade's own space, about which the wind turns it.
+	var back := rest.inverse()
 	_transforms.append_array([blade.x.x, blade.y.x, blade.z.x, origin.x, blade.x.y, blade.y.y, blade.z.y, origin.y,
-		blade.x.z, blade.y.z, blade.z.z, origin.z])
+		blade.x.z, blade.y.z, blade.z.z, origin.z, back.y.x, back.y.y, back.y.z, 1.0,
+		back.x.x, back.x.y, back.x.z, pos.x + pos.z])
 	_count += 1
 	_tallest = maxf(_tallest, absf(height))
 

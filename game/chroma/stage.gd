@@ -576,7 +576,7 @@ func _settle_scenery() -> void:
 ## where the floor stands and shows when the floor would.
 func _make_mirror() -> void:
 	var floor_part := _touch(&"Floor")
-	_mirror = Mirror.new()
+	_mirror = Mirror.new(environment)
 	_mirror.layers = Layers.WORLD
 	_mirror.visible = not _hidden.has(Enhance.Category.FLOOR)
 	add_child(_mirror)
@@ -673,8 +673,38 @@ func _place(entry: Item) -> void:
 		and (entry.parent != null or not _out_of_reach(place, entry.scale * entry.size))
 	entry.node.transform = _shown_transform(place, turn, entry.scale, entry.size, entry.glows)
 	if seen and entry.guarded:
-		seen = not (entry.node.transform * entry.bounds).intersects(PLAY_SPACE)
+		seen = not _reaches_play_space(entry.node.transform, entry.bounds)
 	entry.node.visible = seen
+
+
+## Whether the box `bounds` placed by `pose` overlaps PLAY_SPACE, by the separating axis test of two
+## boxes: a turned box's axis-aligned bounds would take in the play space of a range standing out
+## on a slant around the player.
+static func _reaches_play_space(pose: Transform3D, bounds: AABB) -> bool:
+	var half := bounds.size * 0.5
+	var u0 := pose.basis.x * half.x
+	var u1 := pose.basis.y * half.y
+	var u2 := pose.basis.z * half.z
+	var apart := pose * bounds.get_center() - PLAY_SPACE.get_center()
+	var extent := PLAY_SPACE.size * 0.5
+	for i in 15:
+		var axis: Vector3
+		if i < 3:
+			axis = Vector3.ZERO
+			axis[i] = 1.0
+		elif i < 6:
+			axis = pose.basis[i - 3]
+		else:
+			var world := Vector3.ZERO
+			world[floori((i - 6) / 3.0)] = 1.0
+			axis = world.cross(pose.basis[(i - 6) % 3])
+		if axis.length_squared() < 1e-12:
+			continue
+		var reach := absf(u0.dot(axis)) + absf(u1.dot(axis)) + absf(u2.dot(axis)) \
+			+ extent.x * absf(axis.x) + extent.y * absf(axis.y) + extent.z * absf(axis.z)
+		if absf(apart.dot(axis)) > reach:
+			return false
+	return true
 
 
 static func _shown_transform(place: Vector3, turn: Quaternion, scale_: Vector3, size: Vector3,

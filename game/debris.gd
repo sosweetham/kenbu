@@ -1,8 +1,9 @@
 ## What a cut leaves behind, all of it brief so it never hides the lanes for long: the note or link
 ## splits where the blade crossed it, at the swing's angle, and its two pieces part across the cut,
 ## carry on past the player along the object's flight, tumble and shrink away; a slash of light
-## marks the cut and sparks fly along it. A bomb bursts into sparks of its core's colour. Blades
-## that touch or pass through each other throw sparks of their own (game/sparks.gd). Fixed rings of
+## marks the cut, sparks fly out along it and all round, and a dust of motes hangs and falls. A bomb
+## bursts into sparks of its core's colour. Blades that touch or pass through each other throw
+## sparks of their own (game/sparks.gd). Fixed rings of
 ## pieces and sparks are reused, the oldest first; motion is a function of song time, so pausing
 ## freezes it.
 extends Node3D
@@ -26,17 +27,30 @@ const TUMBLE: float = 6.0
 ## neither piece is a sliver.
 const MAX_OFFSET: float = 0.6
 
-const SPARKS: int = 192
-const SPARKS_PER_CUT: int = 7
-const SPARKS_PER_LINK: int = 3
-const SPARKS_PER_BOMB: int = 14
-const SPARK_LIFE: Vector2 = Vector2(0.16, 0.3)
-const SPARK_SPEED: Vector2 = Vector2(2.0, 5.5)
+## A cut throws a burst of spark streaks all round the cut, then a dust of small motes that hangs
+## and falls for about a second, as cuts do in the footage of the maps Kenbu plays (43a25 Lifelike
+## at 10.8 s and 78 s).
+const SPARKS: int = 1536
+const SPARKS_PER_CUT: int = 40
+const SPARKS_PER_LINK: int = 8
+const SPARKS_PER_BOMB: int = 28
+const SPARK_LIFE: Vector2 = Vector2(0.35, 0.9)
+## m/s^2 the sparks fall by.
+const SPARK_GRAVITY: float = 5.0
+const SPARK_SPEED: Vector2 = Vector2(1.0, 3.5)
+const DUST_PER_CUT: int = 36
+const DUST_PER_LINK: int = 8
+const DUST_LIFE: Vector2 = Vector2(0.8, 1.5)
+const DUST_SPEED: Vector2 = Vector2(0.15, 0.9)
+const DUST_GRAVITY: float = 0.8
+const DUST_SIZE: float = 0.022
+## The share of a cut's sparks that leave along the swing; the rest fly out all round.
+const SPARKS_ALONG: float = 0.4
 ## Radians a spark may leave the cut line by.
 const SPARK_SPREAD: float = 0.8
-const SPARK_WIDTH: float = 0.012
+const SPARK_WIDTH: float = 0.009
 ## Seconds of its own flight a spark's streak is long.
-const SPARK_STREAK: float = 0.03
+const SPARK_STREAK: float = 0.015
 const SLASH_LIFE: float = 0.11
 const SLASH_LENGTH: float = 0.95
 const SLASH_WIDTH: float = 0.03
@@ -84,6 +98,8 @@ var _spark_origin: PackedVector3Array = PackedVector3Array()
 var _spark_velocity: PackedVector3Array = PackedVector3Array()
 var _spark_along: PackedVector3Array = PackedVector3Array()
 var _spark_color: PackedColorArray = PackedColorArray()
+## 1 for a dust mote: a small square that drifts and falls slowly, not a streak.
+var _spark_dust: PackedByteArray = PackedByteArray()
 var _next_spark: int = 0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -172,13 +188,20 @@ func split(centre: Vector3, direction: Vector2, offset: float, roll: float, colo
 		along = turn * along
 	var on_cut := centre + frame * Vector3(normal.x, normal.y, 0.0) * cut
 	_spark(on_cut, Vector3.ZERO, along, hot, SLASH_LIFE * (0.6 if link else 1.0), t)
-	for k in (SPARKS_PER_LINK if link else SPARKS_PER_CUT):
-		var way := line.rotated(_rng.randf_range(-SPARK_SPREAD, SPARK_SPREAD))
+	var count := SPARKS_PER_LINK if link else SPARKS_PER_CUT
+	for k in count:
+		var way := line.rotated(_rng.randf_range(-SPARK_SPREAD, SPARK_SPREAD)) if k < count * SPARKS_ALONG \
+			else Vector2.RIGHT.rotated(_rng.randf() * TAU)
 		var speed := _rng.randf_range(SPARK_SPEED.x, SPARK_SPEED.y)
 		var velocity := Vector3(way.x * speed, way.y * speed, _rng.randf_range(-0.6, 0.6))
 		if framed:
 			velocity = turn * velocity
 		_spark(on_cut, velocity, velocity.normalized(), hot, _rng.randf_range(SPARK_LIFE.x, SPARK_LIFE.y), t)
+	for k in (DUST_PER_LINK if link else DUST_PER_CUT):
+		var drift := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0))
+		drift = drift.normalized() * _rng.randf_range(DUST_SPEED.x, DUST_SPEED.y) if drift != Vector3.ZERO else Vector3.UP * DUST_SPEED.x
+		var from := on_cut + Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.1, 0.1))
+		_spark(from, drift, Vector3.RIGHT, Color.WHITE, _rng.randf_range(DUST_LIFE.x, DUST_LIFE.y), t, true)
 
 
 ## A bomb going off at `centre` at song time `t`, its sparks the colour of its core: `tint` when a
@@ -239,7 +262,15 @@ func update(t: float) -> void:
 		var width := SLASH_WIDTH * left
 		# Drag: a spark covers half the distance its first speed would take it.
 		var at := _spark_origin[i] + velocity * (age * (1.0 - 0.5 * age / life))
+		if _spark_dust[i] == 1:
+			at.y -= 0.5 * DUST_GRAVITY * age * age
+			var size := DUST_SIZE * (0.5 + 0.5 * left)
+			_sparks.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(size, size, 1.0)), at))
+			# Motes flicker in and out as they turn in the light.
+			_sparks.set_instance_color(i, Color(_spark_color[i], left * (0.55 + 0.45 * sin(float(i) * 2.3 + age * 25.0))))
+			continue
 		if velocity != Vector3.ZERO:
+			at.y -= 0.5 * SPARK_GRAVITY * age * age
 			length = velocity.length() * SPARK_STREAK * (0.4 + left)
 			width = SPARK_WIDTH
 		_sparks.set_instance_transform(i,
@@ -312,7 +343,8 @@ static func _extent(half: Vector2, along: Vector2) -> float:
 	return half.x * absf(along.x) + half.y * absf(along.y)
 
 
-func _spark(origin: Vector3, velocity: Vector3, along: Vector3, color: Color, life: float, t: float) -> void:
+func _spark(origin: Vector3, velocity: Vector3, along: Vector3, color: Color, life: float, t: float,
+		dust: bool = false) -> void:
 	var i := _next_spark
 	_next_spark = (_next_spark + 1) % SPARKS
 	_spark_alive[i] = 1
@@ -322,6 +354,7 @@ func _spark(origin: Vector3, velocity: Vector3, along: Vector3, color: Color, li
 	_spark_velocity[i] = velocity
 	_spark_along[i] = along
 	_spark_color[i] = color
+	_spark_dust[i] = 1 if dust else 0
 
 
 func _build_sparks() -> void:
@@ -332,6 +365,7 @@ func _build_sparks() -> void:
 	_spark_velocity.resize(SPARKS)
 	_spark_along.resize(SPARKS)
 	_spark_color.resize(SPARKS)
+	_spark_dust.resize(SPARKS)
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	_sparks.transform_format = MultiMesh.TRANSFORM_3D

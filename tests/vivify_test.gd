@@ -454,7 +454,9 @@ func _check_lifelike_mirror(beatmap: Beatmap) -> void:
 	var floor_part := MeshInstance3D.new()
 	floor_part.name = "Floor"
 	world.add_child(floor_part)
-	var stage := ChromaStage.start(world, beatmap, null)
+	var billie := Difficulty.new()
+	billie.environment = "BillieEnvironment"
+	var stage := ChromaStage.start(world, beatmap, billie)
 	_expect(stage != null and bool(stage.get(&"cleared")), "Lifelike clears the stage")
 	var mirror := stage.find_child("Mirror", false, false) as Node3D if stage != null else null
 	_expect(mirror != null, "the stage draws the game's mirror")
@@ -464,12 +466,28 @@ func _check_lifelike_mirror(beatmap: Beatmap) -> void:
 		stage.call(&"advance", beatmap.tempo.seconds(130.0))
 		_expect(mirror.visible, "the mirror shows over the sunset")
 		_expect_near("the mirror's height", mirror.position.y, -0.11)
+		_expect_near("Billie's mirror gives back a tenth of the light", float(mirror.get(&"reflectance")), 0.1)
+		_expect(_skyline_ahead(stage), "Billie's back mountains stand on the horizon ahead over the sunset")
 		stage.call(&"advance", beatmap.tempo.seconds(160.0))
 		_expect(not mirror.visible, "the mirror goes after the sunset")
 	if stage != null:
 		stage.call(&"finish")
 	_expect(floor_part.visible, "the floor is back after the song")
 	world.free()
+
+
+## Lifelike stands BackMountains up at beat 122 ([-90, 180, 20] from [0, -10, 0]): the range shows, far
+## ahead of the player, its crest above the eye.
+func _skyline_ahead(stage: Node3D) -> bool:
+	for i in int(stage.call(&"item_count")):
+		var entry: RefCounted = stage.call(&"item", i)
+		var node := entry.get(&"node") as Node3D
+		if not node.visible or node.get_child_count() == 0 or not node.get_child(0) is MeshInstance3D:
+			continue
+		var box := node.global_transform * (node.get_child(0) as MeshInstance3D).get_aabb()
+		if box.get_center().z < -50.0 and box.end.y > 2.0 and box.position.y < -5.0:
+			return true
+	return false
 
 
 func _check_support() -> void:

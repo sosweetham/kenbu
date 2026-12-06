@@ -818,7 +818,8 @@ Kenbu's own look; nothing is taken from any other game:
   dark orbs (0.18 m radius) with spikes; walls are a single glass box with glowing edges; blades are 1 m
   light rods with a pointed tip, a guard, a glow and a trail, held below the line of the fist by
   the blade angle. Sizes follow what community maps are played at (see Space); the shapes are
-  Kenbu's. A cut leaves smaller halves, a slash of light and sparks.
+  Kenbu's. A cut leaves smaller halves, a slash of light, a burst of sparks and a dust
+  of motes that falls for about a second.
 - Arcs are soft ribbons 18 cm wide in their note's colour (the map's overrides apply): a
   translucent band with soft edges and a white-hot spine, drawn additively and softening at both
   ends, with a gentle light flowing from head to tail.
@@ -1203,9 +1204,10 @@ cite the classes they follow.
   where a map puts it; the floor keeps its height and width; a `BloomFogEnvironment` attenuation of
   0.001 or less turns Kenbu's fog off. An object a map places or copies gets a Kenbu-made stand-in
   (`proxies.gd`): a beam for a laser, a bar for a neon tube, a square of four bars for a track ring, a
-  spire for scenery, a ragged sheet for a mountain range, an arch for a railing. Their sizes at scale
-  1 are Kenbu's (the game's models are not copied); scenery stand-ins that would reach into the play
-  space are not drawn. When a map removes the sky, the platform and the floor (or most light rigs),
+  spire for scenery, a ragged sheet for a mountain range (a line of hills standing out from its pivot
+  for BackMountains, which maps stand up as a horizon), an arch for a railing. Their sizes at scale
+  1 are Kenbu's (the game's models are not copied); scenery stand-ins whose turned box overlaps the
+  play space (a separating axis test) are not drawn. When a map removes the sky, the platform and the floor (or most light rigs),
   the stage is cleared: all of Kenbu's scenery goes but the floor and a moon the map itself places
   or animates, the background is black as the game's cleared camera is, and the map's world stands
   alone. A placed moon is drawn however far, sorted with the map's geometry (`moon.gdshader` `far`;
@@ -1219,6 +1221,8 @@ cite the classes they follow.
   the surface comes in view and, while it shows, the world's surfaces lying wholly under 0.15 m above
   it move to `Layers.ON_MIRROR`, which its camera leaves out (Lifelike's water lies 0.1 m above its
   mirror and is not in the reflection). Kenbu's score plates and panels are not reflected.
+  An environment's mirror gives back a share of the light (`REFLECTANCES`): Billie's a tenth, as
+  Lifelike's footage shows its water.
 - Not reproduced: the game's models (stand-in shapes, sizes and beam axes are Kenbu's); scale-only
   or track-only commands on a light rig; moves of spectrograms; fog other than on or off; geometry
   more than `GROUND_DROP` (10 m) below the player's feet, which the ground hides, or inside the stand;

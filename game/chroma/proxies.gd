@@ -24,6 +24,12 @@ const ARCH_SIZE := Vector3(4.0, 4.0, 4.0)
 ## they build behind (3833c Viva La Vida covers a 750 m wide view with one at 880 m and uncovers it
 ## by sliding it down 165 m), which sizes its footprint.
 const RIDGE_SIZE := Vector3(800.0, 60.0, 75.0)
+## A range of hills (geometry.gd `skyline`) at the ridge's footprint. The game's mesh is modelled Z-up
+## and lies far out from its pivot, so maps turn it -90 degrees about X to stand it up. 43a25 Lifelike
+## scales it [1.5, 1.5, 0.3] and turns it [-90, 180, 20] from [0, -10, 0] with the player 100 m ahead:
+## the footage shows a range about a degree high, some 500 m out, on the left half of the view. 3833c
+## and 38591 flatten its Y and stand it up as a silhouette, which the offset along Y leaves where it was.
+const SKYLINE_SIZE := RIDGE_SIZE
 ## Bar thickness inside a ring or a pair, as a share of its size.
 const RING_BAR: float = 0.012
 const PAIR_LEAN: float = 0.3
@@ -92,6 +98,9 @@ static func build(entry: Item, target: Enhance.Target, type: int, environment: S
 		Enhance.Kind.RIDGE:
 			entry.size = RIDGE_SIZE
 			_solid(entry, Geometry.ridge())
+		Enhance.Kind.SKYLINE:
+			entry.size = SKYLINE_SIZE
+			_solid(entry, Geometry.skyline())
 		Enhance.Kind.SLAB:
 			entry.glows = true
 			_lit(entry, Geometry.primitive(Beatmap.Shape.CUBE), false, Transform3D.IDENTITY)

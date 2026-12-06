@@ -22,6 +22,9 @@ const Shaders = preload("res://content/shaders.gd")
 const TRANSLATOR: String = "res://tools/bin/kenbu-shader"
 const INDEX: String = "shaders.json"
 const FORMAT: int = 1
+## TextMeshPro's shaders write the glyphs' coverage to alpha, which Beat Saber's bloom does not halo in
+## its footage (43a25 Lifelike's track text is crisp): their passes take no glow.
+const TEXT_SHADERS: String = "TextMeshPro/"
 const TIMEOUT_SECONDS: int = 120
 
 ## Unity's blend factors (Rendering.BlendMode).
@@ -229,6 +232,8 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		if bool(found.get("scene", false)):
 			header["glow_energy"] = Shaders.SCENE_GLOW_ENERGY
 			header["glow_whiten"] = Shaders.SCENE_GLOW_WHITEN
+		if _shader_name(entry).begins_with(TEXT_SHADERS):
+			_unglow(header)
 		headers.append(header)
 	# A depth prepass (no colour, depth written) before a blended pass of the same material, which
 	# Unity draws object by object: Godot would draw every object's prepass before any blended pass,
@@ -407,6 +412,23 @@ static func caster_header(prepass: Dictionary) -> Dictionary:
 	return {"modes": modes, "defines": PackedStringArray(["#define KENBU_OPAQUE", "#define KENBU_NO_GLOW",
 		"#define KENBU_ALPHA(c) 1.0"]), "blended": false, "stencil": "", "depth_only": true, "zwrite": true,
 		"light_view_only": true}
+
+
+## The sidecar material's Unity shader name.
+static func _shader_name(entry: Dictionary) -> String:
+	var shader: Variant = entry.get("shader")
+	return String((shader as Dictionary).get("name", "")) if shader is Dictionary else ""
+
+
+## A pass drawn without Kenbu's glow, whatever alpha it writes.
+static func _unglow(header: Dictionary) -> void:
+	var defines: PackedStringArray = header.get("defines", PackedStringArray())
+	var kept := PackedStringArray()
+	for line in defines:
+		if not line.begins_with("#define KENBU_GLOW(") and line != "#define KENBU_NO_GLOW":
+			kept.append(line)
+	kept.append("#define KENBU_NO_GLOW")
+	header["defines"] = kept
 
 
 ## Godot's stencil_mode line for a Unity stencil state ("" when the pass does not use the stencil).

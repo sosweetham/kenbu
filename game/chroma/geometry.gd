@@ -6,6 +6,9 @@ extends RefCounted
 const Beatmap = preload("res://maps/beatmap.gd")
 const Meshes = preload("res://game/meshes.gd")
 
+## How far out the hills of `skyline` stand from its pivot, in sizes along Y.
+const SKYLINE_DEPTH: float = 5.0
+
 static var _cache: Dictionary = {}
 
 
@@ -153,6 +156,34 @@ static func ridge() -> Mesh:
 			last_near = near
 		_cache[&"ridge"] = st.commit()
 	return _cache[&"ridge"]
+
+
+## A range of hills in the game's Z-up frame, which Godot's mirrored Z makes height along -z: a sheet
+## SKYLINE_DEPTH out along +y from the pivot, its foot on the pivot's plane and its crest up to 1 high,
+## drawn on both faces. The hills stand on the +x half and the other half is a flat foot, as 43a25's
+## footage shows the range: on the left of the view only.
+static func skyline() -> Mesh:
+	if not _cache.has(&"skyline"):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var steps := 64
+		var last := Vector3(-0.5, SKYLINE_DEPTH, 0.0)
+		var last_crest := last
+		for i in range(1, steps + 1):
+			var x := -0.5 + float(i) / float(steps)
+			var foot := Vector3(x, SKYLINE_DEPTH, 0.0)
+			var crest := Vector3(x, SKYLINE_DEPTH, -_hill(x))
+			for facing: Vector3 in [Vector3.UP, Vector3.DOWN]:
+				Meshes.flat_quad(st, last, foot, crest, last_crest, facing)
+			last = foot
+			last_crest = crest
+		_cache[&"skyline"] = st.commit()
+	return _cache[&"skyline"]
+
+
+static func _hill(x: float) -> float:
+	var rise := smoothstep(0.06, 0.3, x)
+	return rise * (0.8 + 0.12 * sin(x * 16.0 - 4.0) + 0.04 * sin(x * 47.0 + 2.0))
 
 
 ## Unity's vertices in Unity's order; mirroring Z turns the winding, so the same order shows the
