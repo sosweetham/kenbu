@@ -18,6 +18,8 @@ const BlitShader = preload("res://game/vivify/blit_shader.gd")
 const Translated = preload("res://content/translated/translated.gd")
 const Model = preload("res://content/model.gd")
 const Layers = preload("res://game/layers.gd")
+## kenbu-shader's right-eye twin of a global 2D texture (emit.rs EYE1_SUFFIX).
+const EYE1_SUFFIX: String = "_kenbu_eye1"
 
 ## Beat Saber's far plane is far past the skies Vivify maps place (a sphere 1000 m out); Kenbu's own
 ## world fits inside 600 m (xr/rig.gd FAR). Reversed-Z float depth keeps the precision.
@@ -62,6 +64,8 @@ var _saved_far: Dictionary = {}
 var _saved_masks: Dictionary = {}
 ## Spatial passes (ShaderMaterial) that read a global texture by name, and what they read now.
 var _readers: Dictionary = {}
+## Global texture name -> its right-eye twin's parameter name.
+var _twins: Dictionary = {}
 var _shown_textures: Dictionary = {}
 ## Camera properties as of `_last_time`, by camera id: {depth_mode, clear, background, culling, whitelist,
 ## bloom, main_effect}.
@@ -111,6 +115,7 @@ func setup(vivify: Vivify, model: Model, song_time: Callable, passes: Array, ins
 				var list: Array = _readers.get(name, [])
 				list.append(pass_entry[0])
 				_readers[name] = list
+				_twins[name] = name + EYE1_SUFFIX
 	for camera in _post.cameras:
 		if not camera.texture.is_empty():
 			plan.camera_names[camera.texture] = [camera.id, false]
@@ -126,6 +131,7 @@ func adopt_reader(source: Material, copy: ShaderMaterial) -> void:
 		if list.has(source) and not list.has(copy):
 			list.append(copy)
 			copy.set_shader_parameter(name, _shown_textures.get(name))
+			copy.set_shader_parameter(_twins[name], _shown_textures.get(_twins[name]))
 
 
 func forget_reader(copy: ShaderMaterial) -> void:
@@ -272,30 +278,45 @@ func _show_textures() -> void:
 		return
 	plan.mutex.lock()
 	for name: String in _readers:
-		var rid := RID()
-		if plan.exposed.has(name):
-			rid = plan.exposed[name]
-		elif plan.camera_names.has(name):
-			var pair: Array = plan.camera_names[name]
-			var camera: Variant = plan.cameras.get(pair[0])
-			if camera != null:
-				var list: Array = camera["depth"] if bool(pair[1]) else camera["color"]
-				rid = list[0] if not list.is_empty() else RID()
-		var shown: Texture2DRD = _shown_textures.get(name)
-		if not rid.is_valid() and shown != null:
-			# Released (DestroyTexture): Unity's readers fall back to the shader's default.
-			_shown_textures.erase(name)
-			for material: ShaderMaterial in _readers[name]:
-				material.set_shader_parameter(name, null)
-			continue
-		if rid.is_valid() and (shown == null or shown.texture_rd_rid != rid):
-			if shown == null:
-				shown = Texture2DRD.new()
-				_shown_textures[name] = shown
-				for material: ShaderMaterial in _readers[name]:
-					material.set_shader_parameter(name, shown)
-			shown.texture_rd_rid = rid
+		_show(name, name, _eye_texture(name, 0))
+		_show(_twins[name], name, _eye_texture(name, 1))
 	plan.mutex.unlock()
+
+
+## The texture global `name` names for eye `eye` (0 left, 1 right): a screen texture's or a second
+## camera's picture or depth, drawn per eye on the headset; the one picture of the desktop serves both.
+## Call with plan.mutex held.
+func _eye_texture(name: String, eye: int) -> RID:
+	var eyes: Array = []
+	if plan.exposed.has(name):
+		eyes = plan.exposed[name]
+	elif plan.camera_names.has(name):
+		var pair: Array = plan.camera_names[name]
+		var camera: Variant = plan.cameras.get(pair[0])
+		if camera != null:
+			eyes = camera["depth"] if bool(pair[1]) else camera["color"]
+	if eyes.is_empty():
+		return RID()
+	return eyes[mini(eye, eyes.size() - 1)]
+
+
+## Shows texture `rid` as parameter `parameter` of `name`'s readers: a material's global texture, or
+## its right-eye twin (kenbu-shader's `per_eye`, read where VIEW_INDEX is 1).
+func _show(parameter: String, name: String, rid: RID) -> void:
+	var shown: Texture2DRD = _shown_textures.get(parameter)
+	if not rid.is_valid() and shown != null:
+		# Released (DestroyTexture): Unity's readers fall back to the shader's default.
+		_shown_textures.erase(parameter)
+		for material: ShaderMaterial in _readers[name]:
+			material.set_shader_parameter(parameter, null)
+		return
+	if rid.is_valid() and (shown == null or shown.texture_rd_rid != rid):
+		if shown == null:
+			shown = Texture2DRD.new()
+			_shown_textures[parameter] = shown
+			for material: ShaderMaterial in _readers[name]:
+				material.set_shader_parameter(parameter, shown)
+		shown.texture_rd_rid = rid
 
 
 # --- Programs -------------------------------------------------------------------------------------

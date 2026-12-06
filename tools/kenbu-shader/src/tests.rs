@@ -518,3 +518,55 @@ fn vface_stays_true_on_a_mirrored_instance() {
     assert!(c.contains(&format!("({}) ? vec4(1.0)", builtins::FRONT_FACE)), "{c}");
     assert!(builtins::FRONT_FACE.contains("determinant(mat3(MODEL_MATRIX)) < 0.0"));
 }
+
+#[test]
+fn global_textures_are_read_per_eye() {
+    // sample o0, v0.xy, t0, s0 (a global screen texture) and t1, s0 (a material property).
+    let code = vec![
+        ins(op::DCL_INPUT_PS, 2 << 11, &[dst(reg::INPUT, 0, 0x3)]),
+        ins(op::DCL_OUTPUT, 0, &[dst(reg::OUTPUT, 0, 0xF)]),
+        ins(op::DCL_TEMPS, 0, &[vec![1]]),
+        ins(op::SAMPLE, 0, &[dst(reg::TEMP, 0, 0xF), src(reg::INPUT, 0, [0, 1, 0, 0]), src(reg::RESOURCE, 0, XYZW),
+            src(reg::SAMPLER, 0, XXXX)]),
+        ins(op::SAMPLE, 0, &[dst(reg::OUTPUT, 0, 0xF), src(reg::INPUT, 0, [0, 1, 0, 0]), src(reg::RESOURCE, 1, XYZW),
+            src(reg::SAMPLER, 0, XXXX)]),
+        ins(op::ADD, 0, &[dst(reg::OUTPUT, 0, 0xF), src(reg::OUTPUT, 0, XYZW), src(reg::TEMP, 0, XYZW)]),
+        ins(op::RET, 0, &[]),
+    ];
+    let bytes = shader_chunk(0, &code);
+    let program = dxbc::program(&bytes).unwrap();
+    let mut props: HashMap<String, (i32, i32)> = HashMap::new();
+    props.insert("_MainTex".into(), (0, 0));
+    let params = json!({"cbuffers": [], "textures": [{"name": "_PortalTex", "slot": 0, "dim": 2},
+        {"name": "_MainTex", "slot": 1, "dim": 2}]});
+    let cx = StageContext {
+        stage: Stage::Pixel,
+        program: &program,
+        inputs: &[],
+        params: &params,
+        grab_names: &[],
+        properties: &props,
+        name: "kenbu_fs",
+    };
+    let f = emit::stage_function(&cx);
+    assert!(
+        f.code.contains("(unity_StereoEyeIndex == 1 ? texture(_PortalTex_kenbu_eye1, ") && f.code.contains(": texture(_PortalTex, "),
+        "{}",
+        f.code
+    );
+    assert!(f.builtins.iter().any(|b| b == "unity_StereoEyeIndex"), "{:?}", f.builtins);
+    let twin = f.uniforms.iter().find(|u| u.name == "_PortalTex_kenbu_eye1").expect("a twin uniform");
+    assert_eq!((twin.unity.as_str(), twin.role.as_str(), twin.ty.as_str()), ("_PortalTex", "global", "sampler2D"));
+    assert!(!f.code.contains("_MainTex_kenbu_eye1") && !f.uniforms.iter().any(|u| u.name == "_MainTex_kenbu_eye1"));
+    assert!(builtins::shared_by_eyes("_LightTexture0") && builtins::shared_by_eyes("unity_Lightmap"));
+    assert!(!builtins::shared_by_eyes("_PortalTex"));
+}
+
+#[test]
+fn the_shadow_mask_fades_out_by_the_shadow_distance() {
+    // Unity's collector adds UnityComputeShadowFade: the mask is lit beyond shadowDistance.
+    let h = builtins::SHADOW_HELPERS;
+    assert!(h.contains("distance(world, centre)") && h.contains("-view_position.z"), "{h}");
+    assert!(h.contains("clamp(reach_out * kenbu_shadow_data.z + kenbu_shadow_data.w, 0.0, 1.0)"), "{h}");
+    assert!(h.contains("return clamp(mix(kenbu_shadow_data.x, 1.0, lit) + fade, 0.0, 1.0);"), "{h}");
+}

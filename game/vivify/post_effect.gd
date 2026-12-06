@@ -138,8 +138,8 @@ class Plan:
 	## Global texture name -> [camera id, false for its picture or true for its depth].
 	var camera_names: Dictionary = {}
 	var time: float = 0.0
-	## Screen texture id -> RID of its first eye's texture on the headset (or the desktop), for the
-	## main thread to show to materials.
+	## Screen texture id -> its textures per eye (Array[RID], one on the desktop), for the main thread
+	## to show to materials.
 	var exposed: Dictionary = {}
 	var programs: Array[Program] = []
 
@@ -245,9 +245,9 @@ func _post(buffers: RenderSceneBuffersRD, scene: RenderSceneData) -> void:
 				spare = t
 		if writes_main:
 			_copy(main, color, true, 1.0 / scale, true, scene_image)
-		if view == 0 and exposes:
+		if exposes:
 			for id: String in declared:
-				plan.exposed[id] = (declared[id]["rids"] as Array)[0]
+				plan.exposed[id] = declared[id]["rids"]
 
 
 func _has_stereo_target() -> bool:

@@ -7,7 +7,8 @@
 ## screen-space mask the ForwardBase pass samples (SHADOWS_SCREEN). Here one depth picture is taken
 ## from the light, an orthographic camera that sees the world layer, over the sphere of shadowDistance
 ## around the player's eyes; each translated pass works the mask out at its pixel from it (kenbu-shader
-## builtins.rs SHADOW_HELPERS, through project.godot's shader globals). What casts is what the
+## builtins.rs SHADOW_HELPERS, through project.godot's shader globals), lit beyond shadowDistance as
+## Unity's collector fades it (`FADE_START`). What casts is what the
 ## camera draws into depth: the bundle's passes that write depth, with their own vertex programs and
 ## discards, not their ShadowCaster passes. Casters reach CASTER_REACH x shadowDistance towards the
 ## light (Unity pancakes casters from any distance onto the near plane).

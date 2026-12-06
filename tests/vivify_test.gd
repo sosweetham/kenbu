@@ -391,6 +391,33 @@ func _check_post_plan() -> void:
 	_expect(post._mask_for(Layers.HEADSET_MASK, {}) & Post.CULL_LAYERS[0] != 0, "other cameras draw it")
 	post.advance(1.0)
 	_expect(post._cull_sets.is_empty(), "seeking before the culling ends it")
+	# Shader.SetGlobalTexture of a texture drawn per eye: each eye's materials read their own (the right
+	# eye through the translation's twin, emit.rs per_eye); one picture (the desktop) serves both.
+	var eyes: Array[RID] = [rid_from_int64(7), rid_from_int64(8)]
+	post.plan.exposed["_R"] = eyes
+	_expect(post._eye_texture("_R", 0) == eyes[0] and post._eye_texture("_R", 1) == eyes[1],
+		"each eye reads its own screen texture")
+	post.plan.exposed["_R"] = [eyes[0]] as Array[RID]
+	_expect(post._eye_texture("_R", 1) == eyes[0], "one picture serves both eyes")
+	post.plan.cameras["Cam"] = {"color": [eyes[1], eyes[0]] as Array[RID], "depth": [] as Array[RID]}
+	post.plan.camera_names["_CamTex"] = ["Cam", false]
+	post.plan.camera_names["_CamDepth"] = ["Cam", true]
+	_expect(post._eye_texture("_CamTex", 0) == eyes[1] and post._eye_texture("_CamTex", 1) == eyes[0],
+		"each eye reads its own second camera's picture")
+	_expect(not post._eye_texture("_CamDepth", 1).is_valid(), "a camera without depth gives none")
+	post.plan.exposed.erase("_R")
+	post.plan.cameras.erase("Cam")
+	post.plan.camera_names.erase("_CamTex")
+	post.plan.camera_names.erase("_CamDepth")
+	var reader := ShaderMaterial.new()
+	reader.shader = Shader.new()
+	reader.shader.code = "shader_type spatial;\nuniform sampler2D _R;\nuniform sampler2D _R_kenbu_eye1;\n"
+	post._readers["_R"] = [reader]
+	post._twins["_R"] = "_R" + Post.EYE1_SUFFIX
+	post._show(post._twins["_R"], "_R", RID())
+	_expect(reader.get_shader_parameter(&"_R_kenbu_eye1") == null, "no texture leaves the twin on its default")
+	post._readers.erase("_R")
+	post._twins.erase("_R")
 	post.finish()
 	post.free()
 

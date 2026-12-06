@@ -138,6 +138,13 @@ pub fn global_default(name: &str) -> Option<&'static str> {
 /// Unity's screen-space shadow mask (`SHADOWS_SCREEN`), which a ForwardBase pass samples at its
 /// pixel for the main light's shadow (AutoLight.cginc SHADOW_ATTENUATION).
 pub const SCREEN_SHADOW_TEXTURE: &str = "_ShadowMapTexture";
+
+/// Unity's own global textures, which Kenbu provides once for both eyes (the lights' falloff, the
+/// shadow mask) or leaves at their default (the `unity_` probes and lightmaps): read the same in each.
+pub fn shared_by_eyes(name: &str) -> bool {
+    name.starts_with("unity_")
+        || matches!(name, "_LightTexture0" | "_LightTextureB0" | "_ShadowMapTexture" | "_CameraDepthNormalsTexture")
+}
 /// The built-in that stands for that sample: the shadow Kenbu works out at the pixel.
 pub const SCREEN_SHADOW: &str = "kenbu_ScreenShadow";
 /// The built-ins that read Kenbu's shadow globals (SHADOW_HELPERS).
@@ -172,6 +179,14 @@ float kenbu_screen_shadow(mat4 inv_view, vec3 view_position, vec3 view_normal) {
 		return 1.0;
 	}
 	vec3 world = (inv_view * vec4(view_position, 1.0)).xyz;
+	// The collector's fade (Internal-ScreenSpaceShadows UnityComputeShadowFadeDistance): by the distance
+	// from the fade centre (StableFit) or by view depth (CloseFit), gone at shadowDistance.
+	vec3 centre = vec3(kenbu_shadow_fade.x, kenbu_shadow_fade.y, -kenbu_shadow_fade.z);
+	float reach_out = kenbu_shadow_fade.w > 0.5 ? distance(world, centre) : -view_position.z;
+	float fade = clamp(reach_out * kenbu_shadow_data.z + kenbu_shadow_data.w, 0.0, 1.0);
+	if (fade >= 1.0) {
+		return 1.0;
+	}
 	vec3 normal = normalize(mat3(inv_view) * view_normal);
 	world += normal * kenbu_shadow_frame.w;
 	// Slope-scaled bias: a surface at a slant to the light changes depth across the texels read.
@@ -213,7 +228,7 @@ float kenbu_screen_shadow(mat4 inv_view, vec3 view_position, vec3 view_normal) {
 		float d = kenbu_shadow_tap(base + ivec2(1, 1), size, depth);
 		lit = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 	}
-	return mix(kenbu_shadow_data.x, 1.0, lit);
+	return clamp(mix(kenbu_shadow_data.x, 1.0, lit) + fade, 0.0, 1.0);
 }
 ";
 
