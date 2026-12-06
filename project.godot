@@ -36,3 +36,30 @@ anti_aliasing/quality/msaa_3d=2
 openxr/enabled=true
 openxr/startup_alert=false
 shaders/enabled=true
+
+[shader_globals]
+
+kenbu_shadow_map={
+"type": "sampler2D",
+"value": ""
+}
+kenbu_shadow_view={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+kenbu_shadow_frame={
+"type": "vec4",
+"value": Vector4(0, 0, 1, 0)
+}
+kenbu_shadow_depth={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+kenbu_shadow_data={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
+kenbu_shadow_fade={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

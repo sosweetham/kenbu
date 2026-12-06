@@ -196,7 +196,7 @@ func _check_post_reader() -> void:
 		{"b": 0.5, "t": "SetCameraProperty", "d": {"properties": {"depthTextureMode": ["Depth", "MotionVectors"],
 			"clearFlags": "SolidColor", "backgroundColor": [1.0, 0.0, 0.0], "mainEffect": false}}},
 		{"b": 0.0, "t": "SetRenderingSettings", "d": {"renderSettings": {"ambientIntensity": 2.0,
-			"ambientEquatorColor": [0.5, 0.5, 0.5, 1.0], "skybox": "x"}, "qualitySettings": {"shadows": 1, "nonsense": 2, "pixelLightCount": 2}}},
+			"ambientEquatorColor": [0.5, 0.5, 0.5, 1.0], "skybox": "x"}, "qualitySettings": {"shadows": 1, "shadowCascades": 2, "nonsense": 2, "pixelLightCount": 2}}},
 	]
 	var v := Vivify.read(events, beatmap, "/nowhere", {}, _points) as Vivify
 	var post := v.post
@@ -249,7 +249,9 @@ func _check_post_reader() -> void:
 		var equator: Color = by_name.get("unity_AmbientEquator", Color.BLACK)
 		_expect_near("equator colour made linear", equator.r, Color(0.5, 0.5, 0.5).srgb_to_linear().r)
 		_expect_eq("pixelLightCount is played", by_name.get(String(VivifyPost.PIXEL_LIGHT_COUNT)), 2.0)
-	for key: String in ["SetRenderingSettings renderSettings.skybox", "SetRenderingSettings qualitySettings.shadows"]:
+		_expect_eq("shadows are played", by_name.get(VivifyPost.SHADOW_PREFIX + "shadows"), 1.0)
+	_expect(not v.skipped.has("SetRenderingSettings qualitySettings.shadows"), "shadows are not counted as skipped")
+	for key: String in ["SetRenderingSettings renderSettings.skybox", "SetRenderingSettings qualitySettings.shadowCascades"]:
 		_expect(v.skipped.has(key), "not played: " + key)
 	_expect(not v.skipped.has("SetRenderingSettings qualitySettings.nonsense"), "keys Vivify ignores are not counted")
 
@@ -598,6 +600,9 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	v.events.append(global)
 	var holder := Node3D.new()
 	root.add_child(holder)
+	var ground := MeshInstance3D.new()
+	ground.name = "Floor"
+	holder.add_child(ground)
 	var started := Time.get_ticks_usec()
 	var scene := VivifyScene.start(holder, beatmap, Callable(), PackedColorArray([Color.RED, Color.BLUE])) as VivifyScene
 	print("vivify_test: Turret Orchestra's scene built on the main thread in %.0f ms" % ((Time.get_ticks_usec() - started) / 1000.0))
@@ -610,6 +615,7 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	var tempo := beatmap.tempo
 	scene.advance(tempo.seconds(1.0))
 	_expect_eq("shown at beat 1", scene.shown_count(), 6)
+	_expect(not ground.visible, "Kenbu's ground is hidden under the map's prefabs")
 	scene.advance(tempo.seconds(321.0))
 	_expect_eq("shown at beat 321", scene.shown_count(), 3)
 	scene.advance(tempo.seconds(400.0))
@@ -630,6 +636,7 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 	_check_turret_animators(scene, tempo)
 	_check_turret_mirrored_faces(v, scene)
 	_check_turret_lights(v, scene, tempo)
+	_check_turret_shadows(v, scene)
 	_expect(material != null, "a translated pass reads _Tolerance")
 	if material != null:
 		scene.advance(2.0)
@@ -643,6 +650,7 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 		_expect_eq("finish puts the bundle's value back", material.get_shader_parameter(&"_Tolerance"), original)
 	else:
 		scene.finish()
+	_expect(ground.visible, "Kenbu's ground shows again after the scene")
 	holder.free()
 
 
@@ -698,6 +706,29 @@ func _check_turret_lights(v: Vivify, scene: VivifyScene, tempo: Tempo) -> void:
 			else:
 				other += 1
 	_expect(scene_glow > 0 and other == 0, "a Vivify bundle glows as Beat Saber's bloom (%d of %d)" % [scene_glow, scene_glow + other])
+
+
+## Turret Orchestra turns hard shadows on at 10 m (SetRenderingSettings at beat 0) and its outside's
+## Directional Light casts soft ones: the Poiyomi base passes of the shed and ground take the main
+## light's shadow at the pixel, the wheat's depth prepass casts in the light's view only, and the
+## shadow is drawn while that light is the main light.
+func _check_turret_shadows(v: Vivify, scene: VivifyScene) -> void:
+	_expect_eq("the map's shadow settings", scene._shadow_settings, PackedVector4Array([Vector4(1.0, 10.0, 0.0, 1.0)]))
+	var receivers := scene._shadow_receivers.filter(func(m: ShaderMaterial) -> bool:
+		return m.shader.code.contains("kenbu_screen_shadow(INV_VIEW_MATRIX, VERTEX, NORMAL)"))
+	_expect(not receivers.is_empty() and receivers.size() == scene._shadow_receivers.size(),
+		"opaque base passes take the shadow at the pixel (%d)" % scene._shadow_receivers.size())
+	var wheat := 0
+	for built: Dictionary in (v.model as Model).materials:
+		var caster := built.get("caster") as ShaderMaterial
+		if caster != null and caster.shader.code.contains("if (PROJECTION_MATRIX[3][3] < 0.5) {"):
+			wheat += 1
+			_expect(VivifyScene._in_chain(built.get("material"), caster), "a caster pass is chained after its material")
+	_expect(wheat > 0, "the wheat's depth prepass casts in the light's view")
+	scene.advance(108.0)
+	_expect(scene._main_sun != null and scene._shadow != null and scene._shadow.is_on(), "the outside's sun casts at 108 s")
+	scene.advance(10.0)
+	_expect(scene._shadow == null or not scene._shadow.is_on(), "no shadow in the hall, whose lights cast none")
 
 
 ## The elevator's Animator ("elivator open", Unity Euler curves on its two door bones) opens its

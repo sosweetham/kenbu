@@ -1374,9 +1374,26 @@ redistributes nothing.
   lights left are the base pass's vertex lights: kenbu-shader picks a ForwardBase pass's
   VERTEXLIGHT_ON variant, and the scene fills `unity_4LightPos*`, `unity_4LightAtten0` (25 / range^2)
   and `unity_LightColor`. Spot lights not drawn per pixel go to Unity's light probes, which Kenbu does
-  not light. Shadows and real cookies are not drawn. A translated pass reads VFACE as `FRONT_FACING`
+  not light. Real cookies are not drawn. A translated pass reads VFACE as `FRONT_FACING`
   undone for a mirrored instance (negative determinant): Godot shows such an instance by culling the
   other side, Unity by flipping the winding, so only Unity keeps VFACE true on the faces it shows.
+- Shadows (`game/vivify/shadow.gd`, `shadow_depth.gd`): when SetRenderingSettings' qualitySettings
+  turn shadows on (Beat Saber's are off) and the main light's m_Shadows type is not None, the main
+  light shadows what lies within shadowDistance of the player's eyes, hard (shadows 1 or a hard light)
+  or soft, at m_Shadows' strength, fading over the last fifth of the distance (StableFit by distance
+  from the eyes, CloseFit by depth). An orthographic light camera (one picture, 1024 or 2048 texels
+  by shadowResolution, kept to whole texels as the eyes move; shadowCascades is not played) draws the
+  world layer, and a compositor effect copies its depth into an R32 float texture. kenbu-shader picks a
+  ForwardBase pass's SHADOWS_SCREEN variant and stands its `_ShadowMapTexture` sample (Unity's
+  screen-space mask) in with `kenbu_screen_shadow`, worked out at the pixel from project.godot's shader
+  globals (`kenbu_shadow_*`): a normal offset, a slope-scaled depth bias and a 2 x 2 (hard) or 4 x 4
+  tent (soft) filter, lerp(_LightShadowData.x, 1, lit) as Unity collects it. Only passes of opaque
+  queues receive (`kenbu_shadow_receiver`), as Unity's screen-space shadows reach no transparent
+  queue. Casters are what writes depth in the light's view, with the passes' own vertex programs and
+  discards (not their ShadowCaster passes); a transparent material's depth prepass, which Kenbu
+  otherwise folds into Godot's alpha prepass, is kept as a pass only an orthographic camera draws
+  (`Translated.caster_header`): Turret Orchestra's wheat cards streak its ground with their shadows
+  as in its footage. Casters reach twice the shadow distance towards the light.
 - Text (`game/vivify/text.gd`): a TextMeshPro gets glyph quads laid out from its font asset (face
   metrics, glyph and character tables, SDF atlas, which kenbu-import exports) in its RectTransform less
   the margins, wrapped and aligned, drawn with the component's own material (TextMeshPro/Distance Field

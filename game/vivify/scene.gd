@@ -30,6 +30,7 @@ const Particles = preload("res://game/vivify/particles.gd")
 const Text = preload("res://game/vivify/text.gd")
 const Grass = preload("res://game/vivify/grass.gd")
 const Materials = preload("res://content/materials.gd")
+const Shadow = preload("res://game/vivify/shadow.gd")
 
 const TRANSFORMS: PackedInt32Array = [Beatmap.Property.POSITION, Beatmap.Property.LOCAL_POSITION,
 	Beatmap.Property.ROTATION, Beatmap.Property.LOCAL_ROTATION, Beatmap.Property.SCALE]
@@ -54,6 +55,8 @@ const ASSET: StringName = &"kenbu_vivify_asset"
 const LOOK_PLAYERS: StringName = &"kenbu_vivify_players"
 ## A directional Light of the bundle keeps its _LightColor0 under this meta on its node.
 const SUN: StringName = &"kenbu_vivify_sun"
+## A directional Light's m_Shadows, Vector2(type, strength), under this meta beside SUN.
+const SUN_SHADOWS: StringName = &"kenbu_vivify_sun_shadows"
 ## The mesh made for a TextMeshPro's text is marked with this meta.
 const TEXT: StringName = &"kenbu_vivify_text"
 const GRASS: StringName = &"kenbu_vivify_grass"
@@ -108,6 +111,16 @@ const AMBIENT_START: Dictionary = {
 ## Unity's forward-rendering main light uniforms (UnityShaderVariables.cginc).
 const LIGHT_COLOR: StringName = &"_LightColor0"
 const LIGHT_PLACE: StringName = &"_WorldSpaceLightPos0"
+## QualitySettings (shadows, shadowDistance, shadowResolution, shadowProjection) until
+## SetRenderingSettings changes them: Beat Saber draws no realtime shadows; the rest are Unity's
+## defaults (150 m, High, StableFit).
+const SHADOW_START := Vector4(0.0, 150.0, 2.0, 1.0)
+## Set on the translated passes that take the main light's shadow (kenbu-shader builtins.rs
+## SHADOW_HELPERS): Unity's screen-space shadows reach no pass of a transparent queue.
+const SHADOW_RECEIVER: StringName = &"kenbu_shadow_receiver"
+const OPAQUE_QUEUES: int = 2500
+## Kenbu's ground plane among the world's parts (game/world.gd `_build_floor`).
+const FLOOR_PART: NodePath = ^"Floor"
 
 var vivify: Vivify = null
 var model: Model = null
@@ -176,6 +189,22 @@ var _suns: Array[Node3D] = []
 var _lit: Array[ShaderMaterial] = []
 var _sun_color: Vector4 = Vector4(-1.0, 0.0, 0.0, 0.0)
 var _sun_place: Vector4 = Vector4.ZERO
+## The main light this frame (null: none), whose shadow `_play_shadow` draws.
+var _main_sun: Node3D = null
+## SetRenderingSettings' shadow settings: from each time, SHADOW_START's four values.
+var _shadow_times: PackedFloat64Array = PackedFloat64Array()
+var _shadow_settings: PackedVector4Array = PackedVector4Array()
+var _shadow_receivers: Array[ShaderMaterial] = []
+var _shadow: Shadow = null
+## [the chain's last pass, its caster pass] per material given one, to unlink them.
+var _casters: Array = []
+## How many instances show, and Kenbu's own ground (game/world.gd FLOOR_PART) while any does: Beat
+## Saber's environments have no such plane under a map's world, and a map cannot name Kenbu's to remove
+## it. Its visibility before is put back.
+var _instances_shown: int = 0
+var _ground: Node3D = null
+var _ground_was: bool = true
+var _ground_hidden: bool = false
 ## The instances' point and spot lights, and the light passes drawn for them: per slot, its light
 ## type, the passes (copies included) and what they were last given ([colour, place, matrix]).
 var _lamps: Array[Light3D] = []
@@ -296,6 +325,7 @@ func build_some(until_usec: int) -> bool:
 					_mark_particles()
 					_make_texts()
 					_find_grass()
+					_gather_shadow_settings()
 					_list_passes()
 					_tracks = _tracks_of(_build_map)
 					_animation = Animator.Library.new(model)
@@ -370,6 +400,7 @@ func advance(t: float) -> void:
 		var shows := 1 if t >= _starts[i] and t < _ends[i] else 0
 		if shows != _shown[i]:
 			_shown[i] = shows
+			_instances_shown += 1 if shows == 1 else -1
 			_pivots[i].visible = shows == 1
 			if shows == 1 and not _instance_tracks[i].is_empty():
 				_pivots[i].transform = Transform3D(Basis(_rest_turns[i]) * Basis.from_scale(_rest_sizes[i]), _rest_places[i])
@@ -381,11 +412,13 @@ func advance(t: float) -> void:
 		if _shown[i] == 1 and _tracks.any_changed(_instance_tracks[i]) \
 				and _tracks.animated_since(_instance_tracks[i], _starts[i]):
 			_follow(i)
+	_hide_ground(_instances_shown > 0)
 	for channel in _channels:
 		_play(channel, t)
 	_animate(t)
 	_animate_looks(t)
 	_play_sun()
+	_play_shadow(t)
 	var at := _pixel_light_times.bsearch(t, false) - 1
 	_pixel_lights = _pixel_light_counts[at] if at >= 0 else BEAT_SABER_PIXEL_LIGHTS
 	_play_lamps()
@@ -411,6 +444,16 @@ func finish() -> void:
 		m.set_shader_parameter(LIGHT_COLOR, null)
 		m.set_shader_parameter(LIGHT_PLACE, null)
 	_lit.clear()
+	_hide_ground(false)
+	for entry: Array in _casters:
+		if (entry[0] as Material).next_pass == entry[1]:
+			(entry[0] as Material).next_pass = null
+	_casters.clear()
+	for m in _shadow_receivers:
+		m.set_shader_parameter(SHADOW_RECEIVER, null)
+	_shadow_receivers.clear()
+	if _shadow != null:
+		_shadow.turn_off()
 	for m in _vertex_lit:
 		for name: StringName in [VERTEX_X, VERTEX_Y, VERTEX_Z, VERTEX_ATTEN, VERTEX_COLOR]:
 			m.set_shader_parameter(name, null)
@@ -805,6 +848,9 @@ func _mark_lights() -> void:
 		if type == DIRECTIONAL:
 			if bool(entry.get("enabled", true)):
 				node.set_meta(SUN, _light_linear(color, intensity))
+				var shadows: Dictionary = fields.get("m_Shadows") if fields.get("m_Shadows") is Dictionary else {}
+				node.set_meta(SUN_SHADOWS, Vector2(Space.number(shadows.get("m_Type"), 0.0),
+					Space.number(shadows.get("m_Strength"), 1.0)))
 			continue
 		var mode := int(Space.number(fields.get("m_RenderMode"), 0.0))
 		# Vertex lights are point lights only; a spot light Unity never draws per pixel goes to the
@@ -864,6 +910,7 @@ func _play_sun() -> void:
 	var color := Vector4.ZERO
 	var place := Vector4(0.0, 0.0, 1.0, 0.0)
 	var best := -1.0
+	_main_sun = null
 	for sun in _suns:
 		if not sun.is_visible_in_tree():
 			continue
@@ -872,6 +919,7 @@ func _play_sun() -> void:
 		if strength > best:
 			best = strength
 			color = c
+			_main_sun = sun
 			var forward := sun.global_basis.z.normalized()
 			place = Vector4(-forward.x, -forward.y, forward.z, 0.0)
 	if color == _sun_color and place == _sun_place:
@@ -881,6 +929,98 @@ func _play_sun() -> void:
 	for m in _lit:
 		m.set_shader_parameter(LIGHT_COLOR, color)
 		m.set_shader_parameter(LIGHT_PLACE, place)
+
+
+func _hide_ground(hidden: bool) -> void:
+	if hidden == _ground_hidden:
+		return
+	_ground_hidden = hidden
+	if hidden:
+		_ground = get_parent().get_node_or_null(FLOOR_PART) as Node3D if get_parent() != null else null
+		if _ground != null:
+			_ground_was = _ground.visible
+			_ground.visible = false
+	else:
+		if is_instance_valid(_ground):
+			_ground.visible = _ground_was
+		_ground = null
+
+
+## A transparent material's depth prepass, which Kenbu folds into Godot's alpha prepass, drawn into
+## the light's depth after the material's chain (content/translated/translated.gd `caster_header`),
+## when the map ever draws shadows.
+func _add_caster(built: Dictionary) -> void:
+	var first := built.get("material") as Material
+	var caster := built.get("caster") as Material
+	if caster == null or first == null or not _shadows_drawn():
+		return
+	var tail := first
+	while tail.next_pass != null:
+		tail = tail.next_pass
+	tail.next_pass = caster
+	_casters.append([tail, caster])
+
+
+## The player's eyes (xr/rig.gd `head`), or the origin before there are any.
+func _eye_position() -> Vector3:
+	if not _eye_sought and is_inside_tree():
+		_eye_sought = true
+		for node in get_tree().root.find_children("*", "Node3D", true, false):
+			if node.has_method(&"head") and node.has_method(&"pose_head"):
+				_eye = node.call(&"head")
+				break
+	return _eye.global_position if is_instance_valid(_eye) else Vector3.ZERO
+
+
+static func _is_shadow_setting(name: StringName) -> bool:
+	var text := String(name)
+	return text.begins_with(Vivify.VivifyPost.SHADOW_PREFIX) \
+		and Vivify.VivifyPost.SHADOW_SETTINGS.has(text.substr(Vivify.VivifyPost.SHADOW_PREFIX.length()))
+
+
+## SetRenderingSettings' shadow settings over the song, each event's keys over the last's.
+func _gather_shadow_settings() -> void:
+	var now := SHADOW_START
+	for event in vivify.events:
+		if event.kind != Vivify.Kind.GLOBAL:
+			continue
+		var changed := false
+		for property in event.properties:
+			if not _is_shadow_setting(property.name) or not property.value is float:
+				continue
+			var key := String(property.name).substr(Vivify.VivifyPost.SHADOW_PREFIX.length())
+			now[Vivify.VivifyPost.SHADOW_SETTINGS.find(key)] = float(property.value)
+			changed = true
+		if changed:
+			var at := _shadow_times.bsearch(event.time, false)
+			_shadow_times.insert(at, event.time)
+			_shadow_settings.insert(at, now)
+
+
+## Whether the map turns shadows on at any time.
+func _shadows_drawn() -> bool:
+	for settings in _shadow_settings:
+		if int(settings.x) != Shadow.Quality.DISABLE and settings.y > 0.0:
+			return true
+	return int(SHADOW_START.x) != Shadow.Quality.DISABLE
+
+
+## The main light's shadow, when the settings at `t` draw shadows and the main light casts them.
+func _play_shadow(t: float) -> void:
+	var at := _shadow_times.bsearch(t, false) - 1
+	var settings := _shadow_settings[at] if at >= 0 else SHADOW_START
+	var cast := _main_sun.get_meta(SUN_SHADOWS, Vector2.ZERO) as Vector2 if _main_sun != null else Vector2.ZERO
+	var kind := int(cast.x)
+	if int(settings.x) == Shadow.Quality.DISABLE or kind == Shadow.Kind.NONE or settings.y <= 0.0 \
+			or _shadow_receivers.is_empty():
+		if _shadow != null:
+			_shadow.turn_off()
+		return
+	if _shadow == null:
+		_shadow = Shadow.new()
+		add_child(_shadow)
+	_shadow.show_shadow(_eye_position(), _main_sun.global_basis.z, settings.y, int(settings.x), kind, cast.y,
+		int(settings.z), int(settings.w) == 1)
 
 
 # --- Point and spot lights ----------------------------------------------------------------------
@@ -949,13 +1089,7 @@ func _make_light_slots() -> void:
 func _play_lamps() -> void:
 	if _lamps.is_empty():
 		return
-	if not _eye_sought and is_inside_tree():
-		_eye_sought = true
-		for node in get_tree().root.find_children("*", "Node3D", true, false):
-			if node.has_method(&"head") and node.has_method(&"pose_head"):
-				_eye = node.call(&"head")
-				break
-	var eye := _eye.global_position if is_instance_valid(_eye) else Vector3.ZERO
+	var eye := _eye_position()
 	_lamp_taken.resize(_lamps.size())
 	_lamp_taken.fill(0)
 	_slot_lamps.fill(-1)
@@ -1163,10 +1297,14 @@ func _list_passes() -> void:
 				_passes.append([m, uniforms, owned])
 				if uniforms.has(LIGHT_COLOR) or uniforms.has(LIGHT_PLACE):
 					_lit.append(m as ShaderMaterial)
+				if uniforms.has(SHADOW_RECEIVER) and int(built.get("queue", 2000)) <= OPAQUE_QUEUES:
+					(m as ShaderMaterial).set_shader_parameter(SHADOW_RECEIVER, 1.0)
+					_shadow_receivers.append(m as ShaderMaterial)
 				for name: StringName in AMBIENT_START:
 					if uniforms.has(name):
 						(m as ShaderMaterial).set_shader_parameter(name, _shaped(AMBIENT_START[name], int(uniforms[name])))
 			m = m.next_pass
+		_add_caster(built)
 	_make_light_slots()
 
 
@@ -1198,7 +1336,7 @@ func _make_channels() -> void:
 				_warn("Vivify: material not in the bundle, its properties not set: " + event.asset)
 				continue
 		for property in event.properties:
-			if property.name == Vivify.VivifyPost.PIXEL_LIGHT_COUNT:
+			if property.name == Vivify.VivifyPost.PIXEL_LIGHT_COUNT or _is_shadow_setting(property.name):
 				continue
 			var key := "%s|%s" % [event.asset if material != null else "*", property.name]
 			var channel: Channel = by_key.get(key)

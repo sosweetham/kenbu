@@ -28,7 +28,7 @@ const CLEARS: Dictionary = {"Skybox": Clear.SKYBOX, "SolidColor": Clear.SOLID_CO
 const DEPTH_MODES: Dictionary = {"None": 0, "Depth": 1, "DepthNormals": 2, "MotionVectors": 4}
 
 ## SetRenderingSettings' renderSettings Kenbu plays, as the Unity globals the translated shaders read
-## (UnityShaderVariables.cginc), and qualitySettings.pixelLightCount, as the global PIXEL_LIGHT_COUNT
+## (UnityShaderVariables.cginc), and qualitySettings.pixelLightCount and SHADOW_SETTINGS, as globals
 ## that game/vivify/scene.gd reads. The rest of renderSettings, qualitySettings and xrSettings have no
 ## counterpart in Kenbu's renderer and are counted as not played.
 const AMBIENT_SKY: Array[StringName] = [&"unity_AmbientSky"]
@@ -45,6 +45,10 @@ const QUALITY_SETTINGS: PackedStringArray = ["anisotropicFiltering", "antiAliasi
 	"realtimeReflectionProbes", "shadowCascades", "shadowDistance", "shadowmaskMode", "shadowNearPlaneOffset",
 	"shadowProjection", "shadowResolution", "shadows", "softParticles"]
 const PIXEL_LIGHT_COUNT: StringName = &"qualitySettings.pixelLightCount"
+## qualitySettings Kenbu plays as the main light's shadow (game/vivify/shadow.gd), each as the global
+## "qualitySettings.<key>". shadowCascades is not: one picture stands for the cascades.
+const SHADOW_SETTINGS: PackedStringArray = ["shadows", "shadowDistance", "shadowResolution", "shadowProjection"]
+const SHADOW_PREFIX: String = "qualitySettings."
 const XR: String = "xrSettings"
 const XR_SETTINGS: PackedStringArray = ["useOcclusionMesh"]
 ## What ambientIntensity scales when the map gives no ambient colour: Beat Saber's scene ambient,
@@ -317,6 +321,8 @@ static func rendering_settings(data: Dictionary, skip: Callable) -> Array[Dictio
 				var value: Variant = (data[category] as Dictionary)[key]
 				if category == QUALITY and key == "pixelLightCount" and (value is float or value is int):
 					out.append({"id": String(PIXEL_LIGHT_COUNT), "type": "Float", "value": float(value)})
+				elif category == QUALITY and SHADOW_SETTINGS.has(key) and (value is float or value is int):
+					out.append({"id": SHADOW_PREFIX + key, "type": "Float", "value": float(value)})
 				elif (QUALITY_SETTINGS if category == QUALITY else XR_SETTINGS).has(key):
 					skip.call("SetRenderingSettings %s.%s" % [category, key])
 	return out

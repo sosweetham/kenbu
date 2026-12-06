@@ -1081,6 +1081,17 @@ impl<'a> Emitter<'a> {
             _ => (2, 4),
         };
         let t = ins.operands[res_op].reg();
+        if self.cx.stage == Stage::Pixel
+            && self.textures.get(&t).is_some_and(|(name, _)| name == builtins::SCREEN_SHADOW_TEXTURE)
+        {
+            // Unity's screen-space shadow mask: Kenbu works the main light's shadow out at the pixel.
+            self.used_builtins.insert(builtins::SCREEN_SHADOW.into());
+            let swz = self.result_swizzle(i, res_op, &comps);
+            let call = format!("vec4({})", builtins::SCREEN_SHADOW);
+            let e = Self::sat(&ins, if swz == "xyzw" { call } else { format!("{call}.{swz}") }, Ty::F);
+            self.store(i, 0, &comps, &e, Ty::F);
+            return;
+        }
         let dim = self.dims.get(&t).copied().unwrap_or(3);
         let n = analysis::coord_count(dim);
         let (tex, flip) = self.texture(t);

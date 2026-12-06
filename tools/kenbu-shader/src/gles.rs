@@ -233,9 +233,8 @@ pub fn translate(vs_code: &str, ps_code: &str, title: &str, colors: &BTreeSet<St
         }
         if ty.starts_with("sampler") {
             // Unity globals no material sets (reflection probes, light cookies) read black, as in
-            // the translation.
-            let global =
-                name.starts_with("unity_") || name.starts_with("_LightTexture") || name.starts_with("_ShadowMap");
+            // the translation; the screen-space shadow mask reads unshadowed.
+            let global = name.starts_with("unity_") || name.starts_with("_LightTexture");
             let default = if global { "hint_default_black" } else { "hint_default_white" };
             let hint = if ty == "sampler3D" { default.to_string() } else { format!("source_color, {default}") };
             let _ = writeln!(out, "uniform {ty} {name} : {hint}, filter_linear_mipmap, repeat_enable;");

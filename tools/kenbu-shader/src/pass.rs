@@ -339,6 +339,10 @@ fn assemble(
     let _ = writeln!(code);
     code.push_str(builtins::HELPERS);
     let _ = writeln!(code);
+    if stages.iter().any(|f| f.builtins.iter().any(|b| builtins::SHADOW_BUILTINS.contains(&b.as_str()))) {
+        code.push_str(builtins::SHADOW_HELPERS);
+        let _ = writeln!(code);
+    }
     code.push_str(&vf.code);
     let _ = writeln!(code);
     if let Some((_, f)) = domain {

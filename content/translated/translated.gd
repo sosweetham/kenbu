@@ -222,6 +222,7 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var queue := _queue(entry, String(t.get("queue", "")))
 	var first := int(found.get("priority", priority(queue)))
 	var headers: Array[Dictionary] = []
+	var caster_pass: ShaderMaterial = null
 	for k in passes.size():
 		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
 		var header := header_for(state)
@@ -233,6 +234,8 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	# Unity draws object by object: Godot would draw every object's prepass before any blended pass,
 	# so a nearer prepass would hide farther objects' blended passes where the blend is see-through.
 	# Godot's own alpha prepass on the blended pass stands for it (opaque pixels write depth).
+	# The prepass stays as the material's caster in the light's view (`caster_header`).
+	var caster := -1
 	for k in range(passes.size() - 1):
 		var next := headers[k + 1]
 		if bool(headers[k].depth_only) and bool(headers[k].zwrite) and not is_light_pass(passes[k + 1]) \
@@ -240,7 +243,11 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 			var modes: PackedStringArray = next.modes
 			modes.append("depth_prepass_alpha")
 			next["modes"] = modes
-			headers[k] = {}
+			if caster < 0:
+				caster = k
+				headers[k] = caster_header(headers[k])
+			else:
+				headers[k] = {}
 	for k in passes.size():
 		var p: Dictionary = passes[k]
 		var header := headers[k]
@@ -252,6 +259,9 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		var mat := ShaderMaterial.new()
 		var samplers := _fill(mat, p.get("uniforms", []), entry, textures, texture_info)
 		mat.shader = Shaders.shader(complete(source, header, samplers))
+		if k == caster:
+			caster_pass = mat
+			continue
 		if queue >= 2501 or bool(header.blended):
 			mat.render_priority = clampi(first + k, Material.RENDER_PRIORITY_MIN, Material.RENDER_PRIORITY_MAX)
 		for u: Variant in p.get("uniforms", []):
@@ -280,6 +290,7 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		"uniforms": uniforms,
 		"unsupported": unsupported,
 		"light_passes": light_passes,
+		"caster": caster_pass,
 	}
 
 
@@ -385,6 +396,19 @@ static func header_for(state: Dictionary) -> Dictionary:
 		"zwrite": zwrite}
 
 
+## A depth prepass drawn only by the light camera of game/vivify/shadow.gd (the one orthographic
+## camera), opaque, so the light's depth takes the material's shape as its own pass writes it: Unity's
+## shadow maps take the depth a material's passes write.
+static func caster_header(prepass: Dictionary) -> Dictionary:
+	var modes: PackedStringArray = ["unshaded", "fog_disabled", "depth_draw_always"]
+	for mode: String in prepass.get("modes", PackedStringArray()):
+		if mode.begins_with("cull_"):
+			modes.append(mode)
+	return {"modes": modes, "defines": PackedStringArray(["#define KENBU_OPAQUE", "#define KENBU_NO_GLOW",
+		"#define KENBU_ALPHA(c) 1.0"]), "blended": false, "stencil": "", "depth_only": true, "zwrite": true,
+		"light_view_only": true}
+
+
 ## Godot's stencil_mode line for a Unity stencil state ("" when the pass does not use the stencil).
 ## Unity tests `ref <comp> buffer` (CompareFunction: 1 Never ... 8 Always) and on a pass, or on a
 ## depth failure, may write the reference (StencilOp 2 Replace); Godot's modes are those: read with a
@@ -440,6 +464,11 @@ static func complete(source: String, header: Dictionary, samplers: Dictionary) -
 			if not defines_done:
 				out.append_array(header.defines)
 				defines_done = true
+		elif line.begins_with("\tPOSITION = ") and bool(header.get("light_view_only", false)):
+			out.append(line)
+			out.append("\tif (PROJECTION_MATRIX[3][3] < 0.5) {")
+			out.append("\t\tPOSITION = vec4(2.0, 2.0, 2.0, 1.0);")
+			out.append("\t}")
 		elif line.begins_with("const float GLOW_ENERGY"):
 			out.append("const float GLOW_ENERGY = %s;" % str(header.get("glow_energy", Shaders.GLOW_ENERGY)))
 		elif line.begins_with("const float GLOW_WHITEN"):

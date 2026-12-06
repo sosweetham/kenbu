@@ -249,6 +249,7 @@ fn translate_pass(
         enabled.insert("DIRECTIONAL".into());
         enabled.insert("LIGHTPROBE_SH".into());
         enabled.insert("VERTEXLIGHT_ON".into());
+        enabled.insert("SHADOWS_SCREEN".into());
     }
     if !light.is_empty() {
         enabled.insert(light.into());

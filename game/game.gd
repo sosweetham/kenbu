@@ -251,6 +251,8 @@ func _build_hud() -> void:
 	_play_frame.lane.add_child(_hud)
 	# Without notes there is nothing to score: the play is a light show to watch.
 	_hud.setup(_eye_height, _looks.wall_color, _length, _max_score > 0)
+	if vivify != null and is_instance_valid(vivify) and int(vivify.call(&"instance_count")) > 0:
+		_hud.draw_over_scenery(true)
 	# A preview plays to the end whatever happens.
 	var no_fail := bool(_options.get("no_fail", false)) or _autoplay != null
 	_score = Score.new(_perfect, no_fail)
