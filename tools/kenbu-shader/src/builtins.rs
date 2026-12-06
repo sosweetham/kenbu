@@ -179,8 +179,9 @@ float kenbu_screen_shadow(mat4 inv_view, vec3 view_position, vec3 view_normal) {
 		return 1.0;
 	}
 	vec3 world = (inv_view * vec4(view_position, 1.0)).xyz;
-	// The collector's fade (Internal-ScreenSpaceShadows UnityComputeShadowFadeDistance): by the distance
-	// from the fade centre (StableFit) or by view depth (CloseFit), gone at shadowDistance.
+	// Past shadowDistance (by the distance from the fade centre for StableFit, by view depth for
+	// CloseFit) the forward pass's own fade (UnityComputeForwardShadows) is whole and reads the mask as
+	// lit: skip the taps. The mask itself is not faded; the forward pass fades it once.
 	vec3 centre = vec3(kenbu_shadow_fade.x, kenbu_shadow_fade.y, -kenbu_shadow_fade.z);
 	float reach_out = kenbu_shadow_fade.w > 0.5 ? distance(world, centre) : -view_position.z;
 	float fade = clamp(reach_out * kenbu_shadow_data.z + kenbu_shadow_data.w, 0.0, 1.0);
@@ -228,7 +229,7 @@ float kenbu_screen_shadow(mat4 inv_view, vec3 view_position, vec3 view_normal) {
 		float d = kenbu_shadow_tap(base + ivec2(1, 1), size, depth);
 		lit = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 	}
-	return clamp(mix(kenbu_shadow_data.x, 1.0, lit) + fade, 0.0, 1.0);
+	return mix(kenbu_shadow_data.x, 1.0, lit);
 }
 ";
 

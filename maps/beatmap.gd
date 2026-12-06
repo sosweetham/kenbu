@@ -208,7 +208,7 @@ class Noodle:
 	const NO_BAD_SABER: int = 8
 	const SIZED_HEIGHT: int = 16           # a wall whose `size` gives the height: not capped
 	const WORLD_ROTATED: int = 32          # `worldRotation` / v2 `_rotation` given
-	const NO_GRAVITY: int = 64             # v3 disableNoteGravity, v2 _disableNoteGravity (notes, bombs, chains)
+	const NO_GRAVITY: int = 64             # v3 disableNoteGravity, v2 _disableNoteGravity (notes, bombs, chains); not played
 	var flags: int = 0
 	## Replaces the lane rotation (NoteInitNoodlifier.cs sets the jump's world rotation; ObstacleInitNoodlifier.cs
 	## GetWorldRotation returns it instead).

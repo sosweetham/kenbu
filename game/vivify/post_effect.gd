@@ -138,8 +138,8 @@ class Plan:
 	## Global texture name -> [camera id, false for its picture or true for its depth].
 	var camera_names: Dictionary = {}
 	var time: float = 0.0
-	## Screen texture id -> its textures per eye (Array[RID], one on the desktop), for the main thread
-	## to show to materials.
+	## Screen texture id -> its left and right eye's textures (Array[RID] of two, the same one twice on
+	## the desktop), a copy for the main thread to show to materials.
 	var exposed: Dictionary = {}
 	var programs: Array[Program] = []
 
@@ -247,7 +247,20 @@ func _post(buffers: RenderSceneBuffersRD, scene: RenderSceneData) -> void:
 			_copy(main, color, true, 1.0 / scale, true, scene_image)
 		if exposes:
 			for id: String in declared:
-				plan.exposed[id] = declared[id]["rids"]
+				_expose(id, declared[id]["rids"])
+
+
+## Publishes screen texture `id`'s textures as the left and right eye's (the desktop's one serves
+## both), in a pair of its own: the render thread grows and frees `rids` as it goes.
+func _expose(id: String, rids: Array[RID]) -> void:
+	if rids.is_empty():
+		return
+	if not plan.exposed.has(id):
+		var made: Array[RID] = [RID(), RID()]
+		plan.exposed[id] = made
+	var pair: Array[RID] = plan.exposed[id]
+	pair[0] = rids[0]
+	pair[1] = rids[mini(1, rids.size() - 1)]
 
 
 func _has_stereo_target() -> bool:
@@ -495,7 +508,7 @@ func _uniform_set(program: Program, source: RID, view: int) -> RID:
 			Feed.DEPTH:
 				texture = _current["depth"]
 			Feed.NAMED:
-				texture = _named(String(s.name), declared, view)
+				texture = _named(String(s.id), declared, view)
 		if not texture.is_valid():
 			texture = s.texture if (s.texture as RID).is_valid() else (_black if String(s.hints).contains("black") else _white)
 		# A RenderTexture is sampled with its own filterMode (CreateScreenTexture's), whatever the
@@ -506,7 +519,7 @@ func _uniform_set(program: Program, source: RID, view: int) -> RID:
 			Feed.SOURCE:
 				filter = int(_current.get("source_filter", -1))
 			Feed.NAMED:
-				filter = _filter_of(String(s.name))
+				filter = _filter_of(String(s.id))
 		if filter >= 0:
 			linear = filter != VivifyPost.Filter.POINT
 		var u := program.uniforms[k + 2]

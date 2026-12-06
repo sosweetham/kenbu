@@ -1,6 +1,6 @@
 [package]
 name = "kenbu-shader"
-version = "1.6.2"
+version = "1.6.3"
 edition = "2024"
 publish = false
 description = "Translates the compiled shaders in BeatMods (ModelSaber) Unity AssetBundles into Godot shaders for Kenbu"

@@ -563,10 +563,12 @@ fn global_textures_are_read_per_eye() {
 }
 
 #[test]
-fn the_shadow_mask_fades_out_by_the_shadow_distance() {
-    // Unity's collector adds UnityComputeShadowFade: the mask is lit beyond shadowDistance.
+fn the_shadow_mask_is_faded_once_by_the_forward_pass() {
+    // The compiled ForwardBase passes fade the mask themselves (UnityComputeForwardShadows), so the
+    // mask is the collected shadow alone; past shadowDistance its taps are skipped.
     let h = builtins::SHADOW_HELPERS;
     assert!(h.contains("distance(world, centre)") && h.contains("-view_position.z"), "{h}");
     assert!(h.contains("clamp(reach_out * kenbu_shadow_data.z + kenbu_shadow_data.w, 0.0, 1.0)"), "{h}");
-    assert!(h.contains("return clamp(mix(kenbu_shadow_data.x, 1.0, lit) + fade, 0.0, 1.0);"), "{h}");
+    assert!(h.contains("if (fade >= 1.0) {\n\t\treturn 1.0;"), "{h}");
+    assert!(h.contains("return mix(kenbu_shadow_data.x, 1.0, lit);") && !h.contains("+ fade"), "{h}");
 }

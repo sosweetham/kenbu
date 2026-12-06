@@ -335,6 +335,33 @@ void fragment() {
 	var eye := BlitShader.convert(eye_code)
 	_expect(bool(eye.get("ok", false)) and String(eye.get("fragment", "")).contains("(int(kb_clock.y) == 1 ? 1.0 : 0.0)"),
 		"a blit's eye test becomes the drawn view's")
+	# A global's right-eye twin (emit.rs per_eye) is fed as its global, which a blit binds per view: a
+	# declared screen texture's, and the image's for a _MainTex the shader's Properties leave out.
+	var twin_code := code.replace("#define KENBU_GLOW(c) (c).a", "#define KENBU_GLOW(c) (c).a\n#define KENBU_MIRROR_Z mat4(1.0)\n#define KENBU_NO_GLOW")
+	twin_code = twin_code.replace("uniform float _Warmth",
+		"uniform sampler2D _MainTex_kenbu_eye1;\nuniform sampler2D _R;\nuniform sampler2D _R_kenbu_eye1;\nuniform float _Warmth")
+	twin_code = twin_code.replace("	o0 = texture(_MainTex, v0.xy) * _Warmth;",
+		"	o0 = (unity_StereoEyeIndex == 1 ? texture(_MainTex_kenbu_eye1, v0.xy) : texture(_MainTex, v0.xy)) * _Warmth;\n"
+		+ "	o0 += (unity_StereoEyeIndex == 1 ? texture(_R_kenbu_eye1, v0.xy) : texture(_R, v0.xy));")
+	twin_code = twin_code.replace("void kenbu_fs(in vec4 v0, out vec4 o0) {",
+		"void kenbu_fs(in int unity_StereoEyeIndex, in vec4 v0, out vec4 o0) {")
+	twin_code = twin_code.replace("	kenbu_fs(v0, o0);",
+		"	int unity_StereoEyeIndex = int(VIEW_INDEX);\n	kenbu_fs(unity_StereoEyeIndex, v0, o0);")
+	var twin_material := ShaderMaterial.new()
+	twin_material.shader = Shader.new()
+	twin_material.shader.code = twin_code
+	var uniforms := [{"name": "_MainTex", "role": "global"}, {"name": "_MainTex_kenbu_eye1", "role": "global"},
+		{"name": "_R", "role": "global"}, {"name": "_R_kenbu_eye1", "role": "global"}]
+	var twin_program := Post.program_for(twin_material, uniforms, {}, PackedStringArray(["_R"]))
+	_expect(not twin_program.failed, "a pass with twins converts: " + twin_program.error)
+	var feeds := {}
+	for s: Dictionary in twin_program.samplers:
+		feeds[String(s.name)] = [int(s.feed), String(s.id)]
+	_expect_eq("the right eye's screen texture is the declared one", feeds.get("_R_kenbu_eye1"),
+		[PostEffect.Feed.NAMED, "_R"])
+	_expect_eq("the left eye's too", feeds.get("_R"), [PostEffect.Feed.NAMED, "_R"])
+	_expect_eq("the right eye's _MainTex is the image", feeds.get("_MainTex_kenbu_eye1"),
+		[PostEffect.Feed.SOURCE, "_MainTex"])
 
 
 ## What runs when (ApplyPostProcessing, RenderImage's order), screen textures' lives, camera properties
@@ -394,10 +421,11 @@ func _check_post_plan() -> void:
 	# Shader.SetGlobalTexture of a texture drawn per eye: each eye's materials read their own (the right
 	# eye through the translation's twin, emit.rs per_eye); one picture (the desktop) serves both.
 	var eyes: Array[RID] = [rid_from_int64(7), rid_from_int64(8)]
-	post.plan.exposed["_R"] = eyes
+	post._effect._expose("_R", eyes)
+	_expect(not is_same(post.plan.exposed["_R"], eyes), "the render thread publishes a copy of its textures")
 	_expect(post._eye_texture("_R", 0) == eyes[0] and post._eye_texture("_R", 1) == eyes[1],
 		"each eye reads its own screen texture")
-	post.plan.exposed["_R"] = [eyes[0]] as Array[RID]
+	post._effect._expose("_R", [eyes[0]] as Array[RID])
 	_expect(post._eye_texture("_R", 1) == eyes[0], "one picture serves both eyes")
 	post.plan.cameras["Cam"] = {"color": [eyes[1], eyes[0]] as Array[RID], "depth": [] as Array[RID]}
 	post.plan.camera_names["_CamTex"] = ["Cam", false]

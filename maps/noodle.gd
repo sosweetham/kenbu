@@ -8,8 +8,8 @@
 ## NoodleObjectData's keys in source order, then NoodleBaseNoteData's and NoodleNoteData's (bombs are note data),
 ## NoodleObstacleData's or NoodleSliderData's, each inside its own try, so a value one of them cannot read ends that
 ## one with a counted problem and keeps what it read before. Values convert as CustomJSONData converts them
-## (CustomData.TryGet, Convert.ToSingle). Keys whose motion Kenbu does not have (look, flip) are read and counted in
-## the warnings.
+## (CustomData.TryGet, Convert.ToSingle). Keys whose motion Kenbu does not have (gravity, look, flip) are read and
+## counted in the warnings; disableNoteGravity is also kept as a flag.
 extends RefCounted
 
 const Beatmap = preload("res://maps/beatmap.gd")
@@ -50,8 +50,10 @@ const BAD_CUT_KEYS: PackedStringArray = ["disableBadCutDirection", "disableBadCu
 const BAD_CUT_FLAGS: PackedInt32Array = [
 	Beatmap.Noodle.NO_BAD_DIRECTION, Beatmap.Noodle.NO_BAD_SPEED, Beatmap.Noodle.NO_BAD_SABER,
 ]
-const UNPLAYED_V2: PackedStringArray = ["_disableNoteLook"]
-const UNPLAYED_V3: PackedStringArray = ["disableNoteLook"]
+## Kenbu flies every note at its rest height: neither the game's rise nor disableNoteGravity's shorter rise
+## from the note's own row (Heck SpawnDataManager.cs) is played.
+const UNPLAYED_V2: PackedStringArray = ["_disableNoteGravity", "_disableNoteLook"]
+const UNPLAYED_V3: PackedStringArray = ["disableNoteGravity", "disableNoteLook"]
 ## Path (animation) properties per version, as Beatmap.Path (NoodleExtensions Plugin.cs; the colour is Chroma's).
 const PATHS_V2: Dictionary = {
 	"_position": Beatmap.Path.OFFSET_POSITION, "_rotation": Beatmap.Path.OFFSET_WORLD_ROTATION,
@@ -354,8 +356,8 @@ func _read_object_data(custom: Dictionary) -> void:
 		_noodle().spawn_offset = value
 
 
-## NoodleBaseNoteData (CustomDataTypes.cs L80-95): v3's bad-cut flags, then gravity, then look, whose motion Kenbu
-## does not have.
+## NoodleBaseNoteData (CustomDataTypes.cs L80-95): v3's bad-cut flags, then gravity (kept as a flag) and look, whose
+## motion Kenbu does not have.
 func _read_base_note_data(custom: Dictionary) -> void:
 	if not v2:
 		for i in BAD_CUT_KEYS.size():

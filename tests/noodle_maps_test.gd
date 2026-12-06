@@ -328,7 +328,7 @@ func _check_noodle_v3(folder: String) -> void:
 		and _same_quaternion(notes[3].noodle.world_rotation, Points.unity_euler(Vector3(0, 45, 0))),
 		"v3 a bad coordinates value keeps the place vanilla and the worldRotation read before it")
 	_expect(notes[4].noodle != null and notes[4].noodle.flags == Beatmap.Noodle.NO_GRAVITY
-		and notes[4].noodle.paths.is_empty(), "v3 disableNoteGravity is read, look and flip are counted, an undefined path name reads as none")
+		and notes[4].noodle.paths.is_empty(), "v3 disableNoteGravity is read and counted, look and flip are counted, an undefined path name reads as none")
 	_expect(notes[5].noodle == null, "v3 a worldRotation of two numbers drops the object's Noodle data")
 	_expect(notes[6].x == 1.5 and notes[7].x == 2.25 and notes[7].y == 1.0 and notes[7].chain_head,
 		"v3: the chain's head is found at its converted place")
@@ -398,7 +398,7 @@ func _check_noodle_v3(folder: String) -> void:
 	else:
 		_fail("v3: %d track events" % events.size())
 	_expect(beatmap.environment.is_empty() and beatmap.materials.is_empty(), "v3 without Chroma: no environment")
-	for warning: String in ["Noodle Extensions data Kenbu does not play: disableNoteLook (1), flip (1)",
+	for warning: String in ["Noodle Extensions data Kenbu does not play: disableNoteGravity (1), disableNoteLook (1), flip (1)",
 			"AssignPlayerToTrack target Head (1)", "AssignPlayerToTrack with an unknown target \"Feet\", skipped",
 			"colorNotes: bad \"coordinates\", the object's Noodle Extensions keys read after it ignored (1)",
 			"colorNotes: bad \"worldRotation\", the object's Noodle Extensions keys read after it ignored (1)",
@@ -535,7 +535,7 @@ func _check_noodle_v2(folder: String) -> void:
 	var free := beatmap.notes.filter(func(n: Beatmap.Note) -> bool:
 		return n.noodle != null and n.noodle.flags & Beatmap.Noodle.NO_GRAVITY != 0)
 	_expect(free.size() == 1 and is_equal_approx(free[0].beat, 6.0), "v2 _disableNoteGravity is read")
-	for warning: String in ["Noodle Extensions data Kenbu does not play: _flip (1)",
+	for warning: String in ["Noodle Extensions data Kenbu does not play: _disableNoteGravity (1), _flip (1)",
 			"unknown custom data ignored on notes: _scale (1), _animation._time (1)"]:
 		_expect(_has_warning(beatmap, warning), "noodle v2: no warning \"%s\" in %s" % [warning, beatmap.warnings])
 	beatmap = _load(song, "Lawless", "Hard")

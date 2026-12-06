@@ -226,8 +226,9 @@ Read as Noodle Extensions and the base game read them (Heck at 3bbcaf67, MIT; th
   one with a counted problem and keeps what it read before. Values convert as CustomJSONData does (a
   number is a flag, a null rotation entry is 0, `true` and numbers written as text convert);
   `disableNoteGravity` (v2 `_disableNoteGravity`) sets `Noodle.NO_GRAVITY` (a chain's links take
-  it), which Kenbu's flight already plays (its notes start at their own height); `disableNoteLook`
-  and `flip` are read and counted, as Kenbu's notes have no look or flip motion.
+  it) and is counted as not played: Heck starts such a note at its own row's height and still raises
+  it to its jump height, a shorter rise Kenbu does not fly; `disableNoteLook` and `flip` are read and
+  counted, as Kenbu's notes have no gravity, look or flip motion.
 - Fakes (v3 `fakeColorNotes`, `fakeBombNotes`, `fakeObstacles`, `fakeBurstSliders`; v2 `_fake`, true
   or a number other than 0) go into `fake_notes`, `fake_bombs`, `fake_obstacles` and
   `fake_chain_links` with all their data; `fake_count` still counts them and they never count,
@@ -420,8 +421,8 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
 - **Lane yaw** (`lane_target`, `lane_yaw`, `lane_times`, `lane_targets`, `headings`): see "Rotation and
   the play frame".
 - Not reproduced: the game's gravity rise, the note's turn towards the player, `flip`, the move-in.
-  Every note, bomb and link flies at its rest height, as `disableNoteGravity` (`Noodle.NO_GRAVITY`)
-  asks of the start row.
+  Every note, bomb and link flies at its rest height, with or without `disableNoteGravity`
+  (`Noodle.NO_GRAVITY`, whose shorter rise from the note's own row is not played either).
 
 ## Gameplay (`game/`)
 
@@ -1362,6 +1363,7 @@ redistributes nothing.
   each eye its own: kenbu-shader gives every 2D global texture but Unity's own (`unity_*`, the lights'
   falloff, the shadow mask) a right-eye twin `<name>_kenbu_eye1`, read where VIEW_INDEX is 1
   (emit.rs `per_eye`), and post.gd sets both (`_eye_texture`; the desktop's one picture serves both).
+  In a blit program the twin is fed as its global (`program_for`): the blit binds each view's own.
   SetCameraProperty: depthTextureMode asks Godot for its depth copy (an invisible triangle whose
   material reads it), clearFlags/backgroundColor set the world's
   background, culling puts the tracks' prefab instances on a spare layer (16-18) the culling camera
@@ -1397,9 +1399,10 @@ redistributes nothing.
   ForwardBase pass's SHADOWS_SCREEN variant and stands its `_ShadowMapTexture` sample (Unity's
   screen-space mask) in with `kenbu_screen_shadow`, worked out at the pixel from project.godot's shader
   globals (`kenbu_shadow_*`): a normal offset, a slope-scaled depth bias and a 2 x 2 (hard) or 4 x 4
-  tent (soft) filter, lerp(_LightShadowData.x, 1, lit) as Unity collects it, faded out over the last
-  fifth of shadowDistance from the eyes (StableFit) or in view depth (CloseFit), as the collector's
-  UnityComputeShadowFade does. Only passes of opaque queues receive (`kenbu_shadow_receiver`), as
+  tent (soft) filter, lerp(_LightShadowData.x, 1, lit) as Unity collects it. The mask is not faded:
+  the compiled pass fades it out over the last fifth of shadowDistance itself
+  (UnityComputeForwardShadows, from `_LightShadowData` and `unity_ShadowFadeCenterAndType`), and the
+  mask skips its taps past shadowDistance, where that fade is whole. Only passes of opaque queues receive (`kenbu_shadow_receiver`), as
   Unity's screen-space shadows reach no transparent
   queue. Casters are what writes depth in the light's view, with the passes' own vertex programs and
   discards (not their ShadowCaster passes); a transparent material's depth prepass, which Kenbu

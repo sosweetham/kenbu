@@ -272,7 +272,8 @@ func _play_textures(t: float) -> void:
 
 
 ## Shows the screen textures and second cameras' pictures to the materials that read them, as
-## Shader.SetGlobalTexture does: the headset's first eye (or the desktop's picture).
+## Shader.SetGlobalTexture does: each eye's texture goes to the global and to its right-eye twin, and
+## the desktop's one picture serves both.
 func _show_textures() -> void:
 	if _readers.is_empty():
 		return
@@ -287,17 +288,17 @@ func _show_textures() -> void:
 ## camera's picture or depth, drawn per eye on the headset; the one picture of the desktop serves both.
 ## Call with plan.mutex held.
 func _eye_texture(name: String, eye: int) -> RID:
-	var eyes: Array = []
 	if plan.exposed.has(name):
-		eyes = plan.exposed[name]
-	elif plan.camera_names.has(name):
+		var exposed: Array[RID] = plan.exposed[name]
+		return exposed[eye]
+	if plan.camera_names.has(name):
 		var pair: Array = plan.camera_names[name]
 		var camera: Variant = plan.cameras.get(pair[0])
 		if camera != null:
-			eyes = camera["depth"] if bool(pair[1]) else camera["color"]
-	if eyes.is_empty():
-		return RID()
-	return eyes[mini(eye, eyes.size() - 1)]
+			var eyes: Array = camera["depth"] if bool(pair[1]) else camera["color"]
+			if not eyes.is_empty():
+				return eyes[mini(eye, eyes.size() - 1)]
+	return RID()
 
 
 ## Shows texture `rid` as parameter `parameter` of `name`'s readers: a material's global texture, or
@@ -389,16 +390,20 @@ static func program_for(material: ShaderMaterial, uniforms: Array, state: Varian
 	program.set_meta(&"defaults", defaults)
 	for s: Dictionary in converted.samplers:
 		var sampler := s.duplicate()
-		var role: String = roles.get(s.name, "")
+		# A right-eye twin (kenbu-shader's per_eye) is fed as its global: a blit binds each eye's
+		# texture itself, and the shader picks the twin where VIEW_INDEX is 1.
+		var id := String(s.name).trim_suffix(EYE1_SUFFIX)
+		var role: String = roles.get(id, "")
 		var hints: String = s.hints
 		var feed := PostEffect.Feed.TEXTURE
-		if s.name == "_MainTex" or role == "screen":
+		if id == "_MainTex" or role == "screen":
 			feed = PostEffect.Feed.SOURCE
 		elif role == "depth":
 			feed = PostEffect.Feed.DEPTH
-		elif names.has(String(s.name)):
+		elif names.has(id):
 			feed = PostEffect.Feed.NAMED
 		sampler["feed"] = feed
+		sampler["id"] = id
 		sampler["filter"] = not hints.contains("filter_nearest")
 		sampler["repeat"] = hints.contains("repeat_enable") and feed == PostEffect.Feed.TEXTURE
 		sampler["mipmaps"] = hints.contains("mipmap") and feed == PostEffect.Feed.TEXTURE
