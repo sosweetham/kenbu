@@ -38,6 +38,9 @@ const TRANSFORM_WIDTH: int = 10
 const LINEAR: PackedInt32Array = [0, 1, 2, 7, 8, 9]
 ## Transitions taken in one advance at most, against a machine that loops without time passing.
 const MAX_STEPS: int = 256
+## Shared read-only defaults: the per-frame paths read the controller's data without allocating.
+const NONE: Array = []
+const NO_STATE: Dictionary = {}
 
 
 ## The clips and controllers of one model, decoded once and shared by every copy.
@@ -155,6 +158,11 @@ var _shown: PackedFloat32Array = PackedFloat32Array()
 var _nodes: Array[Node] = []
 var _materials: Dictionary = {}
 var _parameters: Dictionary = {}
+## Per MATERIAL target: the uniform its name addresses and the component (0-3) it writes.
+var _material_names: Array[StringName] = []
+var _material_lanes: PackedInt32Array = PackedInt32Array()
+## `_refresh_active`'s renderers -> shown, reused.
+var _seen: Dictionary = {}
 var _time: float = 0.0
 
 
@@ -436,8 +444,15 @@ func _bind(t: Template, copy: Node3D, adopt: Callable) -> void:
 		for k in mini(materials.size(), instance.mesh.get_surface_count()):
 			instance.set_surface_override_material(k, materials[k])
 	var owned: Dictionary = {}
+	_material_names.resize(t.kinds.size())
+	_material_lanes.resize(t.kinds.size())
 	for i in t.kinds.size():
 		var kind := t.kinds[i]
+		if kind == Kind.MATERIAL:
+			var name := String(t.names[i])
+			var component := name.get_slice(".", 1)
+			_material_names[i] = StringName(name.get_slice(".", 0))
+			_material_lanes[i] = "xyzw".find(component) if "xyzw".contains(component) else "rgba".find(component)
 		if kind == Kind.ACTIVE:
 			var list: Array = []
 			for entry: Array in t.active_renderers[i]:
@@ -539,12 +554,12 @@ func apply() -> void:
 
 
 func _state(layer: Layer, index: int) -> Dictionary:
-	var states: Array = layer.machine.get("states", [])
-	return states[index] if index >= 0 and index < states.size() else {}
+	var states: Array = layer.machine.get("states", NONE)
+	return states[index] if index >= 0 and index < states.size() else NO_STATE
 
 
 func _clip(state: Dictionary, k: int) -> Clip:
-	var clips: Array = state.get("clips", [])
+	var clips: Array = state.get("clips", NONE)
 	if k >= clips.size() or clips[k] == null:
 		return null
 	return template.library.clip(int(clips[k]))
@@ -569,13 +584,13 @@ func _speed(state: Dictionary) -> float:
 func _enter(layer: Layer, destination: int) -> int:
 	var hops := 0
 	while destination >= SELECTOR and hops < 8:
-		var selectors: Array = layer.machine.get("selectors", [])
+		var selectors: Array = layer.machine.get("selectors", NONE)
 		var s := destination - SELECTOR
 		if s >= selectors.size():
 			return -1
 		var next := -1
-		for option: Dictionary in (selectors[s] as Dictionary).get("options", []):
-			if _holds(option.get("conditions", []), false):
+		for option: Dictionary in (selectors[s] as Dictionary).get("options", NONE):
+			if _holds(option.get("conditions", NONE), false):
 				next = int(option.get("to", -1))
 				break
 		destination = next
@@ -636,10 +651,10 @@ func _advance_layer(layer: Layer, dt: float) -> void:
 			continue
 		var length := _length(state)
 		var best := INF
-		var chosen: Dictionary = {}
+		var chosen: Dictionary = NO_STATE
 		if speed > 0.0:
-			for tr: Dictionary in state.get("transitions", []):
-				if not bool(tr.get("has_exit_time", false)) or not _holds(tr.get("conditions", []), false):
+			for tr: Dictionary in state.get("transitions", NONE):
+				if not bool(tr.get("has_exit_time", false)) or not _holds(tr.get("conditions", NONE), false):
 					continue
 				var wait := (_exit_at(layer.time / length, float(tr.get("exit_time", 1.0))) - layer.time / length) * length / speed
 				if wait < best:
@@ -650,7 +665,7 @@ func _advance_layer(layer: Layer, dt: float) -> void:
 			return
 		layer.time += best * speed
 		dt -= best
-		_holds(chosen.get("conditions", []), true)
+		_holds(chosen.get("conditions", NONE), true)
 		_start(layer, chosen, state)
 
 
@@ -667,8 +682,8 @@ static func _exit_at(n: float, exit: float) -> float:
 
 ## A transition whose conditions hold now without an exit time: Any State's first, then the state's.
 func _instant(layer: Layer, state: Dictionary) -> Dictionary:
-	for tr: Dictionary in layer.machine.get("any", []):
-		var conditions: Array = tr.get("conditions", [])
+	for tr: Dictionary in layer.machine.get("any", NONE):
+		var conditions: Array = tr.get("conditions", NONE)
 		if conditions.is_empty() and not bool(tr.get("has_exit_time", false)):
 			continue
 		if bool(tr.get("has_exit_time", false)):
@@ -677,13 +692,13 @@ func _instant(layer: Layer, state: Dictionary) -> Dictionary:
 			continue
 		if _holds(conditions, true):
 			return tr
-	for tr: Dictionary in state.get("transitions", []):
-		var conditions: Array = tr.get("conditions", [])
+	for tr: Dictionary in state.get("transitions", NONE):
+		var conditions: Array = tr.get("conditions", NONE)
 		if bool(tr.get("has_exit_time", false)) or conditions.is_empty():
 			continue
 		if _holds(conditions, true):
 			return tr
-	return {}
+	return NO_STATE
 
 
 func _start(layer: Layer, tr: Dictionary, from: Dictionary) -> void:
@@ -711,11 +726,11 @@ func _sample_state(_layer: Layer, index: int, t: float, weight: float, first: bo
 	if weight <= 0.0:
 		return
 	var state := _state(_layer, index)
-	var clips: Array = state.get("clips", [])
+	var clips: Array = state.get("clips", NONE)
 	if clips.size() <= 1 or state.get("blend") == null:
 		_sample_clip(_clip(state, 0), t, weight, first)
 		return
-	var thresholds: Array = state.get("thresholds", [])
+	var thresholds: Array = state.get("thresholds", NONE)
 	var x := float(_parameters.get(int(state.get("blend", 0)), 0.0))
 	var lo := 0
 	var hi := 0
@@ -734,7 +749,7 @@ func _sample_state(_layer: Layer, index: int, t: float, weight: float, first: bo
 func _sample_clip(clip: Clip, t: float, weight: float, first: bool) -> void:
 	if clip == null or weight <= 0.0:
 		return
-	var writes: Array = template.bindings.get(clip.asset, [])
+	var writes: Array = template.bindings.get(clip.asset, NONE)
 	var at := t
 	if clip.length > 0.0:
 		at = fposmod(t, clip.length) if clip.looping else clampf(t, 0.0, clip.length)
@@ -880,7 +895,8 @@ func _write() -> void:
 ## GameObject activity: a renderer draws while every bound GameObject above it is active and its
 ## other ancestors were.
 func _refresh_active() -> void:
-	var seen: Dictionary = {}
+	var seen := _seen
+	seen.clear()
 	for target in template.kinds.size():
 		if template.kinds[target] != Kind.ACTIVE:
 			continue
@@ -897,14 +913,12 @@ func _refresh_active() -> void:
 
 
 func _write_material(target: int, v: float) -> void:
-	var name := String(template.names[target])
-	var property := StringName(name.get_slice(".", 0))
-	var component := name.get_slice(".", 1)
-	for m: Variant in _materials.get(target, []):
+	var property := _material_names[target]
+	var index := _material_lanes[target]
+	for m: Variant in _materials.get(target, NONE):
 		if not m is ShaderMaterial:
 			continue
 		var current: Variant = (m as ShaderMaterial).get_shader_parameter(property)
-		var index := "xyzw".find(component) if "xyzw".contains(component) else "rgba".find(component)
 		var value: Variant = v
 		if current is Color:
 			var c: Color = current

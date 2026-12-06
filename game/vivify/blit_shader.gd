@@ -44,6 +44,8 @@ const BUILTINS: Dictionary = {
 	"SCREEN_UV": "kb_screen_uv",
 	"FRONT_FACING": "true",
 	"VIEW_INDEX": "int(kb_clock.y)",
+	"VIEW_MONO_LEFT": "0",
+	"VIEW_RIGHT": "1",
 	"VERTEX_ID": "gl_VertexIndex",
 	"INSTANCE_ID": "gl_InstanceIndex",
 	"POSITION": "kb_position",
@@ -269,17 +271,16 @@ static func _element(value: Variant, k: int) -> Variant:
 
 
 static func _encode_one(bytes: PackedByteArray, at: int, type: String, value: Variant, color: bool) -> void:
-	var lanes := _lanes(value)
 	if color and value is Color:
-		var c := (value as Color).srgb_to_linear()
-		lanes = PackedFloat32Array([c.r, c.g, c.b, c.a])
+		value = (value as Color).srgb_to_linear()
+	var width := _width(type)
 	match type:
 		"int", "ivec2", "ivec3", "ivec4", "bool", "bvec2", "bvec3", "bvec4":
-			for j in _width(type):
-				bytes.encode_s32(at + j * 4, int(lanes[j]) if j < lanes.size() else 0)
+			for j in width:
+				bytes.encode_s32(at + j * 4, int(_lane(value, j)))
 		"uint", "uvec2", "uvec3", "uvec4":
-			for j in _width(type):
-				bytes.encode_u32(at + j * 4, maxi(int(lanes[j]), 0) if j < lanes.size() else 0)
+			for j in width:
+				bytes.encode_u32(at + j * 4, maxi(int(_lane(value, j)), 0))
 		"mat2", "mat3", "mat4":
 			var n := 2 if type == "mat2" else (3 if type == "mat3" else 4)
 			var m := _matrix(value)
@@ -287,30 +288,35 @@ static func _encode_one(bytes: PackedByteArray, at: int, type: String, value: Va
 				for row in n:
 					bytes.encode_float(at + col * 16 + row * 4, m[col][row])
 		_:
-			for j in _width(type):
-				bytes.encode_float(at + j * 4, lanes[j] if j < lanes.size() else 0.0)
+			for j in width:
+				bytes.encode_float(at + j * 4, _lane(value, j))
 
 
+## Components of a block member's type (1 for a scalar), without making a string: it runs every frame.
 static func _width(type: String) -> int:
-	var last := type.substr(type.length() - 1)
-	return last.to_int() if last.is_valid_int() else 1
+	match type:
+		"vec2", "ivec2", "uvec2", "bvec2":
+			return 2
+		"vec3", "ivec3", "uvec3", "bvec3":
+			return 3
+		"vec4", "ivec4", "uvec4", "bvec4":
+			return 4
+	return 1
 
 
-static func _lanes(value: Variant) -> PackedFloat32Array:
+## Component `j` of `value`, 0 past its end.
+static func _lane(value: Variant, j: int) -> float:
 	if value is float or value is int:
-		return PackedFloat32Array([float(value)])
+		return float(value) if j == 0 else 0.0
 	if value is bool:
-		return PackedFloat32Array([1.0 if value else 0.0])
+		return (1.0 if value else 0.0) if j == 0 else 0.0
 	if value is Vector2 or value is Vector2i:
-		return PackedFloat32Array([value.x, value.y])
+		return float(value[j]) if j < 2 else 0.0
 	if value is Vector3 or value is Vector3i:
-		return PackedFloat32Array([value.x, value.y, value.z])
-	if value is Vector4 or value is Vector4i or value is Quaternion:
-		return PackedFloat32Array([value.x, value.y, value.z, value.w])
-	if value is Color:
-		var c: Color = value
-		return PackedFloat32Array([c.r, c.g, c.b, c.a])
-	return PackedFloat32Array()
+		return float(value[j]) if j < 3 else 0.0
+	if value is Vector4 or value is Vector4i or value is Quaternion or value is Color:
+		return float(value[j]) if j < 4 else 0.0
+	return 0.0
 
 
 static func _matrix(value: Variant) -> Projection:

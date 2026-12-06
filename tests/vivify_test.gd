@@ -323,6 +323,18 @@ void fragment() {
 	_expect_near("source_color linearised", bytes.decode_float(32), Color(0.5, 0.5, 0.5).srgb_to_linear().r)
 	_expect_near("array element 1", bytes.decode_float(64), 5.0)
 	_expect_near("missing element zero", bytes.decode_float(80), 0.0)
+	var lanes := PackedByteArray()
+	lanes.resize(16)
+	BlitShader.encode(lanes, {"name": "v", "type": "vec3", "array": 0, "offset": 0, "color": false}, Vector3(1, 2, 3))
+	_expect_eq("vec3 lanes", [lanes.decode_float(0), lanes.decode_float(4), lanes.decode_float(8)], [1.0, 2.0, 3.0])
+	BlitShader.encode(lanes, {"name": "i", "type": "ivec2", "array": 0, "offset": 0, "color": false}, 7)
+	_expect_eq("a scalar fills an ivec2's first lane", [lanes.decode_s32(0), lanes.decode_s32(4)], [7, 0])
+	# Vivify's _StereoActiveEye (kenbu-shader builtins.rs) compares against Godot's view constants.
+	var eye_code := code.replace("	kenbu_fs(v0, o0);",
+		"	kenbu_fs(v0, o0);\n	o0.x += (VIEW_INDEX == VIEW_RIGHT ? 1.0 : 0.0);")
+	var eye := BlitShader.convert(eye_code)
+	_expect(bool(eye.get("ok", false)) and String(eye.get("fragment", "")).contains("(int(kb_clock.y) == 1 ? 1.0 : 0.0)"),
+		"a blit's eye test becomes the drawn view's")
 
 
 ## What runs when (ApplyPostProcessing, RenderImage's order), screen textures' lives, camera properties
@@ -664,10 +676,22 @@ func _check_turret_scene(beatmap: Beatmap, v: Vivify) -> void:
 		scene.advance(0.5)
 		_expect_eq("property before its event", material.get_shader_parameter(&"_Tolerance"), original)
 		scene.advance(5.0)
-		scene.finish()
+	var pooled: Array[Node3D] = []
+	for key: int in scene._look_pools:
+		pooled.append_array(scene._look_pools[key])
+	for key: int in scene._look_prototypes:
+		if scene._look_prototypes[key] != null:
+			pooled.append(scene._look_prototypes[key])
+	_expect(not pooled.is_empty(), "looks are pooled out of the tree")
+	scene.finish()
+	if material != null:
 		_expect_eq("finish puts the bundle's value back", material.get_shader_parameter(&"_Tolerance"), original)
-	else:
-		scene.finish()
+	_expect(pooled.all(func(n: Node3D) -> bool: return n.is_queued_for_deletion()), "finish frees the pooled looks")
+	_expect(RenderingServer.global_shader_parameter_get(&"kenbu_shadow_map") == null,
+		"the shadow picture leaves the shader global with the scene")
+	var late := Node3D.new()
+	scene.give_look(look, 1, late)
+	_expect(late.is_queued_for_deletion() and not scene.has_look(look, 1), "a look given back after finish is freed")
 	_expect(ground.visible, "Kenbu's ground shows again after the scene")
 	holder.free()
 

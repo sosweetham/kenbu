@@ -121,6 +121,10 @@ const SHADOW_RECEIVER: StringName = &"kenbu_shadow_receiver"
 const OPAQUE_QUEUES: int = 2500
 ## Kenbu's ground plane among the world's parts (game/world.gd `_build_floor`).
 const FLOOR_PART: NodePath = ^"Floor"
+## The default of a look's PASSES and LOOK_PLAYERS, shared (read-only) so a per-frame read allocates
+## nothing.
+const NO_PASSES: Array[ShaderMaterial] = []
+const NO_PLAYERS: Array = []
 
 var vivify: Vivify = null
 var model: Model = null
@@ -248,6 +252,8 @@ var _particles: Array = []
 var _grass: Array = []
 ## Looks' copies out for an object or a cut piece whose prefabs have Animators -> when it was taken.
 var _animated_looks: Dictionary = {}
+## Set by `finish`: a look given back after it is freed, not pooled.
+var _finished: bool = false
 
 
 ## One property on a set of materials, as SetMaterialProperty and SetGlobalProperty events leave it.
@@ -470,9 +476,26 @@ func finish() -> void:
 		post.finish()
 	_players.clear()
 	_animated_looks.clear()
+	_free_looks()
 	if get_parent() != null:
 		get_parent().remove_child(self)
 	queue_free()
+
+
+## Frees the looks' prototypes and the copies in their pools: they are out of the tree. Copies still
+## out on an object or a piece are freed by it when given back (`give_look`).
+func _free_looks() -> void:
+	_finished = true
+	for key: int in _look_pools:
+		for node: Node3D in _look_pools[key]:
+			if is_instance_valid(node) and node.get_parent() == null:
+				node.queue_free()
+	_look_pools.clear()
+	for key: int in _look_prototypes:
+		var prototype: Node3D = _look_prototypes[key]
+		if prototype != null and is_instance_valid(prototype) and prototype.get_parent() == null:
+			prototype.queue_free()
+	_look_prototypes.clear()
 
 
 ## The pivots of the instances on any of `tracks` (camera culling, game/vivify/post.gd).
@@ -1638,6 +1661,8 @@ func _clone(prototype: Node3D, color: Color) -> Node3D:
 
 ## Whether `look` shows anything: some prefab of it is in the bundle.
 func has_look(look: int, color: int) -> bool:
+	if _finished:
+		return false
 	var key := _look_key(look, color)
 	if not _look_prototypes.has(key):
 		# Not made ahead: made in play, so only as many as fly.
@@ -1658,7 +1683,7 @@ func take_look(look: int, color: int) -> Node3D:
 	var key := _look_key(look, color)
 	var pool: Array[Node3D] = _look_pools[key]
 	var copy: Node3D = pool.pop_back() if not pool.is_empty() else _clone(_look_prototypes[key], _colors[clampi(color, 0, 1)])
-	if not (copy.get_meta(LOOK_PLAYERS, []) as Array).is_empty():
+	if not (copy.get_meta(LOOK_PLAYERS, NO_PLAYERS) as Array).is_empty():
 		for player: Animator in copy.get_meta(LOOK_PLAYERS):
 			player.reset()
 		_animated_looks[copy] = _now()
@@ -1668,7 +1693,7 @@ func take_look(look: int, color: int) -> Node3D:
 func give_look(look: int, color: int, node: Node3D) -> void:
 	_animated_looks.erase(node)
 	var key := _look_key(look, color)
-	if _look_pools.has(key):
+	if not _finished and _look_pools.has(key):
 		(_look_pools[key] as Array[Node3D]).append(node)
 	else:
 		node.queue_free()
@@ -1678,7 +1703,7 @@ func give_look(look: int, color: int, node: Node3D) -> void:
 ## the note's renderers to the prefab (MpbControllerHijacker, NoteMaterialProperties): the dissolve
 ## as _Cutout, the arrow's as _ArrowCutout (0 whole, 1 gone).
 static func set_look_cutout(node: Node3D, cutout: float, arrow_cutout: float) -> void:
-	for m: ShaderMaterial in node.get_meta(PASSES, [] as Array[ShaderMaterial]):
+	for m: ShaderMaterial in node.get_meta(PASSES, NO_PASSES):
 		m.set_shader_parameter(&"_Cutout", cutout)
 		m.set_shader_parameter(&"_ArrowCutout", arrow_cutout)
 
@@ -1686,7 +1711,7 @@ static func set_look_cutout(node: Node3D, cutout: float, arrow_cutout: float) ->
 ## A cut piece's plane (NoteDebris.Init: the cut in the piece's local frame, kept where
 ## dot(p, n) + w >= 0) and how far it has faded (_Cutout, 0 to 1 over its life).
 static func set_look_cut(node: Node3D, plane: Vector4, cutout: float) -> void:
-	for m: ShaderMaterial in node.get_meta(PASSES, [] as Array[ShaderMaterial]):
+	for m: ShaderMaterial in node.get_meta(PASSES, NO_PASSES):
 		m.set_shader_parameter(&"_CutPlane", plane)
 		m.set_shader_parameter(&"_Cutout", cutout)
 

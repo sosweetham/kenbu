@@ -700,20 +700,21 @@ static func _release_on_render_thread(effect: PostEffect) -> void:
 	RenderingServer.call_on_render_thread(func() -> void: effect.release())
 
 
+## The programs' shaders are compiled on the render thread (`setup` queues it), so they are read and
+## freed there, after that compile has run.
 func _free_programs() -> void:
-	var rids: Array[RID] = []
-	for program in plan.programs:
-		for rid: RID in [program.ubo, program.shader]:
-			if rid.is_valid():
-				rids.append(rid)
-		program.shader = RID()
-		program.ubo = RID()
-	if rids.is_empty():
+	if plan.programs.is_empty():
 		return
+	var programs := plan.programs
 	RenderingServer.call_on_render_thread(func() -> void:
 		var rd := RenderingServer.get_rendering_device()
-		for rid in rids:
-			rd.free_rid(rid))
+		for program in programs:
+			for rid: RID in [program.ubo, program.shader]:
+				if rid.is_valid():
+					rd.free_rid(rid)
+			program.shader = RID()
+			program.ubo = RID()
+			program.failed = true)
 
 
 func _warn(text: String) -> void:

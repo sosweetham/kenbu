@@ -58,6 +58,10 @@ func _init(environment: String = "") -> void:
 	_camera.fov = FOV
 	_camera.far = FAR
 	_camera.set_meta(&"vivify_secondary", true)
+	# A compositor of its own keeps the world's (a Vivify map's blits, game/vivify/post.gd) off the
+	# reflection: Unity runs a camera's image effects only on the camera that has them, not on the
+	# mirror's.
+	_camera.compositor = Compositor.new()
 	_viewport.add_child(_camera)
 	add_child(_viewport)
 	_material = ShaderMaterial.new()

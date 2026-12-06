@@ -68,6 +68,9 @@ var _rate: float = 0.0
 var _bursts: Array[PackedFloat32Array] = []
 var _shape: int = -1
 var _shape_pose: Transform3D = Transform3D.IDENTITY
+## `_emit`'s answer.
+var _emit_point: Vector3 = Vector3.ZERO
+var _emit_dir: Vector3 = Vector3.ZERO
 var _radius: float = 1.0
 var _thickness: float = 1.0
 var _angle: float = 0.0
@@ -259,9 +262,9 @@ func _show(id: int, born: float, time: float, camera: Camera3D, to_local: Transf
 		return false
 	var u := age / life
 	# Start: a point and a direction of the shape.
-	var start := _emit(id)
-	var p0: Vector3 = start[0]
-	var dir: Vector3 = start[1]
+	_emit(id)
+	var p0 := _emit_point
+	var dir := _emit_dir
 	var speed := _pick(_speed, id, 2, 0.0, 5.0)
 	var v := (dir * speed + _velocity) * _speed_modifier
 	var p := _orbit(p0, v, age)
@@ -319,8 +322,9 @@ func _orbit(p0: Vector3, v: Vector3, age: float) -> Vector3:
 	return q + _offset
 
 
-## [point, direction] a particle starts with, from the shape, in the system's frame.
-func _emit(id: int) -> Array:
+## The point and direction a particle starts with, from the shape, in the system's frame, into
+## `_emit_point` and `_emit_dir`.
+func _emit(id: int) -> void:
 	var a := _random(id, 20)
 	var b := _random(id, 21)
 	var c := _random(id, 22)
@@ -348,7 +352,8 @@ func _emit(id: int) -> Array:
 			var out := Vector3(cos(phi), sin(phi), 0.0)
 			point = out * _shell(b, 2.0) * _radius
 			dir = out
-	return [_shape_pose * point, (_shape_pose.basis * dir).normalized()]
+	_emit_point = _shape_pose * point
+	_emit_dir = (_shape_pose.basis * dir).normalized()
 
 
 ## A random radius fraction in a shell `_thickness` thick, even over a space of `dims` dimensions.
@@ -380,9 +385,10 @@ func _pick(curve: Dictionary, id: int, lane: int, u: float, fallback: float) -> 
 
 ## An AnimationCurve at `u`: Hermite between keys with their slopes, held past the ends.
 static func _sample(curve: Dictionary, u: float) -> float:
-	var keys: Array = curve.get("m_Curve", [])
-	if keys.is_empty():
+	var found: Variant = curve.get("m_Curve")
+	if not found is Array or (found as Array).is_empty():
 		return 1.0
+	var keys: Array = found
 	var first := _dict(keys[0])
 	if keys.size() == 1 or u <= _num(first.get("time"), 0.0):
 		return _num(first.get("value"), 1.0)

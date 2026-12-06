@@ -50,6 +50,8 @@ var _camera: Camera3D = null
 var _depth: ShadowDepth = null
 var _on: bool = false
 var _size: int = 0
+## Whether the shader global MAP holds this picture.
+var _bound: bool = false
 
 
 func _init() -> void:
@@ -78,6 +80,11 @@ func _init() -> void:
 func _exit_tree() -> void:
 	if _on:
 		turn_off()
+	# The global holds the picture, whose texture goes with this node's effect: a later map's
+	# receivers must not bind a freed texture.
+	if _bound:
+		_bound = false
+		RenderingServer.global_shader_parameter_set(MAP, null)
 
 
 ## Takes the picture this frame: `eye` is where the player sees from, `light` the direction the light
@@ -117,6 +124,8 @@ func show_shadow(eye: Vector3, light: Vector3, distance: float, quality: int, ki
 	RenderingServer.global_shader_parameter_set(FADE, Vector4(eye.x, eye.y, -eye.z, 1.0 if sphere else 0.0))
 	if not _on:
 		_on = true
+	if not _bound:
+		_bound = true
 		RenderingServer.global_shader_parameter_set(MAP, _depth.texture)
 
 

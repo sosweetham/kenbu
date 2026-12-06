@@ -349,6 +349,11 @@ func _format_of(spec: Dictionary) -> int:
 
 ## Frees this camera's textures of screen textures the plan no longer has (DestroyTexture).
 func _forget_textures(declared: Dictionary) -> void:
+	var stale := false
+	for id: String in declared:
+		stale = stale or not plan.textures.has(id)
+	if not stale:
+		return
 	for id: String in declared.keys():
 		if not plan.textures.has(id):
 			for rid: RID in declared[id]["rids"]:
@@ -696,10 +701,14 @@ func release() -> void:
 		rids.append(_samplers[key])
 	for rid in [_white, _black, _far, _copy_shader]:
 		rids.append(rid)
-	if mode == Mode.CAPTURE and plan != null and plan.cameras.has(camera_id):
-		rids.append_array(plan.cameras[camera_id]["color"])
-		rids.append_array(plan.cameras[camera_id]["depth"])
-		plan.cameras.erase(camera_id)
+	# The main thread reads the plan's cameras (game/vivify/post.gd `_show_textures`).
+	if mode == Mode.CAPTURE and plan != null:
+		plan.mutex.lock()
+		if plan.cameras.has(camera_id):
+			rids.append_array(plan.cameras[camera_id]["color"])
+			rids.append_array(plan.cameras[camera_id]["depth"])
+			plan.cameras.erase(camera_id)
+		plan.mutex.unlock()
 	var rd := _rd
 	_rd = null
 	_released = true
