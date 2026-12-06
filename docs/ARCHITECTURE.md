@@ -805,7 +805,13 @@ Engine facts this relies on (Godot 4.7.2, verified): pose names `aim` / `grip` a
 on a float action is true for any non-zero value, so triggers are thresholded; physics picking
 is off in stereo, so pointers cast their own ray; `push_input` is main-thread only; OpenXR can
 only start at launch, and `xr/openxr/startup_alert` is off so a failed start never blocks on a
-dialog.
+dialog. On Metal the Mobile renderer aborts (a 2D view of a multisample array texture) when it
+copies the depth texture of a multiview MSAA picture, and once any shader has read the depth
+texture it copies it every frame; `depth_msaa_guard.gd` turns MSAA off on the headset's viewport
+from the first such shader on (`content/shaders.gd` and Vivify's depthTextureMode report them).
+In a multiview pass each eye's PROJECTION_MATRIX carries its offset from the views' shared camera,
+so kenbu-shader measures the near and far planes from the eye. `tools/vr_shot.gd` renders a song
+through a stand-in two-view headset (`tools/stereo_xr.gd`) to catch such faults on the desktop.
 
 ## Visual identity
 

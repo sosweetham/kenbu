@@ -239,10 +239,15 @@ const mat4 KENBU_MIRROR_Z = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0
 // Godot's clip space to OpenGL's (Unity's camera projection): y up, z in [-1, 1] near to far.
 const mat4 KENBU_GL_FROM_GODOT = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, -1.0, 0.0, 0.0), vec4(0.0, 0.0, -2.0, 0.0), vec4(0.0, 0.0, 1.0, 1.0));
 
+// The eye's near and far planes. In a multiview pass Godot folds each eye's offset from the views'
+// shared camera into its projection (RenderSceneData view_projection), so the planes are measured
+// from the eye (inv_projection * (0, 0, 1, 0)), not from that camera; a single camera sits at 0.
 vec2 kenbu_near_far(mat4 inv_projection) {
 	vec4 n = inv_projection * vec4(0.0, 0.0, 1.0, 1.0);
 	vec4 f = inv_projection * vec4(0.0, 0.0, 0.0, 1.0);
-	return vec2(-n.z / n.w, -f.z / f.w);
+	vec4 e = inv_projection * vec4(0.0, 0.0, 1.0, 0.0);
+	float eye = abs(e.w) > 1.0e-20 ? e.z / e.w : 0.0;
+	return vec2(eye - n.z / n.w, eye - f.z / f.w);
 }
 
 vec4 kenbu_projection_params(mat4 inv_projection) {

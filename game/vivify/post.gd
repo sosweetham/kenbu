@@ -18,6 +18,7 @@ const BlitShader = preload("res://game/vivify/blit_shader.gd")
 const Translated = preload("res://content/translated/translated.gd")
 const Model = preload("res://content/model.gd")
 const Layers = preload("res://game/layers.gd")
+const DepthMsaaGuard = preload("res://xr/depth_msaa_guard.gd")
 ## kenbu-shader's right-eye twin of a global 2D texture (emit.rs EYE1_SUFFIX).
 const EYE1_SUFFIX: String = "_kenbu_eye1"
 
@@ -493,6 +494,7 @@ func _want_depth(wanted: bool) -> void:
 		mesh.custom_aabb = AABB(Vector3(-1.0e5, -1.0e5, -1.0e5), Vector3(2.0e5, 2.0e5, 2.0e5))
 		var shader := Shader.new()
 		shader.code = DEPTH_REQUEST_SHADER
+		DepthMsaaGuard.note(shader.code)
 		var material := ShaderMaterial.new()
 		material.shader = shader
 		_depth_request = MeshInstance3D.new()

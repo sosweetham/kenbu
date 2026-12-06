@@ -8,6 +8,7 @@ extends Node3D
 
 const Layers = preload("res://game/layers.gd")
 const StreamLatency = preload("res://xr/stream_latency.gd")
+const DepthMsaaGuard = preload("res://xr/depth_msaa_guard.gd")
 
 ## OpenXR reported the session VISIBLE: a system or OpenLoop menu took input focus.
 signal focus_lost
@@ -58,6 +59,7 @@ func _ready() -> void:
 	var window := get_viewport()
 	_copy_rendering_settings(window, _viewport)
 	_viewport.use_xr = true
+	DepthMsaaGuard.watch(_viewport)
 	# Hit sounds pan around the player's head, never around a desktop camera: Godot hears through
 	# every current camera whose viewport listens (audio_stream_player_3d.cpp L403-509).
 	window.audio_listener_enable_3d = false

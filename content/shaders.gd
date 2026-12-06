@@ -20,6 +20,8 @@
 ##   on back faces).
 extends RefCounted
 
+const DepthMsaaGuard = preload("res://xr/depth_msaa_guard.gd")
+
 enum Family {
 	UNLIT_GLOW,
 	LIT_GLOW,
@@ -65,6 +67,7 @@ static func shader(code: String) -> Shader:
 	if s == null:
 		s = Shader.new()
 		s.code = code
+		DepthMsaaGuard.note(code)
 		_cache[code] = weakref(s)
 	return s
 
