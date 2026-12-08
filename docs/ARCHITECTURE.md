@@ -1926,7 +1926,25 @@ The rules below are what the code does about the avatar's requirements, and `tes
   shoulders, and her twintails rest up to 0.9 m inside it. Kept, it threw them up over her
   shoulders on the first frames (tips 2.6 m high), and they settled lying on its top, over her
   shoulders and in front of her face; left out, they hang behind her, kept off her legs and hips by
-  her other colliders and the body guards. `tests/avatars_test.gd`
+  her other colliders and the body guards.
+  An avatar's components also run bounded (`content/dynamic_bone.gd` `bounded`), as a player's
+  arms sweep through hair far faster than an author's test pose: Miku V3's twintails have no
+  stiffness and no elasticity past their second particle, and Dynamic Bone's Verlet step turned
+  each push of her own arm, elbow and hand colliders into speed, so arms swung up from behind her
+  flung them a metre over her head (tips 1.07 m above their roots, 25 m/s, alike at 72, 90 and 120
+  Hz). Bounded, a push out of a collider or a guard moves a particle without giving it speed; no
+  particle moves more than 4 m/s beyond the way from staying put to going rigidly with its rest
+  shape (lagging is free); every segment stays within about 89 degrees of its rest direction
+  (Dynamic Bone's stiffness limit at 0.3, applied last); elasticity never overshoots on a long
+  frame; and a tree with a particle that is not a number starts again on its rest shape. Through
+  the same sweep the twintails' tips now stay 0.2 to 0.7 m below their roots; through autoplay,
+  cuts, turns, spins, hitches and one-frame body or wrist jumps the chains' worst departure from
+  rest moves by at most 0.08 of their length. Under the sweep Gothic Miku's twintails, flown out
+  over her head unbounded, hang down, and Chocola's two side skirt chains, swung up to their roots'
+  height, stay 0.12 m below. Sabers run
+  unbounded. `tests/avatars_test.gd` sweeps a capsule through a stiffness-free rope at 72, 90 and
+  120 Hz with hitches, a teleport and a frame that is not a number, and swings Miku V3's arms
+  through her twintails on real frames. `tests/avatars_test.gd`
   drives Miku V3 and Chocola on real frames, stepping the skeleton 1/90 s a frame: the tie within
   2 cm of its rest gap to the chest on 95% of frames, the skirt never flipped, both swinging in the
   cuts and starting without a whip, nothing past 30 degrees after a reset in place, recentred or

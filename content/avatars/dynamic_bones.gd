@@ -19,7 +19,10 @@
 ## instead (content/dynamic_bone.gd `carry`), so nothing whips or flings from where the body was.
 ## On top of Dynamic Bone, whole segments are kept out of the legs and hips (`_guard_with_body`), and
 ## an author's collider that swallows a component's rest shape is left out for it
-## (`_leave_out_swallowing`).
+## (`_leave_out_swallowing`), and the motion is kept bounded (content/dynamic_bone.gd `bounded`): a
+## player's arms sweep through the hair far faster than an author's test pose, and Miku V3's
+## twintails (no stiffness, no elasticity past their second particle) were flung over her head by
+## her own arm colliders whenever both arms swung up from behind her.
 extends SkeletonModifier3D
 
 const Model = preload("res://content/model.gd")
@@ -152,6 +155,7 @@ func setup(model: Model, skeleton: Skeleton3D, posed: PackedByteArray, body: Sol
 		var bone := NodeBone.new(component, list, model.nodes, bones, parents, children, scales, locals, colliders)
 		bone.pinned = pinned
 		bone.reset_roots_only = true
+		bone.bounded = true
 		bone.use_rigid_path()
 		components.append(bone)
 		_component.append(index)

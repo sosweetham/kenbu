@@ -27,6 +27,11 @@
 ## the size the author made them.
 ## Checks failing by a known issue (docs/ARCHITECTURE.md, "Known issues (deferred)") print as KNOWN
 ## every run and are left out of the exit code.
+## A bounded Dynamic Bone (content/dynamic_bone.gd `bounded`, as avatars run them) never flings: a
+## rope with no stiffness nor elasticity, an arm's capsule swept up through it at 7 m/s, at 72, 90
+## and 120 Hz, through hitches, a teleport and a frame that is not a number (runs without the mirror);
+## and Miku V3's twintails stay below their roots while both arms swing from behind her hips to over
+## her head and back.
 ## Skipped (exit 0) without MODELSABER_DIR (default ~/projs/modelsaber) or the importer.
 ## Conversions go to AVATARS_WORK (default: the system's temp folder), one at a time.
 ## Run: godot --headless --xr-mode off --path . --script res://tests/avatars_test.gd
@@ -46,6 +51,7 @@ const Wear = preload("res://content/avatars/wear.gd")
 const Ik = preload("res://content/avatars/ik.gd")
 const DynamicBones = preload("res://content/avatars/dynamic_bones.gd")
 const DynamicBone = preload("res://content/dynamic_bone.gd")
+const NodeBone = preload("res://content/sabers/dynamic_bone.gd")
 const BodyShape = preload("res://content/avatars/body_shape.gd")
 const Events = preload("res://content/avatars/events.gd")
 const Layers = preload("res://game/layers.gd")
@@ -87,6 +93,23 @@ const SPAN_SHARE: float = 0.1
 const BEFORE_DUCK: float = 4.0
 const AFTER_DUCK: float = 8.0
 const NAN_EVERY: int = 10
+## The bounded rope (`_check_bounded`): links, their length, the capsule's sweep up and back and its
+## arc's radius, and
+## the most its tip may move against its root (m/s, twice
+## content/dynamic_bone.gd BOUND_SPEED: a step's clamp, then the link pulled after its parent's).
+const ROPE_LINKS: int = 10
+const ROPE_LINK: float = 0.15
+const SWEEP_UP: float = 0.35
+const SWEEP_RADIUS: float = 0.9
+const SWEEP_DOWN: float = 0.75
+const ROPE_SPEED: float = 2.0 * DynamicBone.BOUND_SPEED
+## Dynamic Bone alone swings the rope's tip within ROPE_FLUNG of its length of the root's height;
+## bounded, it stays ROPE_HANGS of its length below the root.
+const ROPE_FLUNG: float = 0.25
+const ROPE_HANGS: float = 0.5
+## Miku V3's arms swing from behind her hips to overhead in SWING_UP seconds, every SWING_EVERY.
+const SWING_UP: float = 0.2
+const SWING_EVERY: float = 1.2
 ## Real frames: the first SETTLE_FRAMES are only watched for a whip (the Dynamic Bones start on the
 ## rest shape, which some colliders overlap), and the body is reset at RESET_FRAME of an idle take
 ## and watched for RESET_WATCH frames.
@@ -183,6 +206,7 @@ func _known(ok: bool, what: String) -> void:
 
 
 func _run() -> void:
+	_check_bounded()
 	var store := OS.get_environment("MODELSABER_DIR")
 	_store = (store if not store.is_empty() else OS.get_environment("HOME").path_join("projs/modelsaber")).path_join("avatar")
 	if not DirAccess.dir_exists_absolute(_store) or not FileAccess.file_exists(Loader.importer_path()):
@@ -601,6 +625,98 @@ func _check_data() -> void:
 	_drop(avatar, model, "3936")
 
 
+# --- Bounded Dynamic Bones -----------------------------------------------------------------------
+
+## A rope of ROPE_LINKS links hanging from a root, no stiffness, no elasticity, light damping and a
+## downward force (Miku V3's twintails' settings), and a capsule across it swept on an arc about its
+## root from behind it, through it and up in front of it to above the root in SWEEP_UP (about 8 m/s)
+## and back in SWEEP_DOWN, over and over, at 72, 90 and 120 Hz
+## frames, a 0.3 s hitch every 2 s. Bounded, its tip stays ROPE_HANGS of the rope below its root and
+## moves no faster than ROPE_SPEED against it; as Dynamic Bone alone runs it, the sweep flings it up
+## to the root's height. Then
+## a 3 m teleport in one frame and a frame whose root is not a number: the rope stays below its root
+## and every particle is a number again on the next frame.
+func _check_bounded() -> void:
+	var length := ROPE_LINK * ROPE_LINKS
+	for rate: float in [72.0, 90.0, 120.0]:
+		var free := _sweep_rope(rate, false)
+		var bounded := _sweep_rope(rate, true)
+		print("avatars_test: rope swept at %.0f Hz: tip at most %.2f m above its root, %.1f m/s against it bounded; %.2f m, %.1f m/s as Dynamic Bone alone" % [
+			rate, bounded[0], bounded[1], free[0], free[1]])
+		_expect(free[0] > -ROPE_FLUNG * length, "the sweep flings an unbounded rope up to its root's height at %.0f Hz (the check bites): %.2f m above" % [rate, free[0]])
+		_expect(bounded[0] < -ROPE_HANGS * length, "a bounded rope's tip stays %.0f%% of its length below its root as a capsule sweeps through it at %.0f Hz: %.2f m above" % [
+			ROPE_HANGS * 100.0, rate, bounded[0]])
+		_expect(bounded[1] <= ROPE_SPEED, "a bounded rope's tip moves at most %.0f m/s against its root at %.0f Hz: %.1f" % [ROPE_SPEED, rate, bounded[1]])
+		_expect(bounded[2] == 1.0, "a bounded rope stays below its root through a teleport and is a number again after a frame that is not: %s" % [bounded[2] == 1.0])
+
+
+## `_check_bounded`'s rope at `rate` Hz: [its tip's greatest height above its root, its greatest
+## speed against the root (m/s), 1 when it came through the teleport and the frame that is not a
+## number, else 0].
+func _sweep_rope(rate: float, bounded: bool) -> Array[float]:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var nodes: Array[Node3D] = []
+	var parents := PackedInt32Array()
+	var children: Array[PackedInt32Array] = []
+	for i in ROPE_LINKS + 2:
+		var n := Node3D.new()
+		var link := i > 0 and i <= ROPE_LINKS
+		n.position = Vector3(0.0, -ROPE_LINK, 0.0) if link else Vector3.ZERO
+		(nodes[i - 1] if link else holder).add_child(n)
+		nodes.append(n)
+		parents.append(i - 1 if link else -1)
+		children.append(PackedInt32Array([i + 1]) if i < ROPE_LINKS else PackedInt32Array())
+	var arm := ROPE_LINKS + 1
+	var components := [{"class": "DynamicBoneCollider", "node": arm, "fields": {"m_Radius": 0.15, "m_Height": 0.6, "m_Direction": 0}}]
+	var fields := {"m_Root": {"node": 0}, "m_UpdateMode": 0, "m_UpdateRate": 60.0, "m_Damping": 0.15, "m_Elasticity": 0.0,
+		"m_Stiffness": 0.0, "m_Inert": 0.0, "m_Radius": 0.03, "m_Gravity": {"x": 0.0, "y": 0.0, "z": 0.0},
+		"m_Force": {"x": 0.0, "y": -0.002, "z": 0.0}, "m_Colliders": [{"node": arm, "component": 0}]}
+	var rope := NodeBone.new({"class": "DynamicBone", "node": 0, "enabled": true, "fields": fields}, components, nodes, {}, parents, children)
+	rope.bounded = bounded
+	var highest := -INF
+	var fastest := 0.0
+	var dt := 1.0 / rate
+	var frames := int(8.0 * rate)
+	var last_tip := Vector3.ZERO
+	var last_root := Vector3.ZERO
+	for f in frames:
+		var t := f * dt
+		var phase := fmod(t, SWEEP_UP + SWEEP_DOWN)
+		var up := phase / SWEEP_UP if phase < SWEEP_UP else 1.0 - (phase - SWEEP_UP) / SWEEP_DOWN
+		# Across the rope on an arc about its root, as an arm swings from behind the hips over the head.
+		var turn := deg_to_rad(lerpf(-40.0, 150.0, up))
+		nodes[arm].position = Vector3(0.0, -SWEEP_RADIUS * cos(turn), -SWEEP_RADIUS * sin(turn))
+		var hitch := f > 0 and f % int(2.0 * rate) == 0
+		rope.step(0.3 if hitch else dt)
+		var tip := rope.particle(rope.particle_count() - 1)
+		var top := rope.particle(0)
+		highest = maxf(highest, tip.y - top.y)
+		if f > 0 and not hitch:
+			# Per step: at 120 Hz the 60 Hz steps fall on every other frame.
+			fastest = maxf(fastest, ((tip - last_tip) - (top - last_root)).length() / maxf(dt, 1.0 / 60.0))
+		last_tip = tip
+		last_root = top
+	var came_through := 1.0
+	holder.position = Vector3(3.0, 0.0, -2.0)
+	nodes[arm].position = Vector3(0.0, 5.0, 0.0)
+	for f in 30:
+		rope.step(dt)
+		var tip := rope.particle(rope.particle_count() - 1)
+		if not (tip.y < rope.particle(0).y):
+			came_through = 0.0
+	holder.position = Vector3(NAN, 0.0, 0.0)
+	rope.step(dt)
+	holder.position = Vector3.ZERO
+	for f in 2:
+		rope.step(dt)
+	for k in rope.particle_count():
+		if not rope.particle(k).is_finite():
+			came_through = 0.0
+	holder.free()
+	return [highest, fastest, came_through]
+
+
 # --- Dynamic Bones on real frames ---------------------------------------------------------------
 
 ## Drives `avatar` through `take` on real frames, as in play: each idle frame drives the body and
@@ -878,7 +994,41 @@ func _check_tie() -> void:
 	await _check_reset(avatar, chains, span, TIE)
 	await _check_pinned(avatar, span, TIE)
 	await _check_toggles(avatar, component, tie, span)
+	await _check_swing_through_hair(avatar, span)
 	_drop(avatar, model, TIE)
+
+
+## Miku V3's twintails (no stiffness, no elasticity past their second particle) stay below their
+## roots while both arms swing from behind her hips to over her head in SWING_UP and back, every
+## SWING_EVERY: her own arm, elbow and hand colliders sweep through them each time. As Dynamic Bone
+## alone ran them, the pushes became speed and flung them a metre over her head.
+func _check_swing_through_hair(avatar: Node3D, span: float) -> void:
+	var skeleton: Skeleton3D = avatar.skeleton
+	var chains := _chains_named(avatar, "Hair1_")
+	_expect(chains.size() == 2, "%s: her twintails are Dynamic Bones: %d chains" % [TIE, chains.size()])
+	var take := Synthetic.idle(8.0, EYES)
+	for i in take.count():
+		var phase := fmod(take.time(i) - take.time(0), SWING_EVERY)
+		var up := clampf(phase / SWING_UP, 0.0, 1.0) if phase < SWING_EVERY * 0.5 \
+			else clampf(1.0 - (phase - SWING_EVERY * 0.5) / SWING_UP, 0.0, 1.0)
+		for side in 2:
+			var x := -0.25 if side == 0 else 0.25
+			var grip := take.pose(i, Take.LEFT + side)
+			grip.origin = Vector3(x * 1.1, 0.85, 0.25).lerp(Vector3(x * 0.5, 2.05, 0.05), up)
+			take.set_pose(i, Take.LEFT + side, grip)
+	var highest: Array = [-INF, ""]
+	var measure := func(frame: int) -> void:
+		if frame < SETTLE_FRAMES:
+			return
+		for chain in chains:
+			var rise := (skeleton.global_transform.basis * (skeleton.get_bone_global_pose(chain[1]).origin - skeleton.get_bone_global_pose(chain[0]).origin)).y
+			if rise > float(highest[0]):
+				highest[0] = rise
+				highest[1] = "%s at frame %d" % [skeleton.get_bone_name(chain[0]), frame]
+	await _drive_real(avatar, take, span, measure)
+	print("avatars_test: %s arms swung through her twintails: their tips at most %.2f m above their roots (%s)" % [TIE, float(highest[0]), highest[1]])
+	_expect(float(highest[0]) < 0.0, "%s: her twintails stay below their roots as her arms swing through them: %.2f m above (%s)" % [
+		TIE, float(highest[0]), highest[1]])
 
 
 ## No Dynamic Bone particle, nor the bone between it and its parent (each as wide as its bone's
