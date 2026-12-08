@@ -759,7 +759,7 @@ func _check_library(songs_dir: String) -> void:
 				_expect(beatmap.fake_notes.is_empty() and beatmap.fake_obstacles.is_empty() and beatmap.fake_bombs.is_empty()
 					and beatmap.fake_chain_links.is_empty() and beatmap.player_tracks.is_empty() and beatmap.links.is_empty()
 					and _without_noodle(beatmap), "%s %s %s: Noodle data without Noodle" % [song.key, d.characteristic, d.name])
-	_expect_eq("library: difficulties that read Noodle Extensions", noodle_difficulties, 37)
+	_expect_eq("library: difficulties that read Noodle Extensions", noodle_difficulties, 38)
 	_expect_eq("library: difficulties whose objects turn", rotating, 7)
 	_check_load_time(songs)
 
@@ -1096,7 +1096,7 @@ func _check_load_time(songs: Array[Song]) -> void:
 			with_noodle += spent
 		else:
 			without += spent
-	print("noodle_maps_test: library loaded in %.2f s with Noodle Extensions read, %.2f s without (two passes each); its 37 Noodle difficulties %.2f s and %.2f s"
+	print("noodle_maps_test: library loaded in %.2f s with Noodle Extensions read, %.2f s without (two passes each); its 38 Noodle difficulties %.2f s and %.2f s"
 		% [with_noodle / 1e6, without / 1e6, noodle_only[0] / 1e6, noodle_only[1] / 1e6])
 	_expect(with_noodle <= without * LOAD_SLACK, "loading the library with Noodle Extensions takes %.2f s, without %.2f s"
 		% [with_noodle / 1e6, without / 1e6])
