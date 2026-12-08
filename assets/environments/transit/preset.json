@@ -922,7 +922,7 @@
         "type": 1
       },
       "nodes": "CoilRing",
-      "part": "Halo"
+      "part": "Portal"
     },
     {
       "drives": [
@@ -955,7 +955,7 @@
         "type": 1
       },
       "nodes": "Tunnel_*",
-      "part": "Halo"
+      "part": "Portal"
     },
     {
       "light": {
@@ -971,7 +971,7 @@
         "type": 1
       },
       "nodes": "Corona",
-      "part": "Halo"
+      "part": "Portal"
     }
   ],
   "portal": {

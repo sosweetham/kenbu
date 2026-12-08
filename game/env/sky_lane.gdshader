@@ -19,12 +19,17 @@ uniform vec3 haze : source_color = vec3(0.04, 0.05, 0.12);
 uniform float pulse = 0.0;
 uniform float treble = 0.0;
 // 1 to keep the view down the lanes clear (game/env/presets/sight_line.gd): the veils, the
-// twinkling stars and the horizon's glow, which follows the ground lights, fade out of it, 4 degrees soft at its edge.
-// Straight ahead the portal covers it; where the lanes turn, the sky between the hazed scenery
-// shows through.
+// twinkling stars and the horizon's glow, which follows the ground lights, fade out of it over the
+// same 12 degrees round it as the scenery does (game/env/presets/kinds/kind.gdshaderinc `kind_lane`).
+// Straight ahead the portal covers it; where the lanes turn, the scenery there fades into what the
+// sky shows (game/env/presets/kinds/lane_end.gdshaderinc), the portal's glow at the lanes' end.
 uniform float clear_cone = 0.0;
 // The lanes' turn in radians (positive to the left, seen from above): the clear view turns with them.
 uniform float lane_turn = 0.0;
+// The portal's glow at the turned lanes' end (lane_end.gdshaderinc), linear.
+uniform vec3 lane_glow = vec3(0.0);
+
+#include "res://game/env/presets/kinds/lane_end.gdshaderinc"
 
 varying vec3 dir;
 
@@ -39,7 +44,7 @@ void vertex() {
 void fragment() {
 	vec3 d = normalize(dir);
 	float up = max(d.y, 0.0);
-	vec3 col = mix(haze, zenith, smoothstep(0.0, 0.4, up));
+	vec3 col = lane_end(d, lane_turn, haze, zenith, lane_glow);
 	// Without the floor (a Chroma map may take it away) the glow fades below the horizon as above it.
 	float glow = exp(-up * 22.0);
 	if (open_below > 0.5) {
@@ -47,9 +52,13 @@ void fragment() {
 	}
 	float lane = 0.0;
 	if (clear_cone > 0.5) {
-		float yaw = degrees(atan(abs(d.x * cos(lane_turn) - d.z * sin(lane_turn)), -(d.x * sin(lane_turn) + d.z * cos(lane_turn))));
-		float pitch = degrees(asin(clamp(d.y, -1.0, 1.0)));
-		lane = smoothstep(-4.0, 0.0, min(19.5 - yaw, min(15.5 - pitch, pitch + 13.5)));
+		float depth = -(d.x * sin(lane_turn) + d.z * cos(lane_turn));
+		if (depth > 0.0) {
+			float pitch = degrees(atan(d.y, depth));
+			vec2 past = vec2(degrees(atan(abs(d.x * cos(lane_turn) - d.z * sin(lane_turn)), depth)) - 19.5,
+				max(pitch - 15.5, -13.5 - pitch));
+			lane = 1.0 - smoothstep(0.0, 12.0, length(max(past, vec2(0.0))) + min(max(past.x, past.y), 0.0));
+		}
 	}
 	col += ground.rgb * ground.a * glow * (0.3 + 0.45 * pulse) * (1.0 - lane);
 

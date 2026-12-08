@@ -1116,47 +1116,67 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   the sky then wears `sky_lane.gdshader`, Eclipse keeping its own `sky.gdshader` untouched)),
   `portal` (`{style` 0 to 3, `light: {core, rim}` the light types its interior and rim follow,
   `flow: bar|beat`, `swirl` degrees a second up to 4, `shape` the hole's outline: `round`,
-  `octagon`, `lancet` or `squircle`, `corner` its chamfer share, arch radius or exponent`}`;
+  `octagon`, `lancet` or `squircle`, `corner` its chamfer share, arch radius or exponent`}`,
+  `screen_hides` (the parts a video screen hides, default Portal and Halo);
   values of the wrong kind are read as their defaults or left out, with a warning),
   `attachments` (fixings for tools and tests, below), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
   ...}`) and `parts`: rows of `{nodes` (a name pattern, or a path pattern with `/`), `part`
   (`"A"` or `"Left|Right"`, split by side), `rings`, `per_ring`, `light: {type` (one type or
   `[left, right]`), `ids` (`element` or `group`), `order` (`name` or `near`)`}`, `drives}`. Types 0
-  to 4, 6 and 7 must each be shown somewhere.
+  to 4, 6 and 7 must each be shown somewhere. A `light` material with `shade` (0 to 1) and `sun`
+  ([x, y, z]) is a lit globe: that share of its light falls off over a terminator away from the
+  sun and towards its limb. The `preview` is a PNG in the folder, reached through no link, of at
+  most 4 MiB and 1024 pixels a side (read from its header, so a bigger one is never decoded); the
+  settings read a sidecar again only when it changes.
 - Coordinates: glTF metres, -Z ahead, the player's feet at the origin, the ground 10 m below.
-  Limits: 32 MiB a folder, 2000 nodes, 200 000 triangles, 48 draws, 4096 elements, 64 parts and
-  materials. A preset over them, or with an unknown format, is refused with the reason. Kenbu's
+  Limits: 32 MiB a folder, 2000 nodes, 200 000 triangles drawn, 48 draws (a surface of each mesh
+  in each holder), 4096 elements, 64 parts and materials (in the sidecar and in the scene). A
+  `.gltf`'s buffers and images must be data: URIs or files inside the folder reached through no
+  link, so they count in its bytes. A preset over them, or with an unknown format, is refused with
+  the reason (`gltf_preset.gd` `prepare`, off the main thread). Kenbu's
   own keep to 30 draws, 120 000 triangles and 6 additive draws (the tests hold them to it).
 - Portal (`kinds/portal.gdshader`, `gltf_preset.gd` `_feed_portal`). At the lanes' end a lit disc
   the notes seem to come out of: the one exception to the sight line. Only the portal-kind surfaces
   of one part row in the Portal holder may stand in the view, every point at least 200 m deep
   (notes appear within about 40 m), in at most 2 draws of 4096 triangles; they stand still (any
   drives are left out with a warning), and a second portal row, a nearer disc or another kind
-  there is hidden like any intrusion, the warning saying why. The shader works in the eye's angles
-  and holds its light, in linear units before the linear tonemap (glow starts at 1.0), under caps
-  set from `sight_line.gd`: where notes appear (8° either side, 5° up, 9° down) at most 0.030 and
-  a quarter of the darker note colour's luminance (the hue is kept: readability comes from the
-  luminance, at least 4:1 under the notes); elsewhere in the promised view
-  0.050, rising to 0.080 at the guard's edge and, 3° past it, to 0.60 (0.35 with reduce_flashing)
-  for the rim. Inside the view no pattern finer than 4°, none moving faster than 4°/s or above a
-  quarter of the level, radial streaks gone within 7° of the axis, brightness changing by at most
-  0.04 a second; a dither breaks banding. Styles: 0 a throat of light (Foundry), 1 a nebula's
-  spiral arms (Orrery), 2 curtains of a veil (Nave), 3 streaks streaming past outside the view
-  (Transit). The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
+  there is hidden like any intrusion, the warning saying why. The Portal holder may also hold the
+  lip's lights (still, their light driven), which are kept out of the view like any part. The
+  shader works in the eye's angles and holds its light, in linear units before the linear tonemap
+  (glow starts at 1.0), under caps set from `sight_line.gd`: where notes appear (8° either side, 5°
+  up, 9° down) at most 0.030 and a quarter of the darker note colour's luminance, and at most half
+  saturated (as shown, 8-bit), so a note never sits on its own colour (readability comes from the
+  luminance, at least 4:1 under the notes); elsewhere in the promised view 0.050 and in the guard
+  0.080. The caps follow the hole, not those boxes, so no box shows in it: an ellipse round where
+  notes appear (its corners on the box) easing to the view's cap over 6°, the view's cap all
+  through the hole, rising to 0.60 (0.35 with reduce_flashing) only across the last 0.4° before
+  the lip, which a fitted hole keeps outside the guard (a hole that is not fitted is still held to
+  the view's and the guard's caps). Its light is brightest in a heart on the axis and dimmer round
+  it, as light at a tunnel's end, rising again by the lip. Inside the view no pattern finer than
+  4°, none moving faster than 4°/s or above a quarter of the level, the rings gone within 5° of
+  the axis and radial streaks within 7°, brightness changing by at most 0.04 a second; a dither
+  breaks banding. Styles: 0 a throat of light (Foundry), 1 a nebula's
+  spiral arms (Orrery), 2 curtains of a veil (Nave), 3 shells rushing out (Transit), each in its own
+  hues: amber, teal and gold, rose and blue, cyan. The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
   with reduce_flashing), the colours round the colour wheel the short way (never through grey) over
   0.6 s, a rim flash when the rim light rises, the flow (one band a bar, the period doubling until
   at most one a second, locked to the beat) and the swirl (with the mids, at most 4°/s, 2 with
   reduce_flashing); calm in the menus. The hole's outline is drawn by the same function in
   GDScript and the shader (`sight_line.gd` `aperture_radius`, the shape and size `gltf_preset.gd`
-  `_place_portal` reads from the disc's bounds about its pivot); each style leans three quarters
-  to its own two hues and a quarter to the map's lights, so every portal keeps its own colours.
+  `_place_portal` reads from the disc's bounds about its pivot); each style leans 85% to its own
+  two hues and 15% to the map's lights, so every portal keeps its own colours.
   `tools/env_shot.gd --portal-meter` measures every pixel of the view on screen, two captures
-  0.1 s apart, against the caps, the rate and the gradient over a degree.
+  0.1 s apart, against the caps, the saturation where notes appear, the rate and the gradient over
+  a degree; with `--turn=<degrees>` along turned lanes.
 - Turned lanes. While a 90 or 360 degree map turns the lanes, the world hands the turn
-  (`begin_song` option `lane_yaw`, `signals.gd` `lane_turn`) to every material of the preset: the
-  kind shaders fade what stands in the turned view into the haze (`kind.gdshaderinc` `kind_lane`,
-  feathered over 4°), the portal works its caps out in the turned frame, and the lane sky and
-  motes turn their clear view with it. Lamps, glows and beams within 6° outside the (turned) guard
+  (`begin_song` option `lane_yaw`, `signals.gd` `lane_turn`) to every material of the preset and to
+  the lane sky. What stands in the turned view, the portal too, fades into exactly what the sky
+  shows there (`kinds/lane_end.gdshaderinc`: the sky's gradient from haze to zenith and, round the
+  turned lanes' end, a soft still glow of the portal's hue, pale, under the cap where notes appear,
+  with a brighter ring past the view's corners), feathered over 12° measured round the guard's
+  corners, so no edge or box shows and the notes still come out of light. The body and panel kinds
+  take the world's depth fog themselves (`kind_air`, its linear begin and end from `set_air`) so a
+  faded surface ends exactly at the sky's colour; the sky's own clear view feathers the same 12°. Lamps, glows and beams within 6° outside the (turned) guard
   are held under the glow threshold (`kind_bloom`), so the world's glow does not carry their light
   into the view.
 - Openness (`tools/env_presets.gd` `openness`, Kenbu's own only). Every preset feels vast, by rays
@@ -1194,15 +1214,16 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   the lanes' end framing its own portal, each hole its own shape with a tunnel of lit frames
   receding into it whose light runs out towards the player on the beat: Foundry (a forge
   megastructure: steel decks flaring along a chasm of molten iron, terraced walls with furnace
-  stacks, gear wheels and pinions turning on ring spins, flues rising with the bands, crane bridges
-  with trolleys on the lasers, a flywheel and governor behind; the Crucible Gate's octagonal
-  refractory lip and an iris ring turning slowly behind it, round a throat of heat), Orrery (deep
-  space: five planets on lattice arms wheeling round the sun's armillary cage overhead, ten masts
-  on a 680 m hoop below with lanterns, rings and lasers, band bars on the hoop, two astrolabe
+  stacks, gear wheels and pinions turning on ring spins, flues glowing with the bands, crane bridges
+  with trolleys on the lasers, a flywheel and governor behind; the Crucible Gate, an octagonal throat
+  receding 135 m from its refractory lip to the heat, its seven lit frames closing in towards it on
+  rails, on spokes to an open truss ring with an iris ring turning slowly behind), Orrery (deep
+  space: five shaded planets on lattice arms wheeling round the sun's armillary cage high overhead,
+  ten masts on a 680 m hoop below with lanterns, rings and lasers, band columns glowing on the hoop, two astrolabe
   wheels; the Armillary Aperture's three graduated rings in gimbals, rolling on ring spins and
   tipping on zooms, round a nebula), Nave (a cyber cathedral over still water: a pointed rib vault
-  330 m high with light flowing along its ribs, an organ's pipes rising with the bands and its
-  bellows pumping on the beat, searchlights crossing the vault, tracery wheels and hanging coronas
+  330 m high with light flowing along its ribs, an organ's pipes rising with the bands,
+  searchlights crossing the vault, tracery wheels and hanging coronas
   on ring spins, the west rose behind; the Rose Iris, a lancet arch of tracery ringed by 24 petals
   turning on ring spins, round a veil) and Transit (a skyport over a night city: shuttles running
   the maglev viaducts, signal gantries overhead with lamps, rings and lasers, the city's towers
@@ -1712,7 +1733,8 @@ as a suggestion.
   a black body behind the screen, fading with it, so nothing shines through. `bloom` lifts bright
   pixels above 1 (by 0.35 at bloom 1) for the world's glow, whose threshold is 1. The screen is
   unshaded, without fog, and drawn after the world's transparent parts. While it stands the world
-  hides its moon and halo (`World.SCREEN_HIDES`, through the platforms' part hiding), unless the
+  hides its moon and halo (`World.SCREEN_HIDES`, through the platforms' part hiding; a preset its
+  Portal and Halo, `sidecar.gd` `SCREEN_HIDES`, unless its sidecar names its own), unless the
   config sets `disableDefaultModifications`: they stand behind the default screen and are HDR
   bright, so the soft blend let the eclipse, its rings and its flare through even bright parts of
   the picture, as the mod's own default changes clear the game's objects behind its screen.
@@ -2401,7 +2423,9 @@ only; GPL-3.0, no code copied), in the menus and in play, in place of Kenbu's st
   `hideBackLasers`, `hideDoubleColorLasers` and `hideDoubleLasers` the fans, `hideRotatingLasers`
   the standing blades, `hideTrackLights` the ground strips, `hideBigRings` the halo and the moon's
   arcs, `hideEQVisualizer` the music reaction and a preset's Spectrum, `hideSmallRings` a preset's
-  SmallRings (Eclipse has none). Under a preset the flags hide its holders of the same roles. The flags hold
+  SmallRings (Eclipse has none). Under a preset the flags hide its holders of the same roles; its
+  Portal (the disc and its lip's lights) stays under `hideBigRings`, so the lanes never end in the
+  dark. The flags hold
   over a Chroma map's stage (re-applied after it lays and restores its parts); the platform itself
   stays shown with Chroma maps, as the mod has no Chroma rule.
 - Materials: `_dark_replace` is Kenbu's dark surface, `_glow_replace` and

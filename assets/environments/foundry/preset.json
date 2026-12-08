@@ -1053,7 +1053,7 @@
       "box": [
         -1.0,
         -1.0,
-        -10.0,
+        -18.0,
         2.0,
         2.0,
         4.0
@@ -1320,25 +1320,20 @@
     {
       "drives": [
         {
-          "axis": [
-            0,
-            1,
-            0
-          ],
-          "channel": "translate",
+          "channel": "light",
           "idle": {
             "gain": 0.08,
             "range": [
-              -22.0,
-              -12.0
+              0.2,
+              0.45
             ],
             "shape": "sin",
             "source": "clock",
             "spread": 0.031
           },
           "range": [
-            -25.0,
-            0.0
+            0.12,
+            1.0
           ],
           "source": "band:spread",
           "spring": 0.07
@@ -1416,7 +1411,7 @@
         "type": 1
       },
       "nodes": "Lip",
-      "part": "Halo"
+      "part": "Portal"
     },
     {
       "drives": [
@@ -1441,7 +1436,7 @@
           ],
           "shape": "tri",
           "source": "beat_phase",
-          "spread": 0.2
+          "spread": 0.1
         }
       ],
       "light": {
@@ -1449,7 +1444,7 @@
         "type": 1
       },
       "nodes": "Tunnel_*",
-      "part": "Halo"
+      "part": "Portal"
     },
     {
       "drives": [
@@ -1484,7 +1479,7 @@
         "type": 1
       },
       "nodes": "Corona",
-      "part": "Halo"
+      "part": "Portal"
     },
     {
       "drives": [

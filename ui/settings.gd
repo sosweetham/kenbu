@@ -375,7 +375,6 @@ static func model_dir(kind: String, md5: String) -> String:
 	return "" if md5.is_empty() else Loader.content_dir.path_join(kind).path_join(md5)
 
 
-## An installed model's key: 32 lower-case hex digits, else "".
 ## An environment id as written, Eclipse for one not installed (game/env/presets/catalog.gd).
 static func _environment(value: Variant) -> String:
 	if value is String and EnvCatalog.is_installed(String(value)):
@@ -383,6 +382,7 @@ static func _environment(value: Variant) -> String:
 	return EnvCatalog.ECLIPSE
 
 
+## An installed model's key: 32 lower-case hex digits, else "".
 static func _md5(value: Variant) -> String:
 	if not value is String:
 		return ""

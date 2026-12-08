@@ -1,7 +1,8 @@
 // A flip panel: its front face (the side its normal points to) is a light, its back the dark
 // machinery (body.gdshader), so one mesh in one draw shows a wall of panels turning from dark to lit.
+// It takes the world's depth fog itself (kind.gdshaderinc `kind_air`).
 shader_type spatial;
-render_mode unshaded, cull_disabled;
+render_mode unshaded, cull_disabled, fog_disabled;
 
 #include "res://game/env/presets/kinds/kind.gdshaderinc"
 
@@ -24,5 +25,5 @@ void fragment() {
 	float edge = 1.0 - abs(dot(NORMAL, VIEW));
 	vec3 back = COLOR.rgb * tone + rim_color * rim * edge * edge * edge;
 	vec3 front = rest + COLOR.rgb * light_in * gain;
-	ALBEDO = mix(lane_haze, FRONT_FACING ? front : back, kind_lane(world_vertex));
+	ALBEDO = mix(kind_backdrop(world_vertex), kind_air(FRONT_FACING ? front : back, length(VERTEX)), kind_lane(world_vertex));
 }

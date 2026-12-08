@@ -11,11 +11,20 @@ instance uniform float far = 0.0;
 // While a map turns the lanes (game/world.gd), the view down them turns with them: `lane_turn` is
 // their turn about the player in radians (positive to the left, seen from above) and `lane_mask` 1.
 // Whatever stands in that turned view (game/env/presets/sight_line.gd's guard, feathered over
-// LANE_FEATHER degrees) fades into the haze, as Kenbu's presets keep the straight view by their
-// build. 0 leaves every surface as it is.
+// LANE_FEATHER degrees round it) fades into what the sky shows there (lane_end.gdshaderinc
+// `lane_end`, from `lane_haze`, `lane_zenith` and `lane_glow`), as Kenbu's presets keep the straight
+// view by their build. 0 leaves every surface as it is.
 uniform float lane_turn = 0.0;
 uniform float lane_mask = 0.0;
 uniform vec3 lane_haze = vec3(0.012, 0.012, 0.018);
+uniform vec3 lane_zenith = vec3(0.001, 0.001, 0.003);
+uniform vec3 lane_glow = vec3(0.0);
+// The world's depth fog (game/world.gd `_apply_atmosphere`): where it begins and where it is whole,
+// in metres. Surfaces that fade into the sky are drawn without the engine's fog and fog themselves
+// with `kind_air`, the engine's linear depth fog, so a faded surface ends exactly at the sky's colour.
+uniform vec2 air_fog = vec2(30.0, 230.0);
+
+#include "res://game/env/presets/kinds/lane_end.gdshaderinc"
 
 const float FAR_KNEE = 380.0;
 const float FAR_REACH = 160.0;
@@ -31,7 +40,7 @@ vec4 kind_position(mat4 projection, vec4 view_vertex) {
 	return projection * view_vertex;
 }
 
-const float LANE_FEATHER = 4.0;
+const float LANE_FEATHER = 12.0;
 
 // 1 where `world` (a point in the world) stands clear of the turned view down the lanes, 0 deep in it.
 float kind_lane(vec3 world) {
@@ -46,10 +55,21 @@ float kind_lane(vec3 world) {
 	if (depth < 2.0) {
 		return 1.0;
 	}
-	float yaw = degrees(atan(abs(turned.x), depth));
+	// Degrees outside the guard, measured round its corners, so the fade's edges are rounded there.
 	float pitch = degrees(atan(turned.y, depth));
-	float inside = min(19.5 - yaw, min(15.5 - pitch, pitch + 13.5));
-	return 1.0 - smoothstep(-LANE_FEATHER, 0.0, inside);
+	vec2 past = vec2(degrees(atan(abs(turned.x), depth)) - 19.5, max(pitch - 15.5, -13.5 - pitch));
+	float outside = length(max(past, vec2(0.0))) + min(max(past.x, past.y), 0.0);
+	return smoothstep(0.0, LANE_FEATHER, outside);
+}
+
+// What the sky shows behind `world` while the lanes are turned (lane_end.gdshaderinc).
+vec3 kind_backdrop(vec3 world) {
+	return lane_end(world - vec3(0.0, 1.7, 0.0), lane_turn, lane_haze, lane_zenith, lane_glow);
+}
+
+// `colour` fogged as the engine's depth fog would, `distance` metres from the eye.
+vec3 kind_air(vec3 colour, float distance) {
+	return mix(colour, lane_haze, smoothstep(air_fog.x, air_fog.y, distance));
 }
 
 // `colour` held under the world's glow threshold (game/world.gd, 1) where it stands within

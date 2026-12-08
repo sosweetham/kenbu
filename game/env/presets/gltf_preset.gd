@@ -85,6 +85,15 @@ const PORTAL_SPILL: float = 0.12
 const PORTAL_REACH: float = 1.8
 ## Beats a dash runs along a light's `flow` line in the menus, a second.
 const FLOW_IDLE: float = 1.0
+## The glow at the turned lanes' end (kinds/lane_end.gdshaderinc): each portal style's own hue
+## (kinds/portal.gdshader, its first), at LANE_GLOW_SHARE of the cap where notes appear and never
+## past LANE_GLOW_ROOM of that cap with the haze it adds to, paled LANE_GLOW_PALE towards white as
+## the portal is where notes appear (sight_line.gd NOTES_SATURATION); none without a portal.
+const LANE_GLOW_HUES: Array[Color] = [Color(1.0, 0.55, 0.14), Color(0.05, 0.75, 0.7), Color(1.0, 0.3, 0.5),
+	Color(0.1, 0.8, 1.0)]
+const LANE_GLOW_SHARE: float = 0.6
+const LANE_GLOW_PALE: float = 0.5
+const LANE_GLOW_ROOM: float = 0.9
 
 var id: String = ""
 var title: String = ""
@@ -159,6 +168,8 @@ var _portal_swirl_rate: float = 0.0
 var _portal_beats: float = 0.0
 var _portal_primed: bool = false
 var _note_luminance: float = 1.0
+## The linear luminance of the world's haze (`set_air`), which the turned lanes' glow adds to.
+var _haze_luminance: float = 0.0
 ## What a video screen hides while it stands (sidecar.gd `screen_hides`).
 var screen_hides: PackedStringArray = PackedStringArray()
 
@@ -178,16 +189,22 @@ static func prepare(dir: String, user: bool, audit: bool = user) -> Dictionary:
 	if not sidecar.ok:
 		out.problem = sidecar.problem
 		return out
-	if user and _linked(dir, String(sidecar.scene).trim_prefix(dir).trim_prefix("/")):
+	if user and Sidecar.linked(dir, String(sidecar.scene).trim_prefix(dir).trim_prefix("/")):
 		out.problem = "its scene is a link, which may lead out of its folder"
 		return out
-	if user and not String(sidecar.preview).is_empty() and _linked(dir, String(sidecar.preview).trim_prefix(dir).trim_prefix("/")):
-		sidecar.preview = ""
+	if user:
+		var outside := _outside_files(dir, String(sidecar.scene).trim_prefix(dir).trim_prefix("/"))
+		if not outside.is_empty():
+			out.problem = outside
+			return out
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	var err := document.append_from_file(sidecar.scene, state, GLTF_NO_COMPRESSION)
 	if err != OK:
 		out.problem = "its scene cannot be read (%s)" % error_string(err)
+		return out
+	if user and state.get_materials().size() > Sidecar.MOST_MATERIALS:
+		out.problem = "its scene has %d materials, more than %d" % [state.get_materials().size(), Sidecar.MOST_MATERIALS]
 		return out
 	var scene := document.generate_scene(state)
 	if scene == null:
@@ -224,8 +241,65 @@ static func prepare(dir: String, user: bool, audit: bool = user) -> Dictionary:
 		if drawn == 0:
 			out.problem = "every part of it stands in the view down the lanes"
 			return out
+	if user:
+		var cost := _cost(nodes, out.layout, out.sight.hidden if audit else PackedByteArray())
+		if cost.x > MOST_DRAWS:
+			out.problem = "it draws in %d draws, more than %d" % [cost.x, MOST_DRAWS]
+			return out
+		if cost.y > MOST_TRIANGLES:
+			out.problem = "it draws %d triangles, more than %d" % [cost.y, MOST_TRIANGLES]
+			return out
 	out.ok = true
 	return out
+
+
+## What `_make_draws` will draw, as Vector2i(draws, triangles): a draw a surface of each mesh in each
+## holder, every node's triangles; nodes `hidden` (1) left out.
+static func _cost(nodes: Array[Dictionary], layout: Dictionary, hidden: PackedByteArray) -> Vector2i:
+	var keys := {}
+	var draws := 0
+	var triangles := 0
+	var holder_of: PackedStringArray = layout.holder_of
+	for n in nodes.size():
+		var mesh: Mesh = nodes[n].mesh
+		if mesh == null or (n < hidden.size() and hidden[n] == 1):
+			continue
+		var e: int = layout.node_element[n]
+		var key := "%s/%d" % [holder_of[e] if e >= 0 else "Decor", mesh.get_instance_id()]
+		if not keys.has(key):
+			keys[key] = true
+			draws += mesh.get_surface_count()
+		for s in mesh.get_surface_count():
+			triangles += mesh.surface_get_array_index_len(s) / 3 if mesh.surface_get_array_index_len(s) > 0 \
+				else mesh.surface_get_array_len(s) / 3
+	return Vector2i(draws, triangles)
+
+
+## Why a player's scene at `scene` (inside `dir`) may not be read, or "": a .gltf names its buffers
+## and images by URI, and GLTFDocument follows any of them, out of the folder too, so each must be
+## a data: URI or a file inside the folder reached through no link (it then counts in the folder's
+## bytes).
+static func _outside_files(dir: String, scene: String) -> String:
+	if scene.get_extension().to_lower() != "gltf":
+		return ""
+	var text := FileAccess.get_file_as_string(dir.path_join(scene))
+	var json: Variant = JSON.parse_string(text)
+	if not json is Dictionary:
+		return "its scene is not glTF JSON"
+	for list: String in ["buffers", "images"]:
+		var items: Variant = (json as Dictionary).get(list, [])
+		if not items is Array:
+			continue
+		for item: Variant in items:
+			if not item is Dictionary or not (item as Dictionary).has("uri"):
+				continue
+			var uri := String((item as Dictionary).uri)
+			if uri.begins_with("data:"):
+				continue
+			var path := scene.get_base_dir().path_join(uri.uri_decode()).simplify_path()
+			if not Sidecar._inside(path) or not FileAccess.file_exists(dir.path_join(path)) or Sidecar.linked(dir, path):
+				return "its scene reads %s, which is not a file inside its folder" % uri
+	return ""
 
 
 ## Every element's place in the preset, worked out from its nodes and part rows without making a
@@ -378,17 +452,6 @@ static func _folder_bytes(dir: String, depth: int = 0, total: int = 0, seen: Arr
 		if total > Sidecar.MOST_BYTES:
 			return total
 	return total
-
-
-## Whether `path` (inside `dir`) is a link or lies under one, so may lead out of the folder.
-static func _linked(dir: String, path: String) -> bool:
-	var at := dir
-	for step in path.simplify_path().split("/", false):
-		var access := DirAccess.open(at)
-		if access == null or access.is_link(step):
-			return true
-		at = at.path_join(step)
-	return false
 
 
 ## Builds the preset `prepare` read (it must be ok): its holders, elements and draws.
@@ -590,7 +653,7 @@ func _place_portal() -> void:
 	var pivot := Vector3.ZERO
 	var first := true
 	for k in _draw_rid.size():
-		if _draw_holders[k] != &"Portal":
+		if _draw_holders[k] != &"Portal" or not _draws_portal(k):
 			continue
 		for j in _draw_elements[k].size():
 			var place := draw_place(k, j)
@@ -609,11 +672,20 @@ func _place_portal() -> void:
 		material.set_shader_parameter(&"twist", float(_portal.get("twist", 0.0)))
 		material.set_shader_parameter(&"centre", centre)
 		material.set_shader_parameter(&"aperture", aperture)
-		material.set_shader_parameter(&"haze", (atmosphere.get("haze", Color(0.08, 0.09, 0.16)) as Color).srgb_to_linear())
 	var reach := maxf(aperture.x, maxf(aperture.y, aperture.z))
 	for material in _glow_materials:
 		material.set_shader_parameter(&"glow_centre", centre)
 		material.set_shader_parameter(&"glow_reach", reach * PORTAL_REACH)
+
+
+## Whether draw `k` draws the portal's disc: the Portal holder also holds its lip's lights.
+func _draws_portal(k: int) -> bool:
+	var mesh := _draw_meshes[k]
+	for s in mesh.get_surface_count():
+		var material := mesh.surface_get_material(s) as ShaderMaterial
+		if material != null and material.shader == KIND_SHADERS["portal"]:
+			return true
+	return false
 
 
 ## Sets the limits the portal shader holds its light in the view to (sight_line.gd) on `material`.
@@ -623,7 +695,6 @@ static func portal_limits(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"cap_n", SightLine.CAP_N)
 	material.set_shader_parameter(&"cap_g", SightLine.CAP_G)
 	material.set_shader_parameter(&"cap_out", SightLine.CAP_OUT)
-	material.set_shader_parameter(&"feather", SightLine.FEATHER)
 	material.set_shader_parameter(&"wavelength", SightLine.WAVELENGTH)
 	material.set_shader_parameter(&"speed", SightLine.SPEED)
 	material.set_shader_parameter(&"pattern_share", SightLine.PATTERN_SHARE)
@@ -859,11 +930,38 @@ func advance(signals: Signals, step: float) -> void:
 ## its caps there. Kenbu's presets keep the straight view by their build, so 0 changes nothing.
 func _turn_lanes(turn: float) -> void:
 	_lane_turn = turn
-	var haze := (atmosphere.get("haze", Color(0.08, 0.09, 0.16)) as Color).srgb_to_linear()
+	var glow := lane_glow()
 	for material in _all_materials:
 		material.set_shader_parameter(&"lane_turn", turn)
 		material.set_shader_parameter(&"lane_mask", 0.0 if turn == 0.0 else 1.0)
-		material.set_shader_parameter(&"lane_haze", Vector3(haze.r, haze.g, haze.b))
+		material.set_shader_parameter(&"lane_glow", glow)
+
+
+## The world's air (game/world.gd `_apply_atmosphere`): its depth fog's begin and end in metres and
+## its haze and zenith (sRGB), which the kinds fog themselves with and fade into where the lanes turn.
+func set_air(fog: Vector2, haze: Color, zenith: Color) -> void:
+	var low := haze.srgb_to_linear()
+	var high := zenith.srgb_to_linear()
+	_haze_luminance = low.r * 0.2126 + low.g * 0.7152 + low.b * 0.0722
+	var glow := lane_glow()
+	for material in _all_materials:
+		material.set_shader_parameter(&"air_fog", fog)
+		material.set_shader_parameter(&"lane_haze", Vector3(low.r, low.g, low.b))
+		material.set_shader_parameter(&"lane_zenith", Vector3(high.r, high.g, high.b))
+		material.set_shader_parameter(&"lane_glow", glow)
+
+
+## The linear light at the heart of the glow the turned lanes' end shows (kinds/lane_end.gdshaderinc):
+## the portal's hue under the cap where notes appear, which dims with dark note colours and leaves
+## room for the haze.
+func lane_glow() -> Vector3:
+	if _portal_materials.is_empty():
+		return Vector3.ZERO
+	var hue: Color = LANE_GLOW_HUES[clampi(int(_portal.get("style", 0)), 0, LANE_GLOW_HUES.size() - 1)].lerp(Color.WHITE, LANE_GLOW_PALE)
+	var luminance := hue.r * 0.2126 + hue.g * 0.7152 + hue.b * 0.0722
+	var level := minf(LANE_GLOW_SHARE * minf(SightLine.CAP_S, SightLine.NOTE_SHARE * _note_luminance),
+		maxf(LANE_GLOW_ROOM * SightLine.CAP_S - _haze_luminance, 0.0)) / luminance
+	return Vector3(hue.r * level, hue.g * level, hue.b * level)
 
 
 ## Eases every value the portal shader reads towards what the lights and the music ask of it, within

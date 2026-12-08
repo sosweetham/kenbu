@@ -46,7 +46,8 @@ const PLATFORM_GROUP: StringName = &"kenbu_platform"
 ## EnvironmentHider): the stand for the player's place, the shards for its towers and back columns,
 ## the fans for its back and double lasers, the standing blades for its rotating lasers, the ground
 ## strips for its track lights, the halo for its big rings, an environment preset's small rings and
-## spectrum for its small rings and spectrograms. `hideHighway` hides the play's runway
+## spectrum for its small rings and spectrograms. An environment preset's portal and its lip's lights
+## (its Portal part) stay, so the lanes never end in the dark. `hideHighway` hides the play's runway
 ## (PLATFORM_GROUP but the stand) and `hideEQVisualizer` stills the music reaction too.
 const PLATFORM_HIDES: Dictionary = {
 	"hideDefaultPlatform": [&"Stand"],
@@ -57,7 +58,7 @@ const PLATFORM_HIDES: Dictionary = {
 	"hideDoubleLasers": [&"Fans"],
 	"hideRotatingLasers": [&"BladesLeft", &"BladesRight"],
 	"hideTrackLights": [&"Strips"],
-	"hideBigRings": [&"Halo", &"Portal"],
+	"hideBigRings": [&"Halo"],
 	"hideSmallRings": [&"SmallRings"],
 	"hideEQVisualizer": [&"Spectrum"],
 }
@@ -540,6 +541,10 @@ func _apply_atmosphere() -> void:
 	env.fog_depth_end = fog.y
 	_sky.set_shader_parameter(&"zenith", air.get("zenith", ZENITH))
 	_sky.set_shader_parameter(&"haze", haze)
+	_sky.set_shader_parameter(&"lane_glow", Vector3.ZERO)
+	if preset != null:
+		preset.call(&"set_air", fog, haze, air.get("zenith", ZENITH))
+		_sky.set_shader_parameter(&"lane_glow", preset.call(&"lane_glow"))
 	_floor.set_shader_parameter(&"haze", haze)
 	_floor.set_shader_parameter(&"base", air.get("floor_base", FLOOR_BASE))
 	_floor.set_shader_parameter(&"line", air.get("floor_line", FLOOR_LINE))
@@ -590,6 +595,7 @@ func _advance_preset(t: float, step: float) -> void:
 	var turn := float(_lane_yaw.call()) if playing and _lane_yaw.is_valid() else 0.0
 	if not is_equal_approx(turn, s.lane_turn):
 		_sky.set_shader_parameter(&"lane_turn", turn)
+		_sky.set_shader_parameter(&"lane_glow", preset.call(&"lane_glow"))
 		_motes.set_shader_parameter(&"lane_turn", turn)
 	s.lane_turn = turn
 	s.bass = spectrum.bass * _react

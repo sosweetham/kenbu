@@ -1,11 +1,12 @@
 // An environment preset's solid machinery: a dark surface lit from the sky above and edged by a rim
 // where it turns away from the eye, its vertex colour the shading its generator baked in (corners
 // and joints darker, edges lighter), and a share of the light its element gives off spilling on it.
-// Unshaded, one texture-free pass: the preset's look comes from its lights, not from lighting.
+// Unshaded, one texture-free pass: the preset's look comes from its lights, not from lighting. It
+// takes the world's depth fog itself (kind.gdshaderinc `kind_air`).
 // `glow_from` is the portal's light (game/env/presets/gltf_preset.gd), falling on the faces turned
 // towards `glow_centre` within `glow_reach` metres, weighted by the vertex colour's alpha.
 shader_type spatial;
-render_mode unshaded, cull_back;
+render_mode unshaded, cull_back, fog_disabled;
 
 #include "res://game/env/presets/kinds/kind.gdshaderinc"
 
@@ -35,6 +36,7 @@ void fragment() {
 	vec3 to_portal = glow_centre - world_vertex;
 	float near = 1.0 - smoothstep(0.0, glow_reach, length(to_portal));
 	float faces = 0.25 + 0.75 * max(dot(normalize(world_normal), normalize(to_portal)), 0.0);
-	ALBEDO = mix(lane_haze, kind_bloom(world_vertex, COLOR.rgb * (tone * sky + light_in * spill + glow_from * COLOR.a * near * faces)
-		+ rim_color * rim * edge * edge * edge), kind_lane(world_vertex));
+	vec3 lit = kind_bloom(world_vertex, COLOR.rgb * (tone * sky + light_in * spill + glow_from * COLOR.a * near * faces)
+		+ rim_color * rim * edge * edge * edge);
+	ALBEDO = mix(kind_backdrop(world_vertex), kind_air(lit, length(VERTEX)), kind_lane(world_vertex));
 }

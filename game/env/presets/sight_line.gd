@@ -69,10 +69,12 @@ const PORTAL_MOST_DRAWS: int = 2
 const PORTAL_MOST_TRIANGLES: int = 4096
 ## What the portal shader lets the view show, in linear light before the linear tonemap (the
 ## world's glow starts at 1.0). Where notes appear (SPAWN_*: degrees either side, up and down from
-## the eye), at most CAP_S and NOTE_SHARE of the darker note colour's luminance; elsewhere in the
-## promised view CAP_N; rising to CAP_G at the guard's edge and, FEATHER degrees past it, to CAP_OUT
-## (CAP_OUT_SOFT with reduce_flashing). Its colour keeps its hue there: the notes stand out from it
-## by being four times brighter, not by its being grey.
+## the eye), at most CAP_S and NOTE_SHARE of the darker note colour's luminance, and no more than
+## NOTES_SATURATION saturated (of the 8-bit colour shown), so a note never sits on its own colour;
+## elsewhere in the promised view CAP_N and in the guard's margin CAP_G. The shader draws those caps
+## as round regions about the hole rather than as these boxes (kinds/portal.gdshader), so no box
+## shows in it, and lets its light rise to CAP_OUT (CAP_OUT_SOFT with reduce_flashing) only on its
+## lip, outside the guard. The notes stand out from it by being four times brighter.
 const CAP_S: float = 0.030
 const NOTE_SHARE: float = 0.25
 const CAP_N: float = 0.050
@@ -82,7 +84,7 @@ const CAP_OUT_SOFT: float = 0.35
 const SPAWN_YAW: float = 8.0
 const SPAWN_UP: float = 5.0
 const SPAWN_DOWN: float = 9.0
-const FEATHER: float = 3.0
+const NOTES_SATURATION: float = 0.5
 ## Inside the promised view: no pattern finer than WAVELENGTH degrees, none moving faster than
 ## SPEED degrees a second, none above PATTERN_SHARE of the level there, radial streaks gone within
 ## STREAK_CLEAR degrees of the portal's axis; brightness changing by at most RATE a second and
@@ -233,9 +235,10 @@ static func audit(nodes: Array[Dictionary], layout: Dictionary, materials: Dicti
 			element_bad[e] = 1
 			continue
 		# The portal's own rules: one part row, still, few draws; what breaks one is drawn as any
-		# other part and so kept out of the view.
+		# other part and so kept out of the view. The Portal holder's other parts (its lip's lights)
+		# are any other part.
 		var portal := ""
-		if holder == PORTAL_HOLDER:
+		if holder == PORTAL_HOLDER and _has_portal(surfaces[mesh]):
 			var row: int = (layout.row as PackedInt32Array)[e]
 			if portal_row < 0:
 				portal_row = row
@@ -592,6 +595,13 @@ static func _test(mesh: Mesh, surfaces: Array, world: Transform3D, regions: Arra
 						hit.reason = "Portal: nearer than %d m" % int(PORTAL_NEAREST)
 					return hit
 	return {}
+
+
+static func _has_portal(surfaces: Array) -> bool:
+	for surface: Array in surfaces:
+		if bool(surface[2]):
+			return true
+	return false
 
 
 static func _all_portal(surfaces: Array) -> bool:

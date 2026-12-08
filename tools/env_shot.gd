@@ -18,9 +18,10 @@
 ## of the view down the lanes (above METER_LOWEST degrees, under which the runway stands) every
 ## METER_STEP seconds against the portal's caps (sight_line.gd): its brightest where notes appear and
 ## in the rest of the view, how fast it changes over METER_GAP seconds, how steeply over a degree;
-## it prints them and writes <id>_meter.txt, with the capture where the view was brightest. `--turn=<degrees>` turns the lanes for every song
+## it prints them and writes <id>_meter.txt, with the captures where the view was brightest and
+## where it changed fastest. `--turn=<degrees>` turns the lanes for every song
 ## played, as a 90 or 360 degree map does, and the eyes look along them (the view kept clear turns
-## with them).
+## with them; the menus, where the lanes never turn, are then left out).
 extends SceneTree
 
 const World = preload("res://game/world.gd")
@@ -56,6 +57,9 @@ const METER_GAP: float = 0.1
 ## stand 5 cm under sight_line.gd EYE, where the shader's regions are drawn from.
 const METER_INSET: float = 0.5
 const METER_LOWEST: float = -6.0
+## How far past sight_line.gd NOTES_SATURATION a dark pixel's saturation may read: one 8-bit step
+## of a channel moves it that much at the portal's level.
+const METER_SATURATION_SLACK: float = 0.05
 
 var _out: String = ""
 var _world: World = null
@@ -192,7 +196,8 @@ func _meter(id: String) -> void:
 	_look_from_eyes()
 	await _wait(1.0)
 	var lines := PackedStringArray()
-	for pass_kind: int in [0, 1, 2]:
+	# The lanes turn only in a song, so along turned lanes the menus are not measured.
+	for pass_kind: int in ([0, 1] if _lane_turn != 0.0 else [0, 1, 2]):
 		var soft := pass_kind == 1
 		var idle := pass_kind == 2
 		_time = 0.0
@@ -217,16 +222,20 @@ func _meter(id: String) -> void:
 			await RenderingServer.frame_post_draw
 			var shown := root.get_texture().get_image()
 			var was: float = worst.n + worst.s
+			var was_rate: float = worst.rate
 			_read_view(before, shown, moment, worst)
 			if worst.n + worst.s > was:
 				shown.save_png(_out.path_join("%s_meter_brightest%s.png" % [id.get_file(), ["", "_soft", "_menus"][pass_kind]]))
+			if worst.rate > was_rate:
+				shown.save_png(_out.path_join("%s_meter_fastest%s.png" % [id.get_file(), ["", "_soft", "_menus"][pass_kind]]))
 			moment += METER_STEP
 		if not idle:
 			_world.end_song()
 		var label := "%s%s" % [id, " (reduce_flashing)" if soft else (" (menus)" if idle else "")]
-		var held: bool = worst.s_over <= 0.0 and worst.n_over <= 0.0 and worst.rate_over <= 0.0 and worst.gradient_over <= 0.0
-		var line: String = ("%s portal meter: %s; where notes appear brightest %.4f (cap %.3f), most saturated %.2f; rest of the "
-			% [label, "held" if held else "BROKEN", worst.s, SightLine.CAP_S, worst.saturation]
+		var held: bool = worst.s_over <= 0.0 and worst.n_over <= 0.0 and worst.rate_over <= 0.0 and worst.gradient_over <= 0.0 \
+			and worst.saturation <= SightLine.NOTES_SATURATION + METER_SATURATION_SLACK
+		var line: String = ("%s portal meter: %s; where notes appear brightest %.4f (cap %.3f), most saturated %.2f (cap %.2f); rest of the "
+			% [label, "held" if held else "BROKEN", worst.s, SightLine.CAP_S, worst.saturation, SightLine.NOTES_SATURATION]
 			+ "view brightest %.4f (cap %.3f, %s°); a pixel changing %.4f a second at most (rate %.3f, at %.2f s, %s°); "
 			% [worst.n, SightLine.CAP_N, worst.n_where, worst.rate, SightLine.RATE, worst.rate_at, worst.rate_where]
 			+ "a degree across %.4f at most (gradient %.3f, at %.2f s, %s°)" % [worst.gradient, SightLine.GRADIENT,

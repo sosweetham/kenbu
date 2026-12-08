@@ -522,6 +522,8 @@ func _check_platform_hides() -> void:
 		_expect(part != null and part != world.get_node_or_null(NodePath(part_name)) and not part.visible,
 			"a platform's flags hide the preset's %s" % part_name)
 	_expect((world.part(&"Strips") as Node3D).visible, "and leave what they do not name")
+	_expect((world.part(&"Portal") as Node3D).visible,
+		"big rings hidden leave the portal and its lip lit, so the lanes never end in the dark")
 	world.set_platform(null)
 	for part_name: StringName in [&"SmallRings", &"Halo", &"BladesLeft"]:
 		_expect((world.part(part_name) as Node3D).visible, "the preset's %s is back without the platform" % part_name)
@@ -611,35 +613,39 @@ func _check_beat() -> void:
 
 
 func _check_bands() -> void:
-	var tall := _rod_height(1.0)
-	var short := _rod_height(0.05)
-	_expect(tall > short + 2.0, "loud bands raise the hoop's bars: %.2f m against %.2f m" % [tall, short])
+	var loud := _band_glow(1.0)
+	var quiet := _band_glow(0.05)
+	_expect(loud.x > quiet.x * 2.0 and quiet.x > 0.0, "loud bands brighten the hoop's columns: %.3f against %.3f" % [loud.x, quiet.x])
+	_expect(loud.y < 0.01 and quiet.y < 0.01, "and the columns stand still: they move %.4f m and %.4f m" % [loud.y, quiet.y])
 
 
-## How high, on average, the orrery's band bars stand above their rest after three seconds of every
-## band at `level`.
-func _rod_height(level: float) -> float:
+## How bright, on average, the orrery's band columns glow after three seconds of every band at
+## `level`, and how far the farthest of them moved from its rest.
+func _band_glow(level: float) -> Vector2:
 	var dir := Catalog.dir_of("kenbu/orrery")
 	var world := _world()
 	var preset := Catalog.load_now("kenbu/orrery")
 	world.set_preset(preset)
-	var rods := _elements(preset, dir, "Bar_*")
-	var rest: Array[float] = []
-	for e in rods:
-		rest.append((preset.call(&"element_pose", e) as Transform3D).origin.y)
-	var clock := _begin(world, _map([]), false)
+	var columns := _elements(preset, dir, "Bar_*")
+	var rest: Array[Vector3] = []
+	for e in columns:
+		rest.append((preset.call(&"element_pose", e) as Transform3D).origin)
+	var clock := _begin(world, _map([[0.0, 10, 1], [0.0, 11, 1]]), false)
 	var bands := world.spectrum.bands
 	for k in 180:
 		bands.fill(level)
 		world.spectrum.bands = bands
 		clock[0] += STEP
 		world._process(STEP)
-	var height := 0.0
-	for k in rods.size():
-		height += (preset.call(&"element_pose", rods[k]) as Transform3D).origin.y - rest[k]
+	var glow := 0.0
+	var moved := 0.0
+	for k in columns.size():
+		var light := preset.call(&"element_light", columns[k]) as Color
+		glow += light.r + light.g + light.b
+		moved = maxf(moved, (preset.call(&"element_pose", columns[k]) as Transform3D).origin.distance_to(rest[k]))
 	world.end_song()
 	world.free()
-	return height / float(rods.size())
+	return Vector2(glow / float(columns.size()), moved)
 
 
 ## The menus' look: every preset moves, slowly.
@@ -808,6 +814,8 @@ func _check_user_presets() -> void:
 	_expect(Catalog.load_now("user/mistyped") == null and "format" in String(Catalog.describe("user/mistyped").problem),
 		"and one whose format is not a number is refused: %s" % Catalog.describe("user/mistyped").problem)
 
+	_check_user_limits()
+
 	var settings := Settings.new()
 	settings.path = SCRATCH.path_join("settings.cfg")
 	settings.environment = "user/tiny"
@@ -824,10 +832,62 @@ func _check_user_presets() -> void:
 	_expect(read.environment == Catalog.ECLIPSE, "one no longer installed reads as Eclipse: %s" % read.environment)
 
 
+## A player's preset is held to the documented costs and to its own folder: draws, triangles, a
+## .gltf's buffers and images, and its preview picture.
+func _check_user_limits() -> void:
+	var many := Catalog.user_dir.path_join("many")
+	_write_tiny(many, Vector3(30.0, 2.0, -60.0), {"many": GltfPreset.MOST_DRAWS + 4})
+	_expect(Catalog.load_now("user/many") == null and "draws" in String(Catalog.describe("user/many").problem),
+		"one drawn in more than %d draws is refused: %s" % [GltfPreset.MOST_DRAWS, Catalog.describe("user/many").problem])
+	var dense := Catalog.user_dir.path_join("dense")
+	_write_tiny(dense, Vector3(30.0, 2.0, -60.0), {"dense": true})
+	_expect(Catalog.load_now("user/dense") == null and "triangles" in String(Catalog.describe("user/dense").problem),
+		"one of more than %d triangles is refused: %s" % [GltfPreset.MOST_TRIANGLES, Catalog.describe("user/dense").problem])
+	_remove_tree(dense)
+
+	# A .gltf whose buffer lies outside its folder: GLTFDocument would follow it.
+	var reaching := Catalog.user_dir.path_join("reaching")
+	_write_tiny(reaching, Vector3(30.0, 2.0, -60.0), {})
+	_write_text(Catalog.user_dir.path_join("outside.bin"), "kenb")
+	_write_text(reaching.path_join("scene.gltf"), JSON.stringify({"asset": {"version": "2.0"},
+		"buffers": [{"uri": "../outside.bin", "byteLength": 4}]}))
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(reaching.path_join(Sidecar.FILE)))
+	raw.scene = "scene.gltf"
+	_write_text(reaching.path_join(Sidecar.FILE), JSON.stringify(raw))
+	_expect(Catalog.load_now("user/reaching") == null and "not a file inside" in String(Catalog.describe("user/reaching").problem),
+		"one whose .gltf reads a buffer outside its folder is refused: %s" % Catalog.describe("user/reaching").problem)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Catalog.user_dir.path_join("outside.bin")))
+
+	# Previews: one too big to decode, one that is a link out of the folder; both left out.
+	var pictured := Catalog.user_dir.path_join("pictured")
+	_write_tiny(pictured, Vector3(30.0, 2.0, -60.0), {})
+	var wide := Image.create(Sidecar.PREVIEW_MOST_SIDE + 1, 8, false, Image.FORMAT_RGB8)
+	wide.save_png(pictured.path_join("preview.png"))
+	_expect(String(Catalog.describe("user/pictured").preview).is_empty(),
+		"a preview wider than %d pixels is never decoded: %s" % [Sidecar.PREVIEW_MOST_SIDE, Catalog.describe("user/pictured").preview])
+	var small := Image.create(64, 36, false, Image.FORMAT_RGB8)
+	var elsewhere := ProjectSettings.globalize_path(SCRATCH.path_join("elsewhere.png"))
+	small.save_png(elsewhere)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(pictured.path_join("preview.png")))
+	OS.execute("ln", ["-s", elsewhere, ProjectSettings.globalize_path(pictured.path_join("preview.png"))])
+	# The settings read a sidecar again only once it changes.
+	var raw_pictured := FileAccess.get_file_as_string(pictured.path_join(Sidecar.FILE))
+	_write_text(pictured.path_join(Sidecar.FILE), raw_pictured + " ")
+	_expect(String(Catalog.describe("user/pictured").preview).is_empty(),
+		"a preview that is a link out of its folder is not read: %s" % Catalog.describe("user/pictured").preview)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(pictured.path_join("preview.png")))
+	small.save_png(pictured.path_join("preview.png"))
+	_write_text(pictured.path_join(Sidecar.FILE), raw_pictured)
+	_expect(String(Catalog.describe("user/pictured").preview).ends_with("preview.png"),
+		"and a small one in its folder is shown: %s" % Catalog.describe("user/pictured").preview)
+	DirAccess.remove_absolute(elsewhere)
+
+
 ## A preset of one lamp per required light type, off to the right (or along `lamps_at`), and a
 ## block at `block`; `change` alters it: "format", "drop_type" to leave a type out, "frame" adds a
 ## ring far ahead whose hole holds the view, "ray" a beam across the lanes, "portal" a disc at
-## the lanes' end ({depth, and "drive" to turn it, "kind" for its material's, "second" for two}).
+## the lanes' end ({depth, and "drive" to turn it, "kind" for its material's, "second" for two}),
+## "many" that many meshes of their own, "dense" 60 copies of a mesh of 4200 triangles.
 func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 	var root := Node3D.new()
 	root.name = "Root"
@@ -875,6 +935,30 @@ func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 		root.add_child(ray)
 		ray.owner = root
 		parts.append({"nodes": "Ray", "part": "BladesLeft"})
+	# Too costly to draw: "many" distinct meshes, each its own draw, or one "dense" mesh.
+	for k in int(change.get("many", 0)):
+		var piece := Builder.new()
+		piece.box("Lamp", Transform3D.IDENTITY, Vector3(1.0 + 0.01 * k, 1.0, 1.0), 1.0, 1.0)
+		var node := MeshInstance3D.new()
+		node.name = "Piece_%d" % k
+		node.mesh = piece.commit("Piece%d" % k)
+		node.position = Vector3(60.0 + 3.0 * k, 6.0, 20.0)
+		root.add_child(node)
+		node.owner = root
+	if change.has("many"):
+		parts.append({"nodes": "Piece_*", "part": "Decor"})
+	if change.has("dense"):
+		var ball := Builder.new()
+		ball.sphere("Lamp", Transform3D.IDENTITY, 1.0, 50, 42)
+		var mesh := ball.commit("Dense")
+		for k in 60:
+			var node := MeshInstance3D.new()
+			node.name = "Dense_%d" % k
+			node.mesh = mesh
+			node.position = Vector3(60.0 + 3.0 * k, 10.0, 20.0)
+			root.add_child(node)
+			node.owner = root
+		parts.append({"nodes": "Dense_*", "part": "Decor"})
 	var materials := {"Lamp": {"kind": "light"}}
 	if change.has("portal"):
 		var spec: Dictionary = change.portal

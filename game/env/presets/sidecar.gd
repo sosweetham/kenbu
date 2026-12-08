@@ -32,8 +32,13 @@ const PORTAL_MOST_TWIST: float = 1.0
 const PORTAL_MOST_SWIRL: float = 4.0
 ## The most a portal's corner (sight_line.gd `aperture_radius`) may be.
 const PORTAL_MOST_CORNER: float = 8.0
-## What a video screen hides while it stands, unless the sidecar names its own.
-const SCREEN_HIDES: PackedStringArray = ["Portal"]
+## The largest preview picture read: its file's bytes and its pixels a side.
+const PREVIEW_MOST_BYTES: int = 4 * 1048576
+const PREVIEW_MOST_SIDE: int = 1024
+## What a video screen hides while it stands, unless the sidecar names its own: the portal with
+## its lip's lights, and the big rings round it, which stand behind the default screen, as Eclipse's
+## moon and halo do (game/world.gd SCREEN_HIDES).
+const SCREEN_HIDES: PackedStringArray = ["Portal", "Halo"]
 const LIGHT_TYPES: PackedInt32Array = [0, 1, 2, 3, 4, 6, 7, 10, 11]
 ## Light types every preset must show somewhere, so no light a map plays goes unseen (10 and 11
 ## may stay in Eclipse's sky with `keep: aurora`).
@@ -82,8 +87,7 @@ static func read(dir: String) -> Dictionary:
 	if not FileAccess.file_exists(out.scene):
 		out.problem = "its scene %s is missing" % scene
 		return out
-	var preview := _text(raw.get("preview"), "preview.png")
-	out.preview = dir.path_join(preview) if _inside(preview) and FileAccess.file_exists(dir.path_join(preview)) else ""
+	out.preview = _picture(dir, _text(raw.get("preview"), "preview.png"), out.warnings)
 	var keep := PackedStringArray()
 	for item: Variant in raw.get("keep", []) if raw.get("keep") is Array else []:
 		if str(item) in KEEPABLE:
@@ -198,9 +202,15 @@ static func _part(raw: Variant, r: int, keep: PackedStringArray, warnings: Array
 	if "Shell" in holders and not drives.is_empty():
 		warnings.append("%s: the Shell stands still, so its drives are left out" % where)
 		drives.clear()
-	if "Portal" in holders and not drives.is_empty():
-		warnings.append("%s: the Portal stands still (its light moves), so its drives are left out" % where)
-		drives.clear()
+	if "Portal" in holders:
+		# Its lip's lights may pulse; nothing in it moves.
+		var lights: Array[Dictionary] = []
+		for drive: Dictionary in drives:
+			if _text(drive.get("channel"), "rotate") == "light":
+				lights.append(drive)
+		if lights.size() < drives.size():
+			warnings.append("%s: the Portal stands still (its light moves), so its drives are left out but for light's" % where)
+		drives = lights
 	row.drives = drives
 	return row
 
@@ -249,7 +259,7 @@ static func check_drive(raw: Variant, where: String, warnings: Array) -> Diction
 
 static func _material(kind: String, spec: Dictionary, where: String, warnings: Array) -> Dictionary:
 	var out := {"kind": kind}
-	for key: String in ["gain", "rim", "spill", "taper", "billboard", "fog_end", "flow", "flow_duty", "portal_glow"]:
+	for key: String in ["gain", "rim", "spill", "taper", "billboard", "fog_end", "flow", "flow_duty", "portal_glow", "shade"]:
 		if spec.has(key):
 			if _is_number(spec[key]):
 				out[key] = float(spec[key])
@@ -258,6 +268,12 @@ static func _material(kind: String, spec: Dictionary, where: String, warnings: A
 	for key: String in ["tone", "rim_color", "rest"]:
 		if spec.get(key) is String and Color.html_is_valid(spec[key]):
 			out[key] = Color.html(spec[key])
+	if spec.has("sun"):
+		var sun: Variant = spec.sun
+		if sun is Array and (sun as Array).size() == 3 and _is_number(sun[0]) and _is_number(sun[1]) and _is_number(sun[2]):
+			out.sun = Vector3(float(sun[0]), float(sun[1]), float(sun[2]))
+		else:
+			warnings.append("%s: sun %s is not a point [x, y, z], so it is left out" % [where, sun])
 	return out
 
 
@@ -312,7 +328,6 @@ static func _atmosphere(raw: Variant, warnings: Array) -> Dictionary:
 	return out
 
 
-## A path that stays inside the preset's folder.
 ## The fixings its maker declared, kept for tools/env_presets.gd and tests to hold the machinery
 ## to: each {node, point [x, y, z] in that node's space, in (another node), box [x, y, z, width,
 ## height, depth] in that one's space}. The game itself never reads them.
@@ -330,6 +345,46 @@ static func _attachments(raw: Variant, warnings: Array) -> Array:
 	return out
 
 
+## The full path of preview picture `name` in `dir`, or "" when there is none, or (with a warning)
+## when it is not a PNG inside the folder reached through no link, of at most PREVIEW_MOST_BYTES and
+## PREVIEW_MOST_SIDE pixels a side: its size is read from its header, so a picture too big is never
+## decoded (the settings page decodes it on the main thread).
+static func _picture(dir: String, name: String, warnings: Array) -> String:
+	var path := dir.path_join(name)
+	if not _inside(name) or not FileAccess.file_exists(path):
+		return ""
+	if linked(dir, name):
+		warnings.append("its preview %s is a link, which may lead out of its folder, so it is left out" % name)
+		return ""
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return ""
+	var head := file.get_buffer(24)
+	var png := head.size() == 24 and head.slice(0, 8) == PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]) \
+		and head.slice(12, 16).get_string_from_ascii() == "IHDR"
+	if not png or file.get_length() > PREVIEW_MOST_BYTES:
+		warnings.append("its preview %s is not a PNG of at most %d MiB, so it is left out" % [name, PREVIEW_MOST_BYTES / 1048576])
+		return ""
+	var width := (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19]
+	var height := (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23]
+	if width > PREVIEW_MOST_SIDE or height > PREVIEW_MOST_SIDE:
+		warnings.append("its preview %s is %dx%d, more than %d pixels a side, so it is left out" % [name, width, height, PREVIEW_MOST_SIDE])
+		return ""
+	return path
+
+
+## Whether `path` (inside `dir`) passes through a link on its way, which could lead out of the folder.
+static func linked(dir: String, path: String) -> bool:
+	var at := dir
+	for step in path.simplify_path().split("/", false):
+		var access := DirAccess.open(at)
+		if access == null or access.is_link(step):
+			return true
+		at = at.path_join(step)
+	return false
+
+
+## A path that stays inside the preset's folder.
 static func _inside(path: String) -> bool:
 	return not path.is_empty() and not path.is_absolute_path() and not ".." in path.split("/") \
 		and not path.begins_with("/") and not ":" in path

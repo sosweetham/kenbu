@@ -24,6 +24,9 @@ static var user_dir: String = USER_ROOT
 static var _problems: Dictionary = {}
 ## id -> what was left out of it when it was last built (parts hidden from the view down the lanes).
 static var _notes: Dictionary = {}
+## id -> what `describe` last read of its sidecar, and the sidecar's modified time and size then, so the
+## settings page's refreshes read it again only when it changes.
+static var _described: Dictionary = {}
 
 
 static func dir_of(id: String) -> String:
@@ -66,10 +69,18 @@ static func describe(id: String) -> Dictionary:
 		eclipse.problem = "" if id == ECLIPSE else "it is not installed"
 		eclipse.note = ""
 		return eclipse
-	var sidecar := Sidecar.read(dir_of(id))
-	return {"id": id, "name": sidecar.get("name", id.get_file()), "author": sidecar.get("author", ""),
-		"about": sidecar.get("about", ""), "preview": sidecar.get("preview", ""),
-		"problem": sidecar.problem if not sidecar.ok else String(_problems.get(id, "")),
+	var path := dir_of(id).path_join(Sidecar.FILE)
+	var file := FileAccess.open(path, FileAccess.READ)
+	var stamp := "%d/%d" % [FileAccess.get_modified_time(path), file.get_length() if file != null else -1]
+	var read: Dictionary = _described.get(id, {})
+	if read.is_empty() or String(read.stamp) != stamp:
+		var sidecar := Sidecar.read(dir_of(id))
+		read = {"stamp": stamp, "name": sidecar.get("name", id.get_file()), "author": sidecar.get("author", ""),
+			"about": sidecar.get("about", ""), "preview": sidecar.get("preview", ""),
+			"problem": "" if sidecar.ok else String(sidecar.problem)}
+		_described[id] = read
+	return {"id": id, "name": read.name, "author": read.author, "about": read.about, "preview": read.preview,
+		"problem": read.problem if not String(read.problem).is_empty() else String(_problems.get(id, "")),
 		"note": String(_notes.get(id, ""))}
 
 

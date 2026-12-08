@@ -649,7 +649,13 @@
       "fog_end": 800.0,
       "gain": 0.9,
       "kind": "light",
-      "rest": "#120e1c"
+      "rest": "#120e1c",
+      "shade": 0.9,
+      "sun": [
+        0.0,
+        245.0,
+        70.0
+      ]
     },
     "PortalGlow": {
       "kind": "portal"
@@ -705,25 +711,20 @@
     {
       "drives": [
         {
-          "axis": [
-            0,
-            1,
-            0
-          ],
-          "channel": "translate",
+          "channel": "light",
           "idle": {
             "gain": 0.08,
             "range": [
-              -22.0,
-              -12.0
+              0.2,
+              0.45
             ],
             "shape": "sin",
             "source": "clock",
             "spread": 0.031
           },
           "range": [
-            -25.0,
-            0.0
+            0.12,
+            1.0
           ],
           "source": "band:spread",
           "spring": 0.07
@@ -1063,7 +1064,7 @@
         "type": 1
       },
       "nodes": "Corona",
-      "part": "Halo"
+      "part": "Portal"
     }
   ],
   "portal": {
