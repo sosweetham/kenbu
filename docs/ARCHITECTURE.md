@@ -1693,12 +1693,16 @@ below.
   A texture Unity wraps is read clamped where the material reads it at the mesh's coordinates (the
   SDK families, Standard, the Uber and BeatSaber/Standard ports: `Props.on_mesh`) and every mesh
   surface drawn with the material keeps them inside it under the slot's scale and offset: the loader
-  records each material's lowest and highest coordinate from the glTF's arrays on the worker
-  (`Loader._measure_uvs`, `Materials.MESH_UV`; none for a material a particle system, trail, text or
-  event also uses). Wrapping then changes only what the filter takes from the far edge, which a UV
-  island lying on the edge bleeds into at the small mip levels: Vanilla's and Chocola's faces,
-  mirrored about the texture's edge, had a dark seam down the middle from 4 m away. Translated
-  shaders and the trail and note ports keep Unity's wrap (their coordinates are computed).
+  records each material's lowest and highest UV (the first set, the one those slots read) from the
+  glTF's arrays on the worker, each glTF mesh once (`Loader._measure_uvs`, `Materials.MESH_UV`; none
+  for a material a particle system, trail, text, a renderer without a mesh or an event also uses,
+  nor for a wall's, which may be drawn on the core cube). Wrapping then changes only what the filter
+  takes from the far edge, which a UV island lying on the edge bleeds into at the small mip levels:
+  Vanilla's and Chocola's faces, mirrored about the texture's edge, had a dark seam down the middle
+  from 4 m away. Uber's maps read past `_PARALLAXMAP`'s shift keep Unity's wrap, as do translated
+  shaders and the trail and note ports: their coordinates are computed, and a translated program's
+  sampling coordinates are not traced back to the mesh's, so an avatar drawn by a translated shader
+  (Poiyomi, lilToon) can still show the seam.
 
 ### Translated shaders (`tools/kenbu-shader/`, `content/translated/`)
 - `tools/kenbu-shader/` (Rust, uses `kenbu-import` as a library) reads every Shader object in a

@@ -107,7 +107,7 @@ const BRIGHTNESS: PackedStringArray = ["_Brightness", "_ColourIntensity", "_Colo
 	"_MatCapIntensity"]
 
 ## The key content/loader.gd records on a material entry: the lowest and highest texture coordinate
-## (UV and UV2, either axis) of the mesh surfaces drawn with it (`Props.on_mesh`).
+## (UV, either axis) of the mesh surfaces drawn with it (`Props.on_mesh`).
 const MESH_UV: String = "mesh_uv"
 ## How far past the texture's edge a mesh's coordinates may reach and still count as inside it: a
 ## coordinate meant for the edge is stored a float's error either side of it.

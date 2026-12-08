@@ -65,6 +65,7 @@ const TPose = preload("res://xr/tpose.gd")
 const Settings = preload("res://ui/settings.gd")
 const SettingsScreen = preload("res://ui/settings_screen.gd")
 const Showroom = preload("res://avatar/showroom.gd")
+const Score = preload("res://game/score.gd")
 
 ## BeatMods ids. Well-known: Ooka Miko (the old default), 2B, Master Chief, Goku, Rick Sanchez,
 ## Darth Vader, Luke Skywalker, Miku v4. Dynamic Bones: Ukon (87 of them), Siro, Tifa (kimono),
@@ -86,8 +87,11 @@ const NO_RIG: String = "3938"
 ## chains) hangs over her legs' and hips' colliders.
 const TIE: String = "6349"
 const SKIRT: String = "6350"
-## Chocola's face material (BeatSaber/Lit Glow), on a texture that wraps.
-const SKIRT_FACE: String = "Face New41_1"
+## The face materials (BeatSaber/Lit Glow, on textures that wrap) of Chocola and of Vanilla, whose
+## faces showed a seam from 4 m away (`_check_faces_clamped`).
+const CHOCOLA_FACE: String = "Face New41_1"
+const VANILLA: String = "6367"
+const VANILLA_FACE: String = "Face New39"
 ## Unity Cloth carried over as Dynamic Bones (tools/kenbu-import/src/cloth.rs): YoRHa No.2 Type
 ## A's back sword has a cloth tassel pinned at its pommel, skinned to Weapon1_back_strand_2..7, which
 ## Kenbu left standing up from the pommel. It hangs below the pommel through the cuts, by at least
@@ -186,6 +190,12 @@ const MIRROR_STAND_AGAIN: float = 3.0
 const SWITCHED: PackedStringArray = [TIE, SKIRT, "5129", ""]
 const SWITCH_ROUNDS: int = 4
 const SWITCH_SETTLE: int = 10
+## How far a hand drawn after a switch may hold its grip from where `drive` put it (metres): a body
+## in its rest pose or a pose from before holds its hands far off.
+const SWITCH_HAND_OFF: float = 0.05
+## Which of SWITCHED is put on while the body is hidden and not driven, as when the headset loses
+## tracking.
+const SWITCH_UNTRACKED: int = 2
 
 
 ## Every error logged while it listens.
@@ -203,17 +213,24 @@ class Catch extends Logger:
 ## Drives the avatars after the frame's loads land, as main.gd does (its process_priority).
 class Driver extends Node:
 	var targets: Array[Node3D] = []
+	## Called once after the next frame's drive, as a menu click handled late in a frame is.
+	var then: Array[Callable] = []
 
 	func _init() -> void:
 		process_priority = 50
 
 	func _process(delta: float) -> void:
-		var head := Transform3D(Basis.IDENTITY, Vector3(0.0, EYES, 0.0))
-		var left := Transform3D(Basis.IDENTITY, Vector3(-0.22, EYES - 0.52, -0.28))
-		var right := Transform3D(Basis.IDENTITY, Vector3(0.22, EYES - 0.52, -0.28))
+		# Swaying a little, so that a pose from an earlier frame is not this frame's.
+		var sway := Vector3(0.02 * sin(Engine.get_process_frames() * 0.3), 0.0, 0.0)
+		var head := Transform3D(Basis.IDENTITY, Vector3(0.0, EYES, 0.0) + sway)
+		var left := Transform3D(Basis.IDENTITY, Vector3(-0.22, EYES - 0.52, -0.28) + sway)
+		var right := Transform3D(Basis.IDENTITY, Vector3(0.22, EYES - 0.52, -0.28) + sway)
 		for target in targets:
 			if is_instance_valid(target):
 				target.call(&"drive", head, left, right, delta)
+		for c in then:
+			c.call()
+		then.clear()
 
 var _failures: int = 0
 var _checks: int = 0
@@ -270,6 +287,7 @@ func _run() -> void:
 	_check_own_standing()
 	for i in AVATARS.size():
 		_check_avatar(AVATARS[i], i)
+	_check_vanilla_face()
 	_check_data()
 	await _check_tie()
 	await _check_skirt()
@@ -352,7 +370,7 @@ func _check_avatar(id: String, index: int) -> void:
 	if id == TIE or id == SKIRT:
 		_check_height_setting(avatar, id, name)
 	if id == SKIRT:
-		_check_face_clamped(model, SKIRT_FACE)
+		_check_face_clamped(model, SKIRT, CHOCOLA_FACE)
 	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
 	var takes: Array[Take] = [Synthetic.grid_cuts(EYES)]
 	var cuts := Synthetic.cuts(6.0, 130.0, EYES)
@@ -1421,7 +1439,7 @@ func _check_mirrored(avatar: Node3D, chains: Array[PackedInt32Array], span: floa
 ## The face's texture is read clamped (content/materials.gd `Props.on_mesh`): wrapping, the far
 ## edge of the texture bled into the middle of the face at the small mip levels, a dark seam from
 ## 4 m away.
-func _check_face_clamped(model: Model, material: String) -> void:
+func _check_face_clamped(model: Model, id: String, material: String) -> void:
 	var entries: Array = model.sidecar.get("materials", [])
 	for i in mini(entries.size(), model.materials.size()):
 		if String((entries[i] as Dictionary).get("name", "")) != material:
@@ -1432,9 +1450,21 @@ func _check_face_clamped(model: Model, material: String) -> void:
 		var at := code.find("uniform sampler2D main_tex :")
 		var hints := code.substr(at, code.find(";", at) - at) if at >= 0 else ""
 		_expect(bounds is Vector2 and hints.contains("repeat_disable"),
-			"%s: %s's texture wraps in Unity, and the face keeps inside it (%s), so it is read clamped: %s" % [SKIRT, material, bounds, hints])
+			"%s: %s's texture wraps in Unity, and the face keeps inside it (%s), so it is read clamped: %s" % [id, material, bounds, hints])
 		return
-	_expect(false, "%s has a material %s" % [SKIRT, material])
+	_expect(false, "%s has a material %s" % [id, material])
+
+
+## Vanilla's face, the other one the seam showed on (Chocola's is checked with the skirt's avatar).
+func _check_vanilla_face() -> void:
+	if not DirAccess.dir_exists_absolute(_store.path_join(VANILLA)):
+		print("avatars_test: %s (Vanilla) is not in the mirror, its face is not checked" % VANILLA)
+		return
+	var model := _load(VANILLA)
+	if model != null:
+		_check_face_clamped(model, VANILLA, VANILLA_FACE)
+		model.release()
+	Loader.remove_tree(_work.path_join(VANILLA))
 
 
 # --- Loading, fallback, settings, main.gd --------------------------------------------------------
@@ -1479,10 +1509,13 @@ func _check_loading() -> void:
 
 
 ## Avatars switched SWITCH_ROUNDS times through SWITCHED, on a body driven every frame and beside the
-## menu (avatar/showroom.gd: shown, hidden while one loads, asked for again before the last arrived):
-## no error is logged; after each switch every modifier under the avatar, the Dynamic Bones and the
-## bones they move are the worn skeleton's; no skeleton updates once its model is taken off; every
-## frame a body is drawn it was posed; and the objects made come back to what they were.
+## menu (avatar/showroom.gd: shown, hidden while one loads, asked for again before the last arrived).
+## The body plays a song meanwhile (a score watched, its cuts and events raised as the switches
+## land), and one of them is put on while the body is hidden and not driven. No error is logged;
+## after each switch every modifier under the avatar, the Dynamic Bones and the bones they move are
+## the worn skeleton's; no skeleton updates once its model is taken off; every frame a body is drawn
+## it holds its hands where the frame's drive put them; and the objects, resources, nodes and
+## rendering memory come back to what they were.
 func _check_switching() -> void:
 	var content := _work.path_join("switch_content")
 	var kept := Loader.content_dir
@@ -1508,9 +1541,17 @@ func _check_switching() -> void:
 	var driver := Driver.new()
 	driver.targets = [body, room]
 	get_root().add_child(driver)
-	# Per skeleton seen: the updates it ran once no longer worn, and the drawn frames not posed.
+	var score := Score.new(PackedInt64Array(), true)
+	# Per skeleton seen: the updates it ran once no longer worn, the drawn frames not posed, and the
+	# farthest a drawn hand held its grip from the driven one.
 	var stale := [0]
 	var unposed := [0]
+	var hand_off := [0.0, ""]
+	var drawn := [0]
+	# Per skeleton: the frame it was last drawn in and the head it was driven to then; drawn again with
+	# the same head, it was not driven in between and shows an earlier frame's pose.
+	var last_drawn: Dictionary = {}
+	var stale_pose := [0]
 	var watched: Dictionary = {}
 	var watch := func(avatar: Node3D) -> void:
 		var skeleton: Skeleton3D = avatar.skeleton
@@ -1521,7 +1562,19 @@ func _check_switching() -> void:
 			if not is_instance_valid(avatar) or avatar.skeleton != skeleton:
 				stale[0] += 1
 			elif skeleton.is_visible_in_tree() and not avatar.body_solver.has_targets:
-				unposed[0] += 1)
+				unposed[0] += 1
+			elif skeleton.is_visible_in_tree():
+				var frame := Engine.get_process_frames()
+				var head: Transform3D = avatar._driven[0]
+				if last_drawn.has(skeleton) and int(last_drawn[skeleton][0]) != frame and last_drawn[skeleton][1] == head:
+					stale_pose[0] += 1
+				last_drawn[skeleton] = [frame, head]
+				drawn[0] += 1
+				for side in 2:
+					var off: float = avatar.held_grip(side).origin.distance_to((avatar._driven[1 + side] as Transform3D).origin)
+					if off > float(hand_off[0]):
+						hand_off[0] = off
+						hand_off[1] = "%s beside the menu" % avatar.imported_dir.get_file() if avatar != body else avatar.imported_dir.get_file())
 	var mismatched: Array[String] = []
 	var matches := func(avatar: Node3D, what: String) -> void:
 		var skeleton: Skeleton3D = avatar.skeleton
@@ -1542,12 +1595,20 @@ func _check_switching() -> void:
 				var holding := component._skeleton_holding(component.particle_node(k))
 				if holding != null and holding != skeleton:
 					mismatched.append("%s: a particle on another skeleton" % what)
-	var objects := -1
+	var counted := func() -> PackedInt64Array:
+		return PackedInt64Array([Performance.get_monitor(Performance.OBJECT_COUNT),
+			Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+			Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED)])
+	var counts := PackedInt64Array()
 	var switches := 0
 	var settle := func() -> void:
 		for f in SWITCH_SETTLE:
 			watch.call(body)
 			watch.call(room.avatar)
+			if f % 3 == 0:
+				score.good(115)
 			await process_frame
 	for round in SWITCH_ROUNDS:
 		for i in md5s.size():
@@ -1555,6 +1616,9 @@ func _check_switching() -> void:
 			var dir := Avatars.dir_of(md5) if not md5.is_empty() else ""
 			# One model read at a time: the headless renderer's mesh store (servers/rendering/dummy)
 			# is not thread-safe, and two models built on workers at once race in it.
+			if i == SWITCH_UNTRACKED:
+				body.visible = false
+				driver.targets.erase(body)
 			if md5.is_empty():
 				body.wear_default()
 			else:
@@ -1562,6 +1626,12 @@ func _check_switching() -> void:
 			await _until(func() -> bool:
 				watch.call(body)
 				return body.model != null and not body.pending and body.imported_dir == dir, 900)
+			body.watch_score(score)
+			body.raise_event("OnLevelStart")
+			if i == SWITCH_UNTRACKED:
+				await settle.call()
+				driver.targets.push_front(body)
+				body.visible = true
 			if round % 2 == 0:
 				# Hidden while it loads, then asked for Kenbu's own and this one again before either lands.
 				room.show_avatar(md5)
@@ -1573,24 +1643,36 @@ func _check_switching() -> void:
 				watch.call(room.avatar)
 				return room.is_showing() and not room.avatar.pending, 900)
 			if i % 2 == 1:
+				# Hidden, then shown again after a frame's drive: drawn in the pose it had when hidden
+				# unless the showroom waits for the next drive.
+				room.hide_avatar()
+				await settle.call()
+				driver.then.append(room.show_avatar.bind(md5))
+				await settle.call()
 				room.hide_avatar()
 			await settle.call()
 			switches += 1
 			matches.call(body, "%s worn" % SWITCHED[i])
 			matches.call(room.avatar, "%s beside the menu" % SWITCHED[i])
 			if i == 0 and round == 1:
-				objects = int(Performance.get_monitor(Performance.OBJECT_COUNT))
+				counts = counted.call()
 			elif i == 0 and round == SWITCH_ROUNDS - 1:
-				var now := int(Performance.get_monitor(Performance.OBJECT_COUNT))
-				_expect(now <= objects, "switching avatars %d times leaves nothing behind: %d objects, %d before" % [switches, now, objects])
+				var now: PackedInt64Array = counted.call()
+				var grew := range(now.size()).filter(func(k: int) -> bool: return now[k] > counts[k])
+				_expect(grew.is_empty(), "switching avatars %d times leaves nothing behind (objects, resources, nodes, orphans, texture and buffer bytes): %s, %s before" % [
+					switches, now, counts])
 	OS.remove_logger(catch)
 	var errors := catch.errors
-	print("avatars_test: %d avatar switches, %d errors, %d stale skeleton updates, %d frames drawn unposed" % [
-		switches, errors.size(), stale[0], unposed[0]])
+	body.watch_score(null)
+	print("avatars_test: %d avatar switches, %d errors, %d stale skeleton updates, %d frames drawn unposed, %d in an earlier frame's pose; in %d frames drawn the hands were %.4f m off their grips at most (%s)" % [
+		switches, errors.size(), stale[0], unposed[0], stale_pose[0], drawn[0], hand_off[0], hand_off[1]])
 	_expect(errors.is_empty(), "switching avatars %d times logs no error: %s" % [switches, errors.slice(0, 4)])
 	_expect(mismatched.is_empty(), "after each switch the modifiers and Dynamic Bones are the worn skeleton's: %s" % [mismatched.slice(0, 4)])
 	_expect(stale[0] == 0, "no skeleton updates once its model is taken off: %d did" % stale[0])
 	_expect(unposed[0] == 0, "no frame draws a body its solver has not posed: %d did" % unposed[0])
+	_expect(stale_pose[0] == 0, "no frame draws a body in an earlier frame's pose: %d did" % stale_pose[0])
+	_expect(drawn[0] > 0 and float(hand_off[0]) <= SWITCH_HAND_OFF, "every frame drawn holds the hands on the frame's grips: %.3f m off at most (%s), %.2f allowed" % [
+		hand_off[0], hand_off[1], SWITCH_HAND_OFF])
 	driver.free()
 	room.free()
 	body.free()

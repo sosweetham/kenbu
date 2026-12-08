@@ -181,10 +181,11 @@ static func load_model(dir: String, keep_state: bool = false) -> Model:
 	return model
 
 
-## Records on each material entry (Materials.MESH_UV) the lowest and highest texture coordinate of
-## the mesh surfaces drawn with it, as the glTF holds them; none on a material anything else draws
-## with too (a particle system, a trail, text, an event that puts it on a renderer), whose
-## coordinates are not the mesh's.
+## Records on each material entry (Materials.MESH_UV) the lowest and highest texture coordinate
+## (UV, the one `Materials.Props.on_mesh` slots read) of the mesh surfaces drawn with it, as the glTF
+## holds them; none on a material anything else draws with too (a particle system, a trail, text, a
+## renderer with no mesh, an event that puts it on a renderer, a wall's core cube), whose
+## coordinates are not the mesh's. Each glTF mesh is read once, however many renderers draw it.
 static func _measure_uvs(sidecar: Dictionary, state: GLTFState) -> void:
 	var entries: Array = sidecar.get("materials", [])
 	var low := PackedFloat32Array()
@@ -195,34 +196,59 @@ static func _measure_uvs(sidecar: Dictionary, state: GLTFState) -> void:
 	high.fill(-INF)
 	var elsewhere := PackedByteArray()
 	elsewhere.resize(entries.size())
-	for c: Variant in sidecar.get("components", []):
-		if c is Dictionary and not MESH_RENDERERS.has(String((c as Dictionary).get("class", ""))):
+	var records: Array = sidecar.get("renderers", [])
+	var recorded: Dictionary = {}
+	for r: Variant in records:
+		if r is Dictionary and (r as Dictionary).get("component") != null:
+			recorded[int((r as Dictionary).component)] = true
+	var components: Array = sidecar.get("components", [])
+	for i in components.size():
+		var c: Variant = components[i]
+		if c is Dictionary and (not MESH_RENDERERS.has(String((c as Dictionary).get("class", ""))) or not recorded.has(i)):
 			_mark_materials(c, elsewhere)
+	if String(sidecar.get("type", "")) == "wall":
+		# Any of them may become the core's (content/walls/wall_set.gd `core_material`).
+		elsewhere.fill(1)
 	var meshes := state.get_meshes()
-	for r: Variant in sidecar.get("renderers", []):
+	var measured: Dictionary = {}
+	for r: Variant in records:
 		var record: Dictionary = r
 		var index: Variant = record.get("gltf_mesh")
-		var mesh: ImporterMesh = meshes[int(index)].mesh if index != null and int(index) >= 0 and int(index) < meshes.size() else null
+		var mesh_index := int(index) if index != null else -1
+		var mesh: ImporterMesh = meshes[mesh_index].mesh if mesh_index >= 0 and mesh_index < meshes.size() else null
+		if mesh != null and not measured.has(mesh_index):
+			measured[mesh_index] = _surface_uv_bounds(mesh)
+		var bounds: PackedVector2Array = measured.get(mesh_index, PackedVector2Array())
 		var slots: Array = record.get("materials", [])
 		for k in slots.size():
 			var m := int(slots[k]) if slots[k] != null else -1
 			if m < 0 or m >= entries.size():
 				continue
-			if mesh == null or k >= mesh.get_surface_count():
+			if k >= bounds.size():
 				elsewhere[m] = 1
 				continue
-			var arrays := mesh.get_surface_arrays(k)
-			for channel: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
-				var uv: Variant = arrays[channel]
-				if not uv is PackedVector2Array or (uv as PackedVector2Array).is_empty():
-					continue
-				var values := (uv as PackedVector2Array).to_byte_array().to_float32_array()
-				values.sort()
-				low[m] = minf(low[m], values[0])
-				high[m] = maxf(high[m], values[values.size() - 1])
+			low[m] = minf(low[m], bounds[k].x)
+			high[m] = maxf(high[m], bounds[k].y)
 	for m in entries.size():
 		if entries[m] is Dictionary and elsewhere[m] == 0 and low[m] <= high[m]:
 			(entries[m] as Dictionary)[Materials.MESH_UV] = Vector2(low[m], high[m])
+
+
+## Per surface of `mesh`, the lowest and highest UV coordinate (either axis); (INF, -INF) for one
+## without UVs.
+static func _surface_uv_bounds(mesh: ImporterMesh) -> PackedVector2Array:
+	var bounds := PackedVector2Array()
+	bounds.resize(mesh.get_surface_count())
+	for k in bounds.size():
+		var lowest := Vector2.INF
+		var highest := -Vector2.INF
+		var uv: Variant = mesh.get_surface_arrays(k)[Mesh.ARRAY_TEX_UV]
+		if uv is PackedVector2Array:
+			for p: Vector2 in uv as PackedVector2Array:
+				lowest = lowest.min(p)
+				highest = highest.max(p)
+		bounds[k] = Vector2(minf(lowest.x, lowest.y), maxf(highest.x, highest.y))
+	return bounds
 
 
 ## Marks every material `value` refers to (a "material" index anywhere in it).

@@ -929,12 +929,16 @@ static func uber(entry: Dictionary, textures: Array, texture_info: Array) -> Dic
 	code += "uniform vec4 light_color : source_color = vec4(1.0);\nuniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);\n"
 	code += "uniform vec4 ambient_light : source_color = vec4(0.25, 0.25, 0.25, 1.0);\n"
 	code += "uniform vec4 environment : source_color = vec4(0.06, 0.06, 0.07, 1.0);\n"
-	code += Shaders.sampler("main_tex", p.on_mesh("_MainTex", "_MainTex")) + Shaders.sampler("metallic_map", p.on_mesh("_MetallicGlossMap", "_MainTex", true))
-	code += Shaders.sampler("bump_map", p.on_mesh("_BumpMap", "_MainTex", true)) + Shaders.sampler("occlusion_map", p.on_mesh("_OcclusionMap", "_MainTex", true))
-	code += Shaders.sampler("emission_map", p.on_mesh("_EmissionMap", "_MainTex")) + Shaders.sampler("parallax_map", p.on_mesh("_ParallaxMap", "_MainTex", true))
-	code += Shaders.sampler("detail_mask", p.on_mesh("_DetailMask", "_MainTex", true)) + Shaders.sampler("detail_albedo", p.sampling("_DetailAlbedoMap"))
+	# _PARALLAXMAP moves the coordinates the other maps are read at off the mesh's.
+	var shifted := p.keyword("_PARALLAXMAP")
+	var at_uv := func(slot: String, linear: bool) -> Dictionary:
+		return p.sampling(slot, linear) if shifted else p.on_mesh(slot, "_MainTex", linear)
+	code += Shaders.sampler("main_tex", at_uv.call("_MainTex", false)) + Shaders.sampler("metallic_map", at_uv.call("_MetallicGlossMap", true))
+	code += Shaders.sampler("bump_map", at_uv.call("_BumpMap", true)) + Shaders.sampler("occlusion_map", at_uv.call("_OcclusionMap", true))
+	code += Shaders.sampler("emission_map", at_uv.call("_EmissionMap", false)) + Shaders.sampler("parallax_map", p.on_mesh("_ParallaxMap", "_MainTex", true))
+	code += Shaders.sampler("detail_mask", at_uv.call("_DetailMask", true)) + Shaders.sampler("detail_albedo", p.sampling("_DetailAlbedoMap"))
 	code += Shaders.sampler("detail_normal", p.sampling("_DetailNormalMap", true)) + Shaders.sampler("distortion_map", p.sampling("_DistortionMap", true))
-	code += Shaders.sampler("cc_mask", p.on_mesh("_CCMask", "_MainTex"))
+	code += Shaders.sampler("cc_mask", at_uv.call("_CCMask", false))
 	code += """uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform vec4 main_st = vec4(1.0, 1.0, 0.0, 0.0);
 uniform vec4 detail_st = vec4(1.0, 1.0, 0.0, 0.0);

@@ -55,6 +55,9 @@ const FAILURES_SHOWN: int = 8
 const MIPS_COVERAGE_TOLERANCE: float = 0.05
 ## Smaller levels have too few texels, and too many alike, for a share to be met that closely.
 const MIPS_COVERAGE_SIDE: int = 32
+## The most the loader may spend measuring a model's texture coordinates on its worker
+## (content/loader.gd `_measure_uvs`), checked on the bundle with the most renderers.
+const UV_MEASURE_BUDGET_MS: float = 40.0
 
 var _failures: int = 0
 ## Failures of the bundle being checked; only the first FAILURES_SHOWN of each are printed.
@@ -65,6 +68,10 @@ var _work: String = ""
 var _oracle_dir: String = ""
 var _models: Array[Model] = []
 var _oracled: int = 0
+## The most renderer records a bundle had so far, and the longest `_measure_uvs` took on such a one.
+var _most_renderers: int = -1
+var _uv_measure_ms: float = 0.0
+var _uv_measure_name: String = ""
 
 
 func _process(_delta: float) -> bool:
@@ -81,6 +88,7 @@ func _run() -> void:
 	_check_material_rules()
 	_check_alpha_rules()
 	_check_uv_rules()
+	_check_uv_exclusions()
 	_check_mips()
 	var importer := Loader.importer_path()
 	_expect(FileAccess.file_exists(importer), "kenbu-import is built at %s (scripts/build-tools.sh)" % importer)
@@ -104,6 +112,11 @@ func _run() -> void:
 	print("content_test: %d bundles, oracles from %s" % [bundles.size(), _oracle_dir])
 	for path in bundles:
 		await _check_bundle(path)
+	if _most_renderers >= 0:
+		print("content_test: measuring texture coordinates took %.2f ms on %s (%d renderers)" % [
+			_uv_measure_ms, _uv_measure_name, _most_renderers])
+		_expect(_uv_measure_ms <= UV_MEASURE_BUDGET_MS, "measuring %s's texture coordinates takes %.2f ms, at most %.0f" % [
+			_uv_measure_name, _uv_measure_ms, UV_MEASURE_BUDGET_MS])
 	await _check_install()
 	await _check_frames()
 	_remove_work(_work)
@@ -273,6 +286,7 @@ func _check_bundle_parts(path: String, name: String) -> void:
 	_check_structure(name, model)
 	_check_alpha_passes(name, model)
 	_check_uvs(name, model)
+	_time_uv_measure(name, out_dir, model)
 	var gltf := _read_json(out_dir.path_join("model.gltf"))
 	_check_weights(name, model, gltf)
 	_check_activity(name, model, gltf)
@@ -967,6 +981,76 @@ func _check_uv_rules() -> void:
 	_expect(_sampler_hints(uber_code, "main_tex").contains("repeat_disable") and _sampler_hints(uber_code, "bump_map").contains("repeat_disable"),
 		"BeatSaber/Uber clamps the maps it reads at _MainTex's coordinates, whatever their own scale")
 	_expect(_sampler_hints(uber_code, "detail_albedo").contains("repeat_enable"), "and wraps its detail map, read at its own")
+	var parallax: Dictionary = uber.duplicate(true)
+	parallax.keywords = ["_PARALLAXMAP"]
+	var parallax_code := (Materials.build(parallax, [null], info).material as ShaderMaterial).shader.code
+	_expect(_sampler_hints(parallax_code, "main_tex").contains("repeat_enable") and _sampler_hints(parallax_code, "bump_map").contains("repeat_enable")
+		and _sampler_hints(parallax_code, "parallax_map").contains("repeat_disable"),
+		"under _PARALLAXMAP, BeatSaber/Uber wraps the maps it reads at the shifted coordinates and clamps the height map")
+
+
+## content/loader.gd `_measure_uvs` on a made-up model: a material only meshes draw gets their first
+## UV set's bounds (the second set is not read at the mesh's coordinates); one a particle system, an
+## event, a renderer without a mesh or a renderer with no record (a TextMesh) also uses gets none, as
+## does every material of a wall, which the core cube may draw.
+func _check_uv_exclusions() -> void:
+	var quad := ImporterMesh.new()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0.1, 0.2), Vector2(0.9, 0.2), Vector2(0.1, 0.8)])
+	arrays[Mesh.ARRAY_TEX_UV2] = PackedVector2Array([Vector2(-3.0, 0.0), Vector2(5.0, 0.0), Vector2(0.0, 7.0)])
+	quad.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var gltf_mesh := GLTFMesh.new()
+	gltf_mesh.mesh = quad
+	var state := GLTFState.new()
+	var meshes: Array[GLTFMesh] = [gltf_mesh]
+	state.meshes = meshes
+	var used := func(m: int) -> Array: return [{"material": m}]
+	var renderer := func(component: int, mesh: Variant, m: int) -> Dictionary:
+		return {"component": component, "gltf_mesh": mesh, "materials": [m]}
+	var sidecar := {"type": "avatar", "materials": [{}, {}, {}, {}, {}],
+		"components": [
+			{"class": "MeshRenderer", "fields": {"m_Materials": used.call(0)}},
+			{"class": "SkinnedMeshRenderer", "fields": {"m_Materials": used.call(1)}},
+			{"class": "MeshRenderer", "fields": {"m_Materials": used.call(2)}},
+			{"class": "MeshRenderer", "fields": {"m_Materials": used.call(3)}},
+			{"class": "MeshRenderer", "fields": {"m_Materials": used.call(4)}},
+			{"class": "ParticleSystemRenderer", "fields": {"m_Materials": used.call(1)}},
+			{"class": "EventManager", "fields": {"OnLevelStart": {"calls": [{"arguments": {"material": 2}}]}}},
+			{"class": "MeshRenderer", "fields": {"m_Materials": used.call(3)}},
+		],
+		"renderers": [renderer.call(0, 0, 0), renderer.call(1, 0, 1), renderer.call(2, 0, 2), renderer.call(3, 0, 3),
+			renderer.call(4, null, 4)]}
+	var wall: Dictionary = sidecar.duplicate(true)
+	wall.type = "wall"
+	Loader._measure_uvs(sidecar, state)
+	Loader._measure_uvs(wall, state)
+	var entries: Array = sidecar.materials
+	_expect(entries[0].get(Materials.MESH_UV) == Vector2(0.1, 0.9),
+		"a material only meshes draw gets their first UV set's bounds: %s" % [entries[0].get(Materials.MESH_UV)])
+	var cases := ["a particle system", "an event", "a renderer with no record (a TextMesh)", "a renderer without a mesh"]
+	for i in cases.size():
+		_expect(not entries[i + 1].has(Materials.MESH_UV), "a material %s also uses is not measured" % cases[i])
+	_expect((wall.materials as Array).all(func(e: Dictionary) -> bool: return not e.has(Materials.MESH_UV)),
+		"no material of a wall is measured: the core cube may draw it")
+
+
+## Times `_measure_uvs` on the bundle with the most renderer records so far, on its glTF read anew.
+func _time_uv_measure(name: String, dir: String, model: Model) -> void:
+	var count := (model.sidecar.get("renderers", []) as Array).size()
+	if count <= _most_renderers:
+		return
+	var state := GLTFState.new()
+	if GLTFDocument.new().append_from_file(dir.path_join("model.gltf"), state,
+			GLTFDocument.IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION) != OK:
+		return
+	var sidecar: Dictionary = model.sidecar.duplicate(true)
+	var started := Time.get_ticks_usec()
+	Loader._measure_uvs(sidecar, state)
+	_most_renderers = count
+	_uv_measure_ms = (Time.get_ticks_usec() - started) / 1000.0
+	_uv_measure_name = name
 
 
 static func _sampler_hints(code: String, sampler: String) -> String:
@@ -993,13 +1077,11 @@ func _check_uvs(name: String, model: Model) -> void:
 			if not bounds is Vector2:
 				continue
 			measured += 1
-			var arrays := instance.mesh.surface_get_arrays(k)
-			for channel: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
-				var uv: Variant = arrays[channel]
-				if uv is PackedVector2Array:
-					for p: Vector2 in uv:
-						if minf(p.x, p.y) < bounds.x - 1e-6 or maxf(p.x, p.y) > bounds.y + 1e-6:
-							outside += 1
+			var uv: Variant = instance.mesh.surface_get_arrays(k)[Mesh.ARRAY_TEX_UV]
+			if uv is PackedVector2Array:
+				for p: Vector2 in uv:
+					if minf(p.x, p.y) < bounds.x - 1e-6 or maxf(p.x, p.y) > bounds.y + 1e-6:
+						outside += 1
 	_expect(outside == 0, "%s: the measured texture coordinates of %d surfaces hold every vertex's (%d outside)" % [name, measured, outside])
 
 
