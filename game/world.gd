@@ -42,9 +42,9 @@ const PLATFORM_GROUP: StringName = &"kenbu_platform"
 ## HIDE_FLAGS), each standing in for the game's parts of the same role (CustomPlatforms'
 ## EnvironmentHider): the stand for the player's place, the shards for its towers and back columns,
 ## the fans for its back and double lasers, the standing blades for its rotating lasers, the ground
-## strips for its track lights, the halo for its big rings. `hideHighway` hides the play's runway
-## (PLATFORM_GROUP but the stand) and `hideEQVisualizer` stills the music reaction; Kenbu has no small
-## rings to hide.
+## strips for its track lights, the halo for its big rings, an environment preset's small rings and
+## spectrum for its small rings and spectrograms. `hideHighway` hides the play's runway
+## (PLATFORM_GROUP but the stand) and `hideEQVisualizer` stills the music reaction too.
 const PLATFORM_HIDES: Dictionary = {
 	"hideDefaultPlatform": [&"Stand"],
 	"hideTowers": [&"ShardsLeft", &"ShardsRight"],
@@ -55,12 +55,16 @@ const PLATFORM_HIDES: Dictionary = {
 	"hideRotatingLasers": [&"BladesLeft", &"BladesRight"],
 	"hideTrackLights": [&"Strips"],
 	"hideBigRings": [&"Halo"],
+	"hideSmallRings": [&"SmallRings"],
+	"hideEQVisualizer": [&"Spectrum"],
 }
 
 ## What a video screen hides while it stands (unless its config's `disableDefaultModifications`):
 ## the moon, its halo and their flare stand far behind the default screen and are HDR bright, so the
 ## screen's soft additive blend lets them through even where the picture is bright.
 const SCREEN_HIDES: Array[StringName] = [&"Moon", &"Halo"]
+## Parts only an environment preset has (`part`).
+const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor"]
 
 const BACKGROUND := Color("#0b0e1a")
 const ZENITH := Color("#05060f")
@@ -188,6 +192,9 @@ var spectrum: Spectrum = Spectrum.new()
 var music_reaction: float = 1.0
 ## The custom platform standing in the world (content/platforms/platform.gd), null for none.
 var platform: Node3D = null
+## The environment preset standing in place of Eclipse's scenery (game/env/presets/gltf_preset.gd),
+## null for Eclipse, Kenbu's own world.
+var preset: Node3D = null
 ## World parts the platform hides, by name.
 var _platform_hidden: Dictionary = {}
 ## The play's runway parts the platform's hideHighway hid.
@@ -394,10 +401,33 @@ func _drop_tasks() -> void:
 	_box_result.clear()
 
 
-## A part of the scenery by its node name: Sky, Floor, Moon, Fans, BladesLeft, BladesRight,
-## ShardsLeft, ShardsRight, Motes; or Environment, the WorldEnvironment.
+## A part of the scenery by its node name: Sky, Floor, Moon, Fans, Halo, BladesLeft, BladesRight,
+## Strips, ShardsLeft, ShardsRight, Motes; Aurora, Spectrum, SmallRings and Decor while an
+## environment preset stands (`set_preset`), whose holder of a part stands in for Eclipse's; or
+## Environment, the WorldEnvironment. Everything that hides or moves scenery by its role (a Chroma
+## stage, a platform's hide flags, a video screen) goes through here.
 func part(part_name: StringName) -> Node:
+	if preset != null:
+		var held := preset.call(&"holder", part_name) as Node
+		if held != null:
+			return held
 	return get_node_or_null(NodePath(part_name))
+
+
+## The scenery parts by name (`part`), those a Chroma stage may hide.
+func scenery_parts() -> Array[StringName]:
+	var parts: Array[StringName] = ChromaStage.ALL_PARTS.duplicate()
+	if preset != null:
+		parts.append_array(PRESET_ONLY_PARTS)
+	return parts
+
+
+## Metres across of the scenery's centrepiece (the moon's disc, or a preset's focal part), which a
+## Chroma map's moon scale is measured against.
+func focal_size() -> float:
+	if preset != null and preset.call(&"holder", &"Moon") != null:
+		return float(preset.call(&"focal_size"))
+	return ChromaStage.MOON_DISC
 
 
 ## Stands `next` (content/platforms/platform.gd, built from a loaded model) in the world in place of
