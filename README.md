@@ -93,6 +93,15 @@ to run wherever Godot and OpenXR run.
   previews. Downloads go straight into your songs folder. No account is needed. In the headset an
   on-panel keyboard types the search.
 
+**Environments**
+
+- Five worlds to play in, picked under Settings, World: Eclipse, Kenbu's still night, and four
+  with moving machinery that follows the map's lights, ring and laser events and the music:
+  Orrery, Foundry, Shutterfield and Semaphore. Custom platforms stand in any of them.
+- Make your own as a glTF scene with a `preset.json` beside it, in the `environments` folder of
+  Kenbu's data (the settings' folder button opens it). The format is in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#environment-presets-gameenvpresets).
+
 **Custom models from BeatMods**
 
 - A Models page browses the sabers, note sets, avatars and platforms on BeatMods (and walls,
@@ -257,8 +266,8 @@ lists the other folders some tests can use.
 
 ### Where Kenbu keeps its data
 
-Settings, scores, BeatMods downloads, converted models and downloaded map videos (`cinema/`) are
-kept in Godot's user data folder for Kenbu:
+Settings, scores, BeatMods downloads, converted models, downloaded map videos (`cinema/`) and
+your own environments (`environments/`) are kept in Godot's user data folder for Kenbu:
 
 - macOS: `~/Library/Application Support/Godot/app_userdata/Kenbu/`
 - Windows: `%APPDATA%\Godot\app_userdata\Kenbu\`

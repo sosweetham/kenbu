@@ -1,0 +1,517 @@
+## Environment presets (game/env/presets/): Kenbu's built ones load within their budgets and their
+## kind shaders read no depth or screen; a preset stands in for Eclipse's parts by role and gives
+## them back; a platform's hide flags reach its holders; its machinery follows the map's ring spins
+## and zooms, laser speeds, light sides, the beat and the music's bands, slower with reduce_flashing
+## and calm in the menus; a frame of it allocates nothing; a player's preset is found, refused with
+## a reason when broken, and remembered by the settings.
+## Run: godot --headless --xr-mode off --path . --script res://tests/env_presets_test.gd
+extends SceneTree
+
+const World = preload("res://game/world.gd")
+const Catalog = preload("res://game/env/presets/catalog.gd")
+const Sidecar = preload("res://game/env/presets/sidecar.gd")
+const Beatmap = preload("res://maps/beatmap.gd")
+const Difficulty = preload("res://maps/difficulty.gd")
+const Tempo = preload("res://maps/tempo.gd")
+const Settings = preload("res://ui/settings.gd")
+const Builder = preload("res://tools/env_builder.gd")
+const Generator = preload("res://tools/env_presets.gd")
+
+const SCRATCH: String = "user://env_presets_test"
+const STEP: float = 1.0 / 90.0
+const KINDS_DIR: String = "res://game/env/presets/kinds"
+const MOST_DRAWS: int = 40
+const SCREEN_READS: PackedStringArray = [
+	"hint_depth_texture", "hint_screen_texture", "hint_normal_roughness_texture", "DEPTH_TEXTURE",
+	"SCREEN_TEXTURE",
+]
+const FAKE_PLATFORM: String = """extends Node3D
+var hides: PackedStringArray = PackedStringArray()
+func wants_bands() -> bool:
+	return false
+func begin_song(_events: Array, _boosts: Array[Vector2], _colors: PackedColorArray) -> void:
+	pass
+func end_song() -> void:
+	pass
+func advance(_t: float, _shown: PackedColorArray, _bands: PackedFloat32Array) -> void:
+	pass
+"""
+
+var _failures: int = 0
+var _checks: int = 0
+var _started: bool = false
+var _errors: ErrorCounter = ErrorCounter.new()
+
+
+## A script error aborts the function it happens in and the run still exits 0: counted, it fails.
+class ErrorCounter:
+	extends Logger
+	var count: int = 0
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String,
+			_editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == Logger.ERROR_TYPE_SCRIPT:
+			count += 1
+
+
+func _initialize() -> void:
+	OS.add_logger(_errors)
+
+
+func _process(_delta: float) -> bool:
+	if _started:
+		return false
+	_started = true
+	_remove_tree(SCRATCH)
+	Catalog.user_dir = SCRATCH.path_join("environments")
+	_check_built_in()
+	_check_shaders()
+	_check_swap()
+	_check_platform_hides()
+	_check_rings()
+	_check_zoom()
+	_check_lasers()
+	_check_light_sides()
+	_check_beat()
+	_check_bands()
+	_check_idle()
+	_check_allocation()
+	_check_user_presets()
+	_remove_tree(SCRATCH)
+	_expect(_errors.count == 0, "%d script errors while testing" % _errors.count)
+	print("env_presets_test: %d checks, %d failures" % [_checks, _failures])
+	quit(1 if _failures > 0 else 0)
+	return false
+
+
+# --- Kenbu's presets ------------------------------------------------------------------------------
+
+func _check_built_in() -> void:
+	var ids := Catalog.installed()
+	_expect(ids.size() >= 1 + Catalog.BUILT_IN.size() and ids[0] == Catalog.ECLIPSE,
+		"Eclipse first, then Kenbu's presets: %s" % [ids])
+	for folder in Catalog.BUILT_IN:
+		var id := "kenbu/" + folder
+		var sidecar := Sidecar.read(Catalog.dir_of(id))
+		_expect(bool(sidecar.ok) and (sidecar.warnings as Array).is_empty(),
+			"%s's sidecar reads cleanly: %s %s" % [id, sidecar.problem, sidecar.warnings])
+		var info := Catalog.describe(id)
+		_expect(String(info.problem).is_empty() and not String(info.name).is_empty(), "%s is described" % id)
+		_expect(FileAccess.file_exists(String(info.preview)),
+			"%s has its preview picture" % id)
+		var preset := Catalog.load_now(id)
+		if preset == null:
+			_fail("%s loads: %s" % [id, Catalog.describe(id).problem])
+			continue
+		_expect((preset.get(&"warnings") as PackedStringArray).is_empty(), "%s builds without warnings: %s"
+			% [id, preset.get(&"warnings")])
+		var cost: Dictionary = preset.call(&"cost")
+		_expect(int(cost.draws) <= MOST_DRAWS and int(cost.triangles) <= 200000 and int(cost.elements) <= 4096
+			and int(cost.live) > 0, "%s keeps to its budget: %s" % [id, cost])
+		_expect(int(preset.call(&"rings")) > 0, "%s turns rings on ring events" % id)
+		var colored := true
+		for node in preset.find_children("*", "MultiMeshInstance3D", true, false):
+			colored = colored and (node as MultiMeshInstance3D).multimesh.use_colors
+		_expect(colored, "%s's draws carry instance colours, which keep GLES's vertex colours" % id)
+		preset.free()
+	_expect(FileAccess.file_exists(Catalog.dir_of(Catalog.ECLIPSE).path_join("preview.png")),
+		"Eclipse has its preview picture")
+
+
+func _check_shaders() -> void:
+	var files := DirAccess.get_files_at(KINDS_DIR)
+	_expect(files.size() >= 6, "the kind shaders are there: %s" % [files])
+	for file in files:
+		if not file.get_extension() in ["gdshader", "gdshaderinc"]:
+			continue
+		var source := FileAccess.get_file_as_string(KINDS_DIR.path_join(file))
+		for read in SCREEN_READS:
+			_expect(not read in source, "%s reads no %s (the headset's passes keep no such texture)" % [file, read])
+
+
+# --- Standing in the world ------------------------------------------------------------------------
+
+func _check_swap() -> void:
+	var world := _world()
+	var background := (world.part(&"Environment") as WorldEnvironment).environment.background_color
+	var preset := Catalog.load_now("kenbu/orrery")
+	world.set_preset(preset)
+	_expect(world.preset_id() == "kenbu/orrery", "the world names the preset standing")
+	_expect(world.part(&"Fans") == preset.call(&"holder", &"Fans") and world.part(&"Fans") != world.get_node(^"Fans"),
+		"the preset's holder plays the Fans role")
+	_expect(not (world.get_node(^"Fans") as Node3D).visible and not (world.get_node(^"Moon") as Node3D).visible,
+		"Eclipse's fans and moon are hidden behind it")
+	_expect((world.get_node(^"Motes") as Node3D).visible, "the motes it keeps stay")
+	_expect(world.scenery_parts().has(&"SmallRings") and world.scenery_parts().has(&"Spectrum"),
+		"its own roles join the parts a map may hide")
+	_expect((world.part(&"Environment") as WorldEnvironment).environment.background_color != background,
+		"its air takes over")
+	world.set_preset(null)
+	_expect(world.preset_id() == Catalog.ECLIPSE and world.part(&"Fans") == world.get_node(^"Fans"),
+		"Eclipse is back in its roles")
+	_expect((world.get_node(^"Fans") as Node3D).visible and (world.get_node(^"Moon") as Node3D).visible,
+		"and its parts show again")
+	_expect((world.part(&"Environment") as WorldEnvironment).environment.background_color == background,
+		"with its own air")
+	world.free()
+
+
+func _check_platform_hides() -> void:
+	var world := _world()
+	world.set_preset(Catalog.load_now("kenbu/foundry"))
+	var script := GDScript.new()
+	script.source_code = FAKE_PLATFORM
+	script.reload()
+	var platform := Node3D.new()
+	platform.set_script(script)
+	platform.set(&"hides", PackedStringArray(["hideSmallRings", "hideBigRings", "hideRotatingLasers"]))
+	world.set_platform(platform)
+	for part_name: StringName in [&"SmallRings", &"Halo", &"BladesLeft", &"BladesRight"]:
+		var part := world.part(part_name) as Node3D
+		_expect(part != null and part != world.get_node_or_null(NodePath(part_name)) and not part.visible,
+			"a platform's flags hide the preset's %s" % part_name)
+	_expect((world.part(&"Strips") as Node3D).visible, "and leave what they do not name")
+	world.set_platform(null)
+	for part_name: StringName in [&"SmallRings", &"Halo", &"BladesLeft"]:
+		_expect((world.part(part_name) as Node3D).visible, "the preset's %s is back without the platform" % part_name)
+	world.free()
+
+
+# --- Following the song ---------------------------------------------------------------------------
+
+func _check_rings() -> void:
+	var spins: Array = []
+	for k in 4:
+		spins.append([0.5 + 0.5 * k, 8, 0])
+	var turned := _turn("kenbu/orrery", "Hoop_*", _map(spins), 2.5, false)
+	# A ring event long after keeps the map's own motion rather than Kenbu's automatic one.
+	var still := _turn("kenbu/orrery", "Hoop_*", _map([[100.0, 8, 0]]), 2.5, false)
+	var soft := _turn("kenbu/orrery", "Hoop_*", _map(spins), 2.5, true)
+	_expect(turned > still + 20.0, "ring spins turn the rings: %.1f° against %.1f° without" % [turned, still])
+	_expect(soft < turned * 0.8 and soft > still, "reduce_flashing turns them slower: %.1f° against %.1f°" % [soft, turned])
+
+
+func _check_zoom() -> void:
+	var dir := Catalog.dir_of("kenbu/foundry")
+	var world := _world()
+	var preset := Catalog.load_now("kenbu/foundry")
+	world.set_preset(preset)
+	var wheels := _elements(preset, dir, "Wheel_*")
+	var clock := _begin(world, _map([[0.5, 9, 0]]), false)
+	_play(world, clock, 0.4)
+	var before := (preset.call(&"element_pose", wheels[0]) as Transform3D).origin
+	_play(world, clock, 2.0)
+	var after := (preset.call(&"element_pose", wheels[0]) as Transform3D).origin
+	_expect(absf(after.z - before.z) > 1.0, "a ring zoom moves the wheels: %s -> %s" % [before, after])
+	world.end_song()
+	world.free()
+
+
+func _check_lasers() -> void:
+	var fast := _turn("kenbu/semaphore", "Elbow_*", _map([[0.0, 12, 8], [0.0, 13, 8]]), 1.5, false, 0.3)
+	var slow := _turn("kenbu/semaphore", "Elbow_*", _map([[0.0, 12, 0], [0.0, 13, 0]]), 1.5, false, 0.3)
+	_expect(fast > slow + 5.0, "laser speed swings the arms: %.1f° at speed 8, %.1f° at 0" % [fast, slow])
+
+
+func _check_light_sides() -> void:
+	var dir := Catalog.dir_of("kenbu/foundry")
+	var world := _world()
+	var preset := Catalog.load_now("kenbu/foundry")
+	world.set_preset(preset)
+	var clock := _begin(world, _map([[0.1, 2, 1]]), false)
+	_play(world, clock, 1.5)
+	var left := 0.0
+	var right := 0.0
+	for e in _elements(preset, dir, "Lamp_*"):
+		var glow: Color = preset.call(&"element_light", e)
+		var amount := glow.r + glow.g + glow.b
+		if int(preset.call(&"element_light_type", e)) == 2:
+			left = maxf(left, amount)
+		else:
+			right = maxf(right, amount)
+	_expect(left > 0.2 and right < 0.02, "the left lasers light the left lamps only: %.2f, %.2f" % [left, right])
+	world.end_song()
+	world.free()
+
+
+func _check_beat() -> void:
+	var dir := Catalog.dir_of("kenbu/foundry")
+	var world := _world()
+	var preset := Catalog.load_now("kenbu/foundry")
+	world.set_preset(preset)
+	var rams := _elements(preset, dir, "Ram_*")
+	var clock := _begin(world, _map([[0.1, 6, 1]]), false)
+	_play(world, clock, 1.0)
+	var low := INF
+	var high := -INF
+	for k in 45:
+		_play(world, clock, 1.0 + STEP * float(k + 1))
+		var y := (preset.call(&"element_pose", rams[0]) as Transform3D).origin.y
+		low = minf(low, y)
+		high = maxf(high, y)
+	_expect(high - low > 3.0, "the presses slam within a beat: %.2f m of travel" % (high - low))
+	world.end_song()
+	world.free()
+
+
+func _check_bands() -> void:
+	var tall := _slat_height(1.0)
+	var short := _slat_height(0.05)
+	_expect(tall > short * 2.0, "loud bands raise the furnace slats: %.2f against %.2f" % [tall, short])
+
+
+func _slat_height(level: float) -> float:
+	var dir := Catalog.dir_of("kenbu/foundry")
+	var world := _world()
+	var preset := Catalog.load_now("kenbu/foundry")
+	world.set_preset(preset)
+	var slats := _elements(preset, dir, "Slat_*")
+	var clock := _begin(world, _map([]), false)
+	var bands := world.spectrum.bands
+	for k in 180:
+		bands.fill(level)
+		world.spectrum.bands = bands
+		clock[0] += STEP
+		world._process(STEP)
+	var height := 0.0
+	for e in slats:
+		height += (preset.call(&"element_pose", e) as Transform3D).basis.y.length()
+	world.end_song()
+	world.free()
+	return height / float(slats.size())
+
+
+## The menus' look: every preset moves, slowly.
+func _check_idle() -> void:
+	for folder in Catalog.BUILT_IN:
+		var world := _world()
+		var preset := Catalog.load_now("kenbu/" + folder)
+		world.set_preset(preset)
+		for k in 30:
+			world._process(STEP)
+		var count := int(preset.call(&"element_count"))
+		var last: Array[Transform3D] = []
+		for e in count:
+			last.append(preset.call(&"element_pose", e))
+		var fastest := 0.0
+		var moved := 0.0
+		for k in 180:
+			world._process(STEP)
+			for e in count:
+				var pose: Transform3D = preset.call(&"element_pose", e)
+				var turn := rad_to_deg((last[e].basis.orthonormalized().inverse() * pose.basis.orthonormalized()).get_rotation_quaternion().get_angle())
+				fastest = maxf(fastest, turn / STEP)
+				moved += turn + last[e].origin.distance_to(pose.origin)
+				last[e] = pose
+		_expect(moved > 1.0 and fastest < 100.0, "%s idles calmly: moves %.1f, at most %.0f°/s" % [folder, moved, fastest])
+		world.free()
+
+
+func _check_allocation() -> void:
+	var world := _world()
+	world.set_preset(Catalog.load_now("kenbu/semaphore"))
+	var events: Array = []
+	for k in 20:
+		events.append([0.25 * k, 8, 0])
+		events.append([0.25 * k + 0.1, k % 8, 1 + k % 3])
+	events.append([0.0, 12, 4])
+	events.append([0.0, 13, 6])
+	var clock := _begin(world, _map(events), false)
+	_play(world, clock, 1.0)
+	var objects := Performance.get_monitor(Performance.OBJECT_COUNT)
+	var memory := Performance.get_monitor(Performance.MEMORY_STATIC)
+	_play(world, clock, 1.0 + 600.0 * STEP)
+	var grown := Performance.get_monitor(Performance.MEMORY_STATIC) - memory
+	_expect(Performance.get_monitor(Performance.OBJECT_COUNT) == objects and grown <= 0.0,
+		"600 frames of a preset in play allocate nothing (objects %+d, static memory %+d bytes)"
+		% [int(Performance.get_monitor(Performance.OBJECT_COUNT) - objects), int(grown)])
+	world.end_song()
+	world.free()
+
+
+# --- A player's own -------------------------------------------------------------------------------
+
+func _check_user_presets() -> void:
+	var good := Catalog.user_dir.path_join("tiny")
+	_expect(_write_tiny(good, Vector3(30.0, 2.0, -60.0), {}) == OK, "a small preset is written")
+	_expect(Catalog.installed().has("user/tiny"), "a player's preset is found: %s" % [Catalog.installed()])
+	var preset := Catalog.load_now("user/tiny")
+	_expect(preset != null and String(Catalog.describe("user/tiny").problem).is_empty(), "and stands")
+	if preset != null:
+		preset.free()
+
+	var crowded := Catalog.user_dir.path_join("crowded")
+	_write_tiny(crowded, Vector3(0.0, 1.0, -6.0), {})
+	_expect(Catalog.load_now("user/crowded") == null, "scenery where the notes fly is refused")
+	_expect(not String(Catalog.describe("user/crowded").problem).is_empty(),
+		"with a reason: %s" % Catalog.describe("user/crowded").problem)
+
+	var future := Catalog.user_dir.path_join("future")
+	_write_tiny(future, Vector3(30.0, 2.0, -60.0), {"format": 2})
+	_expect(Catalog.load_now("user/future") == null and "format" in String(Catalog.describe("user/future").problem),
+		"a format Kenbu does not read is refused: %s" % Catalog.describe("user/future").problem)
+
+	var unlit := Catalog.user_dir.path_join("unlit")
+	_write_tiny(unlit, Vector3(30.0, 2.0, -60.0), {"drop_type": 4})
+	_expect(Catalog.load_now("user/unlit") == null and not String(Catalog.describe("user/unlit").problem).is_empty(),
+		"one that shows no ground lights is refused: %s" % Catalog.describe("user/unlit").problem)
+
+	var settings := Settings.new()
+	settings.path = SCRATCH.path_join("settings.cfg")
+	settings.environment = "user/tiny"
+	settings.save()
+	var read := Settings.new()
+	read.path = settings.path
+	read.load()
+	_expect(read.environment == "user/tiny", "the settings remember the choice: %s" % read.environment)
+	var file := ConfigFile.new()
+	file.load(settings.path)
+	file.set_value("world", "environment", "user/gone")
+	file.save(settings.path)
+	read.load()
+	_expect(read.environment == Catalog.ECLIPSE, "one no longer installed reads as Eclipse: %s" % read.environment)
+
+
+## A preset of one lamp per required light type, far off, and a block at `block`; `change` alters
+## the sidecar ("format", or "drop_type" to leave a type out).
+func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
+	var root := Node3D.new()
+	root.name = "Root"
+	var builder := Builder.new()
+	builder.box("Lamp", Transform3D.IDENTITY, Vector3(2.0, 2.0, 2.0), 1.0, 1.0)
+	var lamp := builder.commit("TinyLamp")
+	var parts: Array = []
+	var placed := 0
+	for type: int in [0, 1, 2, 3, 4, 6, 7]:
+		if int(change.get("drop_type", -1)) == type:
+			continue
+		var node := MeshInstance3D.new()
+		node.name = "Lamp_%d" % type
+		node.mesh = lamp
+		node.position = Vector3(-40.0 + 12.0 * placed, 6.0, -120.0)
+		root.add_child(node)
+		node.owner = root
+		parts.append({"nodes": node.name, "part": "Decor", "light": {"type": type},
+			"drives": [{"channel": "rotate", "axis": [0, 1, 0], "source": "ring:spin"}] if type == 1 else []})
+		placed += 1
+	var blockade := MeshInstance3D.new()
+	blockade.name = "Block"
+	blockade.mesh = lamp
+	blockade.position = block
+	root.add_child(blockade)
+	blockade.owner = root
+	parts.append({"nodes": "Block", "part": "Decor"})
+	var sidecar := {"format": int(change.get("format", 1)), "name": dir.get_file().capitalize(), "author": "Test",
+		"scene": "scene.glb", "materials": {"Lamp": {"kind": "light"}}, "parts": parts}
+	var err := Generator.write(dir, root, sidecar)
+	root.free()
+	return err
+
+
+# --- Helpers --------------------------------------------------------------------------------------
+
+func _world() -> World:
+	var world := World.new()
+	root.add_child(world)
+	world.spectrum.set(&"_analyzer", null)
+	return world
+
+
+## A map at 120 beats a minute of [seconds, type, value] light events, with enough back and ground
+## lights that it plays its own show rather than Kenbu's automatic one (game/env/lights.gd
+## `has_lights`).
+func _map(events: Array) -> Beatmap:
+	var map := Beatmap.new()
+	map.tempo = Tempo.from_bpm_changes(120.0, PackedFloat64Array(), PackedFloat64Array()) as Tempo
+	var all := events.duplicate()
+	for k in 14:
+		all.append([0.05 + 0.4 * k, 0, 1])
+		all.append([0.05 + 0.4 * k, 4, 5])
+	for item: Array in all:
+		var event := Beatmap.LightEvent.new()
+		event.time = float(item[0])
+		event.type = int(item[1])
+		event.value = int(item[2])
+		event.brightness = 1.0
+		map.lights.append(event)
+	map.lights.sort_custom(func(a: Beatmap.LightEvent, b: Beatmap.LightEvent) -> bool: return a.time < b.time)
+	return map
+
+
+## Starts `map` in `world`; the returned clock is the song time.
+func _begin(world: World, map: Beatmap, soft: bool) -> Array[float]:
+	var clock: Array[float] = [0.0]
+	world.begin_song(map, Difficulty.new(), func() -> float: return clock[0],
+		{"reduce_flashing": soft, "song_length": 10.0})
+	return clock
+
+
+func _play(world: World, clock: Array[float], until: float) -> void:
+	while clock[0] < until - 0.0001:
+		clock[0] = minf(clock[0] + STEP, until)
+		world._process(STEP)
+
+
+## Degrees the elements of `pattern`'s row turn, at most, between `from` and `seconds` of `map`.
+func _turn(id: String, pattern: String, map: Beatmap, seconds: float, soft: bool, from: float = 0.2) -> float:
+	var world := _world()
+	var preset := Catalog.load_now(id)
+	world.set_preset(preset)
+	var elements := _elements(preset, Catalog.dir_of(id), pattern)
+	var clock := _begin(world, map, soft)
+	_play(world, clock, from)
+	var start: Array[Basis] = []
+	for e in elements:
+		start.append((preset.call(&"element_pose", e) as Transform3D).basis.orthonormalized())
+	var most := 0.0
+	var last: Array[Basis] = start.duplicate()
+	var travelled: PackedFloat32Array = PackedFloat32Array()
+	travelled.resize(elements.size())
+	while clock[0] < seconds - 0.0001:
+		_play(world, clock, minf(clock[0] + STEP, seconds))
+		for j in elements.size():
+			var now := (preset.call(&"element_pose", elements[j]) as Transform3D).basis.orthonormalized()
+			travelled[j] += rad_to_deg((last[j].inverse() * now).get_rotation_quaternion().get_angle())
+			last[j] = now
+	for value in travelled:
+		most = maxf(most, value)
+	world.end_song()
+	world.free()
+	return most
+
+
+## The elements of the part row whose nodes are `pattern`.
+func _elements(preset: Node3D, dir: String, pattern: String) -> PackedInt32Array:
+	var rows: Array = Sidecar.read(dir).parts
+	var row := -1
+	for r in rows.size():
+		if String((rows[r] as Dictionary).nodes) == pattern:
+			row = r
+	var out := PackedInt32Array()
+	for e in int(preset.call(&"element_count")):
+		if (preset.call(&"element_place", e) as PackedInt32Array)[0] == row:
+			out.append(e)
+	_expect(not out.is_empty(), "%s has elements in %s" % [pattern, dir])
+	return out
+
+
+func _remove_tree(path: String) -> void:
+	var absolute := ProjectSettings.globalize_path(path)
+	if not DirAccess.dir_exists_absolute(absolute):
+		return
+	for folder in DirAccess.get_directories_at(absolute):
+		_remove_tree(path.path_join(folder))
+	for file in DirAccess.get_files_at(absolute):
+		DirAccess.remove_absolute(absolute.path_join(file))
+	DirAccess.remove_absolute(absolute)
+
+
+func _expect(condition: bool, label: String) -> void:
+	_checks += 1
+	if not condition:
+		_fail(label)
+
+
+func _fail(label: String) -> void:
+	_failures += 1
+	print("FAIL ", label)

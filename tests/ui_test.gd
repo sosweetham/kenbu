@@ -24,6 +24,7 @@ const Art = preload("res://ui/art.gd")
 const Music = preload("res://ui/music.gd")
 const Credits = preload("res://ui/credits.gd")
 const SettingsScreen = preload("res://ui/settings_screen.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 
 const SETTINGS_PATH: String = "user://ui_test_settings.cfg"
 const SCORES_PATH: String = "user://ui_test_scores.json"
@@ -657,6 +658,19 @@ func _check_pages(songs: Array[Song]) -> void:
 	_expect(heard.has("changed") and heard.count("folder") == 1, "the settings page emitted %s" % [heard])
 	_expect(screen.set_songs_dir(scratch) and heard.count("folder") == 2,
 		"choosing the same folder again does not read the library again")
+	_expect(_label(screen, "Eclipse") != null and screen.find_child("EnvironmentPreview", true, false) != null,
+		"the World section shows Eclipse with its preview")
+	var more := screen.find_child("EnvironmentMore", true, false) as Control
+	page.ensure_control_visible(more)
+	await _frames(2)
+	_click(more)
+	await process_frame
+	var next := String(EnvCatalog.installed()[1])
+	_expect(Settings.new(SETTINGS_PATH).environment == next
+		and _label(screen, String(EnvCatalog.describe(next).name)) != null,
+		"the environment stepper chose %s" % Settings.new(SETTINGS_PATH).environment)
+	screen.set_environment("user/not-there")
+	_expect(Settings.new(SETTINGS_PATH).environment == EnvCatalog.ECLIPSE, "an unknown environment falls back to Eclipse")
 
 	menu.show_page("credits")
 	await _frames(2)

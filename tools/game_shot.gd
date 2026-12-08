@@ -2,6 +2,7 @@
 ## visual checks of the gameplay and the environment. Needs a window (it renders):
 ##   godot --xr-mode off --resolution 1600x900 --path . --script res://tools/game_shot.gd -- \
 ##     <out dir> [song folder substring] [difficulty name] [seconds,seconds,...] [characteristic]
+## SHOT_ENVIRONMENT names the environment preset to play in (game/env/presets/catalog.gd ids).
 extends SceneTree
 
 const Main = preload("res://main.gd")
@@ -39,6 +40,12 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	_main = (load("res://main.tscn") as PackedScene).instantiate() as Main
 	_main.settings_path = SETTINGS
+	var environment := OS.get_environment("SHOT_ENVIRONMENT")
+	if not environment.is_empty():
+		var chosen := ConfigFile.new()
+		chosen.load(SETTINGS)
+		chosen.set_value("world", "environment", environment)
+		chosen.save(SETTINGS)
 	root.add_child(_main)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	_run.call_deferred()

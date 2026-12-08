@@ -17,6 +17,7 @@ signal calibration_requested
 
 const Loader = preload("res://content/loader.gd")
 const Looks = preload("res://game/looks.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 
 const PATH: String = "user://settings.cfg"
 ## Where the headset player's eye height comes from: "auto" measures them as they play
@@ -145,6 +146,9 @@ var avatar_model: String = ""
 ## The platform the player stands on, in the menus and in play: an installed BeatMods platform's MD5
 ## (content/platforms/platforms.gd), "" for Kenbu's own stand.
 var platform_model: String = ""
+## The world around the runway: an environment preset's id (game/env/presets/catalog.gd),
+## "kenbu/eclipse" for Kenbu's own night.
+var environment: String = "kenbu/eclipse"
 ## One of AVATAR_PREVIEWS.
 var avatar_preview: String = "standing"
 ## Avatar MD5 (OWN_AVATAR for Kenbu's own) -> its height against the player's (`avatar_height`),
@@ -239,6 +243,7 @@ func load() -> Error:
 	wall_frame = _flag(file.get_value("models", "wall_frame", wall_frame), wall_frame)
 	avatar_model = _md5(file.get_value("models", "avatar_model", avatar_model))
 	platform_model = _md5(file.get_value("models", "platform_model", platform_model))
+	environment = _environment(file.get_value("world", "environment", environment))
 	avatar_preview = _choice(file.get_value("models", "avatar_preview", avatar_preview),
 		AVATAR_PREVIEWS, avatar_preview)
 	avatar_heights.clear()
@@ -294,6 +299,7 @@ func save() -> Error:
 	file.set_value("models", "wall_frame", wall_frame)
 	file.set_value("models", "avatar_model", avatar_model)
 	file.set_value("models", "platform_model", platform_model)
+	file.set_value("world", "environment", environment)
 	file.set_value("models", "avatar_preview", avatar_preview)
 	for key: String in avatar_heights:
 		file.set_value("avatar_height", key, avatar_heights[key])
@@ -370,6 +376,13 @@ static func model_dir(kind: String, md5: String) -> String:
 
 
 ## An installed model's key: 32 lower-case hex digits, else "".
+## An environment id as written, Eclipse for one not installed (game/env/presets/catalog.gd).
+static func _environment(value: Variant) -> String:
+	if value is String and EnvCatalog.is_installed(String(value)):
+		return String(value)
+	return EnvCatalog.ECLIPSE
+
+
 static func _md5(value: Variant) -> String:
 	if not value is String:
 		return ""

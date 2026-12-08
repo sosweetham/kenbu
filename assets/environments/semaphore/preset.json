@@ -1,0 +1,275 @@
+{
+  "about": "Signal masts snap their arms down the row on ring events; beacon drums sweep the yard.",
+  "atmosphere": {
+    "background": "#060a0c",
+    "floor_base": "#04080a",
+    "floor_line": "#12323c",
+    "fog": [
+      40.0,
+      290.0
+    ],
+    "haze": "#11252e",
+    "zenith": "#020405"
+  },
+  "author": "Kenbu",
+  "focal_size": 150.0,
+  "format": 1,
+  "keep": [
+    "aurora",
+    "motes"
+  ],
+  "materials": {
+    "Glow": {
+      "gain": 0.3,
+      "kind": "glow"
+    },
+    "Lamp": {
+      "gain": 1.8,
+      "kind": "light"
+    },
+    "Ray": {
+      "gain": 0.42,
+      "kind": "beam"
+    },
+    "Steel": {
+      "kind": "body",
+      "rim": 0.55,
+      "rim_color": "#3c7888",
+      "spill": 0.06,
+      "tone": "#1c2629"
+    }
+  },
+  "name": "Semaphore",
+  "parts": [
+    {
+      "light": {
+        "ids": "group",
+        "type": [
+          2,
+          3
+        ]
+      },
+      "nodes": "Mast_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.0027778,
+          "idle": {
+            "gain": 0.0625,
+            "range": [
+              -20.0,
+              45.0
+            ],
+            "ratio": "alternate",
+            "shape": "tri",
+            "source": "clock",
+            "spread": 0.06
+          },
+          "max_rate": 220.0,
+          "range": [
+            -5.0,
+            80.0
+          ],
+          "ratio": "alternate",
+          "shape": "tri",
+          "source": "ring:spin",
+          "spring": 0.16
+        }
+      ],
+      "nodes": "Shoulder_*",
+      "part": "BladesLeft|BladesRight",
+      "per_ring": 2,
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.002778,
+          "idle": {
+            "gain": 0.1,
+            "range": [
+              -30.0,
+              10.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.07
+          },
+          "max_rate": 240.0,
+          "range": [
+            -30.0,
+            45.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spread": 9.0,
+          "spring": 0.14
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          2,
+          3
+        ]
+      },
+      "nodes": "Elbow_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "translate",
+          "idle": {
+            "gain": 0.08,
+            "range": [
+              1.0,
+              6.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.07
+          },
+          "range": [
+            0.0,
+            13.0
+          ],
+          "source": "band:spread",
+          "spring": 0.09
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Collar_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "nodes": "Gantry",
+      "part": "Decor"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "translate",
+          "gain": 10.0,
+          "source": "ring:zoom",
+          "spring": 0.4
+        }
+      ],
+      "nodes": "Riser_*",
+      "part": "Halo"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 2.0,
+          "idle": {
+            "gain": 6.0,
+            "source": "clock"
+          },
+          "max_rate": 120.0,
+          "source": "ring:spin",
+          "spring": 0.2
+        }
+      ],
+      "light": {
+        "type": 1
+      },
+      "nodes": "Drum_*",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 7.0,
+          "idle": {
+            "gain": 0.05,
+            "range": [
+              -8.0,
+              8.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.15
+          },
+          "ratio": "centered",
+          "source": "mids",
+          "spring": 0.2
+        }
+      ],
+      "light": {
+        "type": 0
+      },
+      "nodes": "Flood_*",
+      "part": "Fans"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "range": [
+            0.35,
+            1.5
+          ],
+          "shape": "sin",
+          "source": "beat_phase",
+          "spread": 0.0833
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 4
+      },
+      "nodes": "Signal_*",
+      "part": "Strips"
+    },
+    {
+      "nodes": "Rails",
+      "part": "Decor"
+    }
+  ],
+  "preview": "preview.png",
+  "scene": "scene.glb"
+}

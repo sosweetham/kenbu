@@ -33,6 +33,8 @@ const LightIds = preload("res://game/env/light_ids.gd")
 const ChromaLights = preload("res://game/env/chroma_lights.gd")
 const CinemaScreen = preload("res://game/cinema/screen.gd")
 const LightBoxes = preload("res://game/env/light_boxes.gd")
+const ChromaMotion = preload("res://game/env/chroma_motion.gd")
+const Signals = preload("res://game/env/signals.gd")
 
 const GROUP: StringName = &"kenbu_world"
 ## The player's place: the stand, the runway deck and game/track.gd's rails, which a Chroma map
@@ -63,6 +65,15 @@ const PLATFORM_HIDES: Dictionary = {
 ## the moon, its halo and their flare stand far behind the default screen and are HDR bright, so the
 ## screen's soft additive blend lets them through even where the picture is bright.
 const SCREEN_HIDES: Array[StringName] = [&"Moon", &"Halo"]
+## Eclipse's parts an environment preset stands in for, hidden while it stands unless it keeps them.
+const ECLIPSE_SCENERY: Array[StringName] = [
+	&"Moon", &"Fans", &"Halo", &"BladesLeft", &"BladesRight", &"Strips", &"ShardsLeft", &"ShardsRight", &"Motes",
+]
+const MOTION_TYPES: PackedInt32Array = [
+	Lights.TYPE_SPIN, Lights.TYPE_ZOOM, Lights.TYPE_SPEED_LEFT, Lights.TYPE_SPEED_RIGHT,
+]
+## Lasers a side an environment preset's motion keeps start angles for (ChromaMotion.MOST_LASERS).
+const PRESET_LASERS: PackedInt32Array = [ChromaMotion.MOST_LASERS, ChromaMotion.MOST_LASERS]
 ## Parts only an environment preset has (`part`).
 const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor"]
 
@@ -161,6 +172,7 @@ const BLADE_WAVE: float = 0.7
 const GROUND_STRIPS: int = 8
 ## An instance colour that leaves a light as its group's tint.
 const WHOLE := Color(1.0, 1.0, 1.0, 1.0)
+const DARK := Color(0.0, 0.0, 0.0, 0.0)
 
 ## A pulse decays by e every 1/PULSE_DECAY seconds; its ripple runs out over the floor.
 const PULSE_DECAY: float = 6.0
@@ -270,6 +282,12 @@ var _panel_slots: PackedInt32Array = PackedInt32Array()
 var _panel_colors: PackedColorArray = PackedColorArray()
 var _panels_left: int = 0
 var _laser_restarts: PackedInt32Array = PackedInt32Array([-1, -1])
+## What an environment preset follows each frame, and the ring and laser motion it plays on a map
+## that Chroma does not light (its own or Kenbu's auto show's types 8, 9, 12 and 13).
+var _signals: Signals = Signals.new()
+var _preset_motion: ChromaMotion = null
+## The share of the music the scenery follows this frame (`_apply`).
+var _react: float = 1.0
 var _beatmap: Beatmap = null
 var _difficulty: Difficulty = null
 ## Setting the map's event boxes up off the main thread (reading them first for a map loaded without
@@ -340,6 +358,7 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 		var length := float(options.get("song_length", 0.0))
 		played = AutoShow.events(beatmap, length)
 		_lights.setup(played, boosts, Palette.lights(difficulty), _reduce_flashing)
+	_preset_motion = null
 	for g in Lights.Group.COUNT:
 		_follow[g] = -1
 		var other: int = FOLLOWS.get(g, -1)
@@ -357,6 +376,8 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 		_play_chroma(_stage.lights_wanted() if _stage != null else [])
 	if _stage != null:
 		_stage.light_source = _lights.slot_color
+	if preset != null:
+		_start_preset(played, beatmap, float(options.get("song_length", 0.0)))
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
 	_end_screen()
@@ -383,6 +404,7 @@ func end_song() -> void:
 	_beatmap = null
 	_difficulty = null
 	_lights = null
+	_preset_motion = null
 	_song_time = Callable()
 	_tempo = null
 	_reduce_flashing = reduce_flashing
@@ -442,8 +464,119 @@ func set_platform(next: Node3D) -> void:
 	platform = next
 	if platform != null:
 		add_child(platform)
-	spectrum.with_bands = platform != null and bool(platform.call(&"wants_bands"))
+	spectrum.with_bands = _wants_bands()
 	_apply_platform_hides()
+
+
+## Stands environment preset `next` (game/env/presets/gltf_preset.gd, built by
+## game/env/presets/catalog.gd) in place of Eclipse's scenery, or none for Eclipse; Eclipse's parts
+## it does not keep are hidden while it stands, and its holders take their roles (`part`). Between
+## songs only: a song keeps the environment it started with.
+func set_preset(next: Node3D) -> void:
+	if preset == next:
+		return
+	if preset != null:
+		remove_child(preset)
+		preset.queue_free()
+	preset = next
+	if preset != null:
+		add_child(preset)
+	for part_name in ECLIPSE_SCENERY:
+		(get_node(NodePath(part_name)) as Node3D).visible = _eclipse_shows(part_name) \
+			and _eclipse_shown_alone(part_name)
+	_apply_atmosphere()
+	spectrum.with_bands = _wants_bands()
+	_apply_platform_hides()
+
+
+## The id of the environment standing (game/env/presets/catalog.gd).
+func preset_id() -> String:
+	return String(preset.get(&"id")) if preset != null else "kenbu/eclipse"
+
+
+func _wants_bands() -> bool:
+	return (platform != null and bool(platform.call(&"wants_bands"))) \
+		or (preset != null and bool(preset.call(&"wants_bands")))
+
+
+## Whether Eclipse's part `part_name` shows: always without a preset, else only one it keeps.
+func _eclipse_shows(part_name: StringName) -> bool:
+	return preset == null or bool(preset.call(&"keeps", part_name))
+
+
+## The air of the environment standing: its sky, fog, background and ground lines; Eclipse's own
+## where a preset leaves them out.
+func _apply_atmosphere() -> void:
+	var air: Dictionary = preset.get(&"atmosphere") if preset != null else {}
+	var env := (get_node(^"Environment") as WorldEnvironment).environment
+	var haze: Color = air.get("haze", HAZE)
+	var fog: Vector2 = air.get("fog", Vector2(FOG_BEGIN, FOG_END))
+	env.background_color = air.get("background", BACKGROUND)
+	env.fog_light_color = haze
+	env.fog_depth_begin = fog.x
+	env.fog_depth_end = fog.y
+	_sky.set_shader_parameter(&"zenith", air.get("zenith", ZENITH))
+	_sky.set_shader_parameter(&"haze", haze)
+	_floor.set_shader_parameter(&"haze", haze)
+	_floor.set_shader_parameter(&"base", air.get("floor_base", FLOOR_BASE))
+	_floor.set_shader_parameter(&"line", air.get("floor_line", FLOOR_LINE))
+	if not _eclipse_shows(&"Aurora"):
+		_sky.set_shader_parameter(&"panels_left", 0)
+		_sky.set_shader_parameter(&"panels_right", 0)
+
+
+## The song's ring and laser motion for the environment preset, unless Chroma's lighting brings its
+## own: the map's types 8, 9, 12 and 13, or Kenbu's auto show's when it has none. It feeds only the
+## preset, so the song's lights, Eclipse and a platform see the song as they would without it.
+func _start_preset(played: Array, beatmap: Beatmap, length: float) -> void:
+	preset.call(&"rewind")
+	if _lights.chroma != null:
+		return
+	var feed: Array = []
+	for item: Variant in played:
+		var event := item as Beatmap.LightEvent
+		if event != null and event.type in MOTION_TYPES:
+			feed.append(event)
+	if feed.is_empty() and beatmap != null:
+		feed = AutoShow.motion_events(beatmap, length)
+	_preset_motion = ChromaMotion.new()
+	_preset_motion.ring_speed_scale = Lights.SOFT_RINGS if _reduce_flashing else 1.0
+	_preset_motion.setup(feed, maxi(int(preset.call(&"rings")), 1), PRESET_LASERS)
+
+
+## Fills the preset's signals for this frame and moves it.
+func _advance_preset(t: float, step: float) -> void:
+	var s := _signals
+	var playing := _lights != null
+	s.clock = _clock
+	s.song_time = t if playing else 0.0
+	s.cross = _cross
+	s.has_tempo = playing and _tempo != null
+	s.beats = _tempo.beats(t) if s.has_tempo else 0.0
+	s.pulse = _pulse
+	s.react = _react
+	s.soft = _reduce_flashing
+	s.bass = spectrum.bass * _react
+	s.mids = spectrum.mids * _react
+	s.treble = spectrum.treble * _react
+	var bands := spectrum.bands
+	for k in s.bands.size():
+		s.bands[k] = bands[k] * _react if k < bands.size() else 0.0
+	if _preset_motion != null:
+		_preset_motion.advance(t)
+	s.motion = null
+	if playing:
+		s.motion = _lights.motion if _lights.chroma != null else _preset_motion
+	var plain := not playing or _lights.motion == null
+	s.kick = _spin if plain else 0.0
+	s.zoom_state = clampf((_zoom - 1.0) / (ZOOM_WIDE - 1.0), 0.0, 1.0) if plain else 0.0
+	s.speed_left = _lights.speed_left if playing else 1.0
+	s.speed_right = _lights.speed_right if playing else 1.0
+	for g in Lights.Group.COUNT:
+		s.colors[g] = shown[g]
+		s.idle[g] = _idle[g]
+	s.lights = _lights if playing and _lights.plays_lights() else null
+	preset.call(&"advance", s, step)
 
 
 ## The play's score (game/score.gd) for the platform's EventManager, null when the play ends.
@@ -492,9 +625,16 @@ func _apply_platform_hides() -> void:
 				_highway_hidden.append(node)
 
 
-## Whether a part a platform hid shows once it no longer does: the halo and the strips only while a
-## Chroma map lays them out.
+## Whether a part a platform hid shows once it no longer does: an environment preset's holders, and
+## of Eclipse's only those standing (`_eclipse_shown_alone`).
 func _shown_alone(part_name: StringName) -> bool:
+	if preset != null and preset.call(&"holder", part_name) != null:
+		return true
+	return _eclipse_shows(part_name) and _eclipse_shown_alone(part_name)
+
+
+## Eclipse's halo and strips show only while a Chroma map lays them out.
+func _eclipse_shown_alone(part_name: StringName) -> bool:
 	match part_name:
 		&"Halo":
 			return _halo.multimesh.instance_count > 0
@@ -569,6 +709,8 @@ func _process(delta: float) -> void:
 	_move(step)
 	_mix_colors()
 	_apply()
+	if preset != null:
+		_advance_preset(t, step)
 	if platform != null:
 		platform.call(&"advance", t, shown, spectrum.bands)
 
@@ -654,11 +796,12 @@ func _apply() -> void:
 	# Light that beats with the music flashes like any other.
 	var stilled := platform != null and (platform.get(&"hides") as PackedStringArray).has("hideEQVisualizer")
 	var react := (SOFT_PULSE if _reduce_flashing else 1.0) * music_reaction * (0.0 if stilled else 1.0)
+	_react = react
 	var bass := spectrum.bass * react
 	var mids := spectrum.mids * react
 	var treble := spectrum.treble * react
 	_sky.set_shader_parameter(&"ground", ground)
-	_sky.set_shader_parameter(&"aurora", shown[Lights.Group.SKY])
+	_sky.set_shader_parameter(&"aurora", shown[Lights.Group.SKY] if _eclipse_shows(&"Aurora") else DARK)
 	_sky.set_shader_parameter(&"pulse", _pulse)
 	_sky.set_shader_parameter(&"treble", treble)
 	_sky.set_shader_parameter(&"open_below", 0.0 if _floor_part.visible else 1.0)
@@ -666,7 +809,7 @@ func _apply() -> void:
 	_stand.set_shader_parameter(&"ground", ground)
 	_floor.set_shader_parameter(&"left", left)
 	_floor.set_shader_parameter(&"right", right)
-	_floor.set_shader_parameter(&"moon", halo)
+	_floor.set_shader_parameter(&"moon", halo if _eclipse_shows(&"Moon") else DARK)
 	_floor.set_shader_parameter(&"pulse", _pulse)
 	_floor.set_shader_parameter(&"bass", bass)
 	_floor.set_shader_parameter(&"ripple_radius", _ripple_age * RIPPLE_SPEED)
@@ -1031,7 +1174,7 @@ func _lay_halo(rings: int, lights: int) -> void:
 			_arc_slots[a] = a if a < lights else -1
 		else:
 			_arc_slots[a] = a * lights / arcs
-	_halo.visible = arcs > 0 and not _platform_hidden.has(&"Halo")
+	_halo.visible = arcs > 0 and not _platform_hidden.has(&"Halo") and _eclipse_shows(&"Halo")
 
 
 ## The ground lights as bars beside the runway: light s on side s % 2, its row s / 2 from the player
@@ -1054,7 +1197,7 @@ func _lay_strips(lights: int) -> void:
 			multimesh.set_instance_color(index, Color(0.0, 0.0, 0.0, 0.0))
 			var light := (row / per) * 2 + side
 			_strip_slots[index] = light if light < lights else -1
-	_strips.visible = rows > 0
+	_strips.visible = rows > 0 and _eclipse_shows(&"Strips")
 
 
 ## One side's shards as `lights` lights of their own, crystal by crystal from the nearest out, or
@@ -1089,8 +1232,8 @@ func _lay_panels(lights: Lights) -> void:
 		right = _add_panels(lights, right_type)
 	_panel_colors.resize(MOST_PANELS)
 	_panel_colors.fill(Color(0.0, 0.0, 0.0, 0.0))
-	_sky.set_shader_parameter(&"panels_left", _panels_left)
-	_sky.set_shader_parameter(&"panels_right", right)
+	_sky.set_shader_parameter(&"panels_left", _panels_left if _eclipse_shows(&"Aurora") else 0)
+	_sky.set_shader_parameter(&"panels_right", right if _eclipse_shows(&"Aurora") else 0)
 
 
 func _add_panels(lights: Lights, type: int) -> int:

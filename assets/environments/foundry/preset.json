@@ -1,0 +1,337 @@
+{
+  "about": "Presses slam on the beat, flywheels turn on ring events and furnace slats rise with the music.",
+  "atmosphere": {
+    "background": "#0c0806",
+    "floor_base": "#0a0605",
+    "floor_line": "#3a1c0e",
+    "fog": [
+      40.0,
+      300.0
+    ],
+    "haze": "#2a150b",
+    "zenith": "#040203"
+  },
+  "author": "Kenbu",
+  "focal_size": 160.0,
+  "format": 1,
+  "keep": [
+    "motes"
+  ],
+  "materials": {
+    "Furnace": {
+      "fog_end": 600.0,
+      "gain": 1.35,
+      "kind": "light",
+      "rest": "#140604"
+    },
+    "Glow": {
+      "gain": 0.3,
+      "kind": "glow"
+    },
+    "Hot": {
+      "gain": 1.8,
+      "kind": "light",
+      "rest": "#1a0a04"
+    },
+    "Iron": {
+      "kind": "body",
+      "rim": 0.5,
+      "rim_color": "#7a3e1a",
+      "spill": 0.025,
+      "tone": "#2a211b"
+    },
+    "Ray": {
+      "gain": 0.45,
+      "kind": "beam"
+    }
+  },
+  "name": "Foundry",
+  "parts": [
+    {
+      "light": {
+        "order": "near",
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Press_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "bar_accent": 1.2,
+          "channel": "translate",
+          "idle": {
+            "gain": 0.12,
+            "range": [
+              0.5,
+              3.5
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.09
+          },
+          "range": [
+            0.0,
+            7.0
+          ],
+          "source": "beat_slam",
+          "spread": 0.25
+        },
+        {
+          "channel": "light",
+          "flash": true,
+          "range": [
+            1.8,
+            0.55
+          ],
+          "source": "beat_slam",
+          "spread": 0.25
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Ram_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "idle": {
+            "gain": 4.0,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "max_rate": 40.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.3
+        },
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "translate",
+          "gain": 30.0,
+          "source": "ring:zoom",
+          "spring": 0.6
+        }
+      ],
+      "light": {
+        "type": 1
+      },
+      "nodes": "Wheel_*",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "idle": {
+            "gain": -8.8,
+            "source": "clock"
+          },
+          "max_rate": 90.0,
+          "ratio": -2.2,
+          "source": "ring:spin",
+          "spring": 0.3
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Idler_*",
+      "part": "SmallRings"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "scale",
+          "idle": {
+            "gain": 0.07,
+            "range": [
+              0.2,
+              0.55
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.06
+          },
+          "range": [
+            0.22,
+            1.0
+          ],
+          "source": "band:spread",
+          "spring": 0.07
+        }
+      ],
+      "light": {
+        "type": 0
+      },
+      "nodes": "Slat_*",
+      "part": "Fans"
+    },
+    {
+      "nodes": "Hearth",
+      "part": "Fans"
+    },
+    {
+      "nodes": "Gantry_*",
+      "part": "Decor"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "channel": "translate",
+          "gain": 0.002778,
+          "idle": {
+            "gain": 0.05,
+            "range": [
+              -4.0,
+              4.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.3
+          },
+          "mirror": "x",
+          "range": [
+            -7.0,
+            7.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.25
+        }
+      ],
+      "nodes": "Trolley_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.002778,
+          "idle": {
+            "gain": 0.11,
+            "range": [
+              -6.0,
+              6.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.2
+          },
+          "max_rate": 60.0,
+          "range": [
+            -14.0,
+            14.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spread": 30.0,
+          "spring": 0.35
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          2,
+          3
+        ]
+      },
+      "nodes": "Lamp_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "range": [
+            0.55,
+            1.35
+          ],
+          "shape": "sin",
+          "source": "bar_phase",
+          "spread": 0.1
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 4
+      },
+      "nodes": "Channel_*",
+      "part": "Strips"
+    },
+    {
+      "nodes": "Trenches",
+      "part": "Strips"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "range": [
+            0.8,
+            1.4
+          ],
+          "source": "treble",
+          "spring": 0.1
+        }
+      ],
+      "light": {
+        "type": [
+          10,
+          11
+        ]
+      },
+      "nodes": "Chimney_*",
+      "part": "Aurora"
+    }
+  ],
+  "preview": "preview.png",
+  "scene": "scene.glb"
+}

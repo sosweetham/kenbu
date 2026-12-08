@@ -9,9 +9,11 @@
 ## folder, which the tool deletes again. SONGS_DIR names the songs folder (default ~/projs/bs-levels).
 ## PLATFORM_SHOT_VIEWS lists the views ("eyes,behind,down,left"; default all). The output shows
 ## third-party work and stays outside the repository.
+## SHOT_ENVIRONMENT names the environment preset to stand (game/env/presets/catalog.gd ids).
 extends SceneTree
 
 const World = preload("res://game/world.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 const Library = preload("res://maps/library.gd")
 const MapLoader = preload("res://maps/loader.gd")
 const Song = preload("res://maps/song.gd")
@@ -48,6 +50,9 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	_world = World.new()
 	root.add_child(_world)
+	var environment := OS.get_environment("SHOT_ENVIRONMENT")
+	if not environment.is_empty():
+		_world.set_preset(EnvCatalog.load_now(environment))
 	_camera = Camera3D.new()
 	_camera.fov = 90.0
 	_camera.far = FAR

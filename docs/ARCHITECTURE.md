@@ -867,6 +867,12 @@ Kenbu's own look; nothing is taken from any other game:
   Chroma strobe; a boost at a light event's own beat, a gradient of no length, the halo's ring-by-ring
   arcs (Dragons' 62); no frame waiting for Fatal's own lights or Collider's event boxes; 600 frames
   of 33321's densest second without allocating, with their cost; and no script error in the run.
+- `env_presets_test.gd`: environment presets: Kenbu's load cleanly within budget with their
+  previews and no kind shader reads depth or screen; a preset takes Eclipse's roles and gives them
+  back; a platform's flags hide its holders; ring spins, zooms, laser speeds, light sides, the beat
+  and the bands move it, reduce_flashing slower, calmly at idle; 600 frames in play allocate
+  nothing; a player's preset is found, one in the runway, of an unknown format or missing a light
+  type is refused with a reason; the settings keep the choice and read an unknown one as Eclipse.
 - `chroma_env_test.gd`: the Chroma stage: the research's AnimateTrack vectors through
   `game/heck/tracks.gd`, the multi-track rule, Heck's early stop and path colours; the role of every
   environment id in the library; primitive sizes and facing; the shader of each material; light
@@ -1005,8 +1011,10 @@ Kenbu's own look; nothing is taken from any other game:
 
 ## Environment (`game/world.gd`, `game/env/`)
 
-`world.gd` is Kenbu's own world (built by `main.gd`), with an idle menu look and a song look.
-Nothing in it copies another game's environments; map lighting data drives Kenbu's own lights.
+`world.gd` is Kenbu's own world (built by `main.gd`), with an idle menu look and a song look. Its
+own scenery is the environment called Eclipse; an environment preset (next section) can stand in
+for it. Nothing in it copies another game's environments; map lighting data drives Kenbu's own
+lights.
 - The player stands on a raised stand (`Stand`, `game/env/stand.gdshader`): a column 4.4 x 3.2 m
   whose top is y = 0, the player's feet, reaching down to the ground `GROUND_DROP` (10 m) below,
   where the floor, the standing blades and the ground strips are. Its top is a lit deck, lighter
@@ -1048,6 +1056,67 @@ Nothing in it copies another game's environments; map lighting data drives Kenbu
   drives the stars and motes.
 - `reduce_flashing`: no flash overshoot, slower fades, brightness capped at 0.7 and its changes
   rate-limited, and beat pulses, spin kicks and the music-driven brightness at 35%.
+
+### Environment presets (`game/env/presets/`)
+
+The world around the runway is chosen in the settings (`ui/settings.gd` `[world] environment`, the
+World section's stepper with a 512 x 288 preview): Eclipse, the default, is `world.gd`'s own
+scenery; the others are presets, a glTF scene with a `preset.json` sidecar in a folder. Kenbu's are
+in `assets/environments/<id>/` (ids `kenbu/<folder>`); a player's go in `user://environments/<folder>/`
+(ids `user/<folder>`). `catalog.gd` lists, describes and loads them (`load_async` reads and checks the
+scene on a worker); `main.gd` stands the choice between songs only (`world.set_preset`), and an
+unknown or broken one leaves Eclipse standing, the settings saying why.
+
+- Roles. Everything that hides or moves scenery by its role goes through `world.part(name)`: a
+  Chroma map's environment commands (removal hides, the moon moves), a platform's hide flags, a
+  video screen. While a preset stands, its holders answer for Moon, Fans, Halo, BladesLeft,
+  BladesRight, Strips, ShardsLeft, ShardsRight and the preset-only Aurora, Spectrum, SmallRings and
+  Decor; `scenery_parts()` lists them for a clearing map. Eclipse's own parts are hidden while it
+  stands, except those it keeps (`keep`: `moon`, `aurora`, `motes`). The stand, runway, mirror,
+  cinema screen, platforms, Vivify and spectator layers are untouched; a Chroma map's moon scale is
+  measured against the preset's `focal_size`.
+- Drawing (`gltf_preset.gd`). The scene is read with `GLTFDocument` and flattened: each node a part
+  row names is an element with a rest pose relative to the element above it in the same holder.
+  One `MultiMeshInstance3D` draws each (holder, mesh), its custom data the element's light in
+  linear colour; a frame writes one buffer per moving draw (`RenderingServer.multimesh_set_buffer`)
+  and allocates nothing. Materials are drawn by kind (`kinds/`, all unshaded, none reading depth
+  or screen textures, so they run on GLES and in the headset's passes): `body` dark machinery with
+  a rim and a spill of its light, `light` a lamp, `glow` an additive billboard, `beam` additive
+  crossed quads fading along their length, `panel` a lit front and a dark back. Distant vertices
+  are pulled inside the far plane (`far`).
+- Signals (`signals.gd`, filled by `world.gd` each frame). Light colours per type, per light ID
+  when the map plays IDs, crossed with the idle look in the menus; ring spins (8) and spacing (9)
+  and laser speeds (12, 13) through a `game/env/chroma_motion.gd` fed with the map's events (Kenbu's
+  auto show's when it has none, Chroma's own motion for Chroma maps); the song's beat and bar; bass,
+  mids, treble and the 64 narrow bands; reduce_flashing.
+- Drives (`drives.gd`): up to 8 per row, each `{channel: rotate|translate|scale|light|visible,
+  axis, source, gain, offset, shape: sin|tri|abs, range, clamp, spread (per element), flash,
+  ratio: alternate|index|centered|<number>, mirror: x, integrate, spring, max_rate, bar_accent,
+  idle}`.
+  Sources: `clock`, `beat_phase`, `bar_phase`, `beat_slam` (a press: down on the beat, back up
+  over it), `pulse`, `bass`, `mids`, `treble`, `band:spread` (each element its own band), `level`
+  (its light's brightness), `ring:spin` and `ring:zoom` (the element's ring), `laser` and
+  `laser_rate` (its side's speed). Rotation is capped at 90°/s and 30°/s under reduce_flashing,
+  flashes are dropped there, and `idle` is a calmer drive the menus cross into.
+- Sidecar (`sidecar.gd`, format 1): `name`, `author`, `about`, `scene`, `preview`, `keep`,
+  `focal_size`, `atmosphere` (`background`, `zenith`, `haze`, `fog` [begin, end], `floor_line`,
+  `floor_base`), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
+  ...}`) and `parts`: rows of `{nodes` (a name pattern, or a path pattern with `/`), `part`
+  (`"A"` or `"Left|Right"`, split by side), `rings`, `per_ring`, `light: {type` (one type or
+  `[left, right]`), `ids` (`element` or `group`), `order` (`name` or `near`)`}`, `drives}`. Types 0
+  to 4, 6 and 7 must each be shown somewhere.
+- Coordinates: glTF metres, -Z ahead, the player's feet at the origin, the ground 10 m below.
+  Nothing may reach into the space kept clear (`gltf_preset.gd` KEEP_OUT: the runway corridor
+  |x| < 3.5 m, -1 to 4 m up, out to 45 m; the stand; the platform room). Limits: 32 MiB a folder,
+  2000 nodes, 200 000 triangles, 48 draws, 4096 elements, 64 parts and materials. A preset over
+  them, or with an unknown format, is refused with the reason.
+- Kenbu's four are original designs, authored reproducibly by `tools/env_presets.gd` (meshes from
+  `tools/env_builder.gd`): Orrery (a gimbal sphere of turning hoops, telescopes sweeping rays,
+  planets), Foundry (presses slamming on the beat, meshing flywheels, gantry lamps, furnace slats
+  rising with the bands), Shutterfield (walls of flip panels turning in waves, hexagonal frames, a
+  fan of rays) and Semaphore (signal masts snapping their arms down the row, beacon drums on
+  risers, floodlights). `tools/env_shot.gd` renders them and writes their previews;
+  `SHOT_ENVIRONMENT` picks one in `game_shot`, `vr_shot`, `platforms_shot` and `chroma_shot`.
 
 ## Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`)
 
@@ -1214,6 +1283,7 @@ cite the classes they follow.
   registers, as in the game.
 - Commands aimed at Beat Saber's own objects are never matched against an object list: `enhance.gd`
   reads the last object name in the pattern and says which part of Kenbu's world plays that role
+  through `world.part` (an environment preset's holder when one stands)
   (sky, moon, floor, platform, music reaction, motes, distant shapes, a light rig by event type, or
   everything), with the `(k)` and `[k]` ordinals. Removing or flattening hides the part, and it stays
   hidden when the world lays its light parts (halo, strips) out again; the moon goes
@@ -2236,7 +2306,8 @@ only; GPL-3.0, no code copied), in the menus and in play, in place of Kenbu's st
   (the track's `kenbu_platform` nodes), `hideTowers` and `hideBackColumns` the shards,
   `hideBackLasers`, `hideDoubleColorLasers` and `hideDoubleLasers` the fans, `hideRotatingLasers`
   the standing blades, `hideTrackLights` the ground strips, `hideBigRings` the halo and the moon's
-  arcs, `hideEQVisualizer` the music reaction. `hideSmallRings` has no Kenbu part. The flags hold
+  arcs, `hideEQVisualizer` the music reaction and a preset's Spectrum, `hideSmallRings` a preset's
+  SmallRings (Eclipse has none). Under a preset the flags hide its holders of the same roles. The flags hold
   over a Chroma map's stage (re-applied after it lays and restores its parts); the platform itself
   stays shown with Chroma maps, as the mod has no Chroma rule.
 - Materials: `_dark_replace` is Kenbu's dark surface, `_glow_replace` and

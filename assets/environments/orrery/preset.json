@@ -1,0 +1,300 @@
+{
+  "about": "An armillary sphere whose hoops turn on the map's ring events; telescopes sweep rays with its lasers.",
+  "atmosphere": {
+    "background": "#070914",
+    "floor_base": "#05060e",
+    "floor_line": "#1a2048",
+    "fog": [
+      45.0,
+      330.0
+    ],
+    "haze": "#151b38",
+    "zenith": "#03040b"
+  },
+  "author": "Kenbu",
+  "focal_size": 140.0,
+  "format": 1,
+  "keep": [
+    "aurora",
+    "motes"
+  ],
+  "materials": {
+    "Bloom": {
+      "gain": 0.2,
+      "kind": "glow"
+    },
+    "Frame": {
+      "kind": "body",
+      "rim": 0.55,
+      "rim_color": "#3a4890",
+      "spill": 0.05,
+      "tone": "#191c2c"
+    },
+    "Lamp": {
+      "gain": 1.7,
+      "kind": "light"
+    },
+    "Ray": {
+      "gain": 0.5,
+      "kind": "beam"
+    }
+  },
+  "name": "Orrery",
+  "parts": [
+    {
+      "drives": [
+        {
+          "channel": "scale",
+          "flash": true,
+          "range": [
+            1.0,
+            1.1
+          ],
+          "source": "bass",
+          "spring": 0.08
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Core",
+      "part": "Moon"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "idle": {
+            "gain": 3.0,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "max_rate": 45.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.25
+        },
+        {
+          "channel": "scale",
+          "gain": 0.45,
+          "offset": 1.0,
+          "source": "ring:zoom",
+          "spring": 0.5
+        }
+      ],
+      "light": {
+        "type": 1
+      },
+      "nodes": "Hoop_*",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "scale",
+          "idle": {
+            "gain": 0.05,
+            "range": [
+              0.5,
+              0.8
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.125
+          },
+          "range": [
+            0.55,
+            1.25
+          ],
+          "source": "mids",
+          "spring": 0.1
+        }
+      ],
+      "light": {
+        "type": 0
+      },
+      "nodes": "Spoke_*",
+      "part": "Fans"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "scale",
+          "idle": {
+            "gain": 0.12,
+            "range": [
+              0.25,
+              0.7
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.03125
+          },
+          "range": [
+            0.25,
+            2.6
+          ],
+          "source": "band:spread",
+          "spring": 0.06
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Tick_*",
+      "part": "Spectrum"
+    },
+    {
+      "nodes": "Mount_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 0.002778,
+          "idle": {
+            "gain": 0.04,
+            "range": [
+              -14.0,
+              14.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.17
+          },
+          "max_rate": 120.0,
+          "mirror": "x",
+          "range": [
+            -28.0,
+            28.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.15
+        }
+      ],
+      "nodes": "Scope_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "channel": "rotate",
+          "flash": true,
+          "range": [
+            0.0,
+            5.0
+          ],
+          "source": "pulse",
+          "spring": 0.12
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          2,
+          3
+        ]
+      },
+      "nodes": "Tube_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "range": [
+            0.3,
+            1.5
+          ],
+          "shape": "sin",
+          "source": "bar_phase",
+          "spread": 0.0416667
+        }
+      ],
+      "light": {
+        "type": 4
+      },
+      "nodes": "Tooth_*",
+      "part": "Strips"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 9.0,
+          "mirror": "x",
+          "source": "clock"
+        },
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 40.0,
+          "integrate": true,
+          "mirror": "x",
+          "source": "mids"
+        }
+      ],
+      "light": {
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Orbit_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "nodes": "Pillar_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "nodes": "Plinth",
+      "part": "Decor"
+    },
+    {
+      "nodes": "Groove",
+      "part": "Strips"
+    }
+  ],
+  "preview": "preview.png",
+  "scene": "scene.glb"
+}
