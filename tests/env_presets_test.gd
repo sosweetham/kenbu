@@ -84,6 +84,8 @@ func _process(_delta: float) -> bool:
 	_check_sight_in_play()
 	_check_portal_rules()
 	_check_portal_feed()
+	_check_portal_holes()
+	_check_lane_turn()
 	_check_swap()
 	_check_platform_hides()
 	_check_rings()
@@ -365,6 +367,80 @@ func _check_portal_feed() -> void:
 		world.free()
 
 
+## Each built-in portal's hole, as its shader draws it (sight_line.gd `aperture_radius` with the
+## shape and size gltf_preset.gd gives it), holds the guard's whole cross-section with room to
+## spare, and the four have four different outlines.
+func _check_portal_holes() -> void:
+	var shapes := {}
+	for folder in Catalog.BUILT_IN:
+		var preset := Catalog.load_now("kenbu/" + folder)
+		var material := _portal_material(preset)
+		var shape := int(material.get_shader_parameter(&"shape"))
+		var size: Vector4 = material.get_shader_parameter(&"aperture")
+		var centre: Vector3 = material.get_shader_parameter(&"centre")
+		var depth := SightLine.APEX.z - centre.z
+		var w := SightLine.SIDE * depth
+		var top := SightLine.top(centre.z) - centre.y
+		var bottom := centre.y - SightLine.bottom(centre.z)
+		var least := INF
+		for k in 64:
+			var t := float(k) / 64.0
+			for p: Vector2 in [Vector2(lerpf(-w, w, t), top), Vector2(w, lerpf(top, -bottom, t)),
+					Vector2(lerpf(w, -w, t), -bottom), Vector2(-w, lerpf(-bottom, top, t))]:
+				least = minf(least, SightLine.aperture_radius(shape, atan2(p.y, p.x), size) - p.length())
+		var across := rad_to_deg(atan(size.x / (SightLine.EYE.z - centre.z)))
+		_expect(least > 1.0 and across < 26.0, "%s's %s hole holds the view down the lanes, %.1f m to spare, %.1f° to either side" % [
+			folder, SightLine.SHAPES[shape], least, across])
+		shapes[shape] = true
+		preset.free()
+	_expect(shapes.size() == Catalog.BUILT_IN.size(), "every built-in portal has its own outline: %s" % [shapes.keys()])
+
+
+## While a map turns the lanes, the world hands the turn to every material of the preset, which then
+## fades what stands in the turned view (kinds/kind.gdshaderinc); with the song over, it stops.
+func _check_lane_turn() -> void:
+	var world := _world()
+	var preset := Catalog.load_now("kenbu/foundry")
+	world.set_preset(preset)
+	var turn: Array[float] = [0.0]
+	var clock: Array[float] = [0.0]
+	world.begin_song(_map([]), Difficulty.new(), func() -> float: return clock[0],
+		{"reduce_flashing": false, "song_length": 10.0, "lane_yaw": func() -> float: return turn[0]})
+	_play(world, clock, 0.5)
+	var straight := _lane_uniforms(preset)
+	turn[0] = 0.6
+	_play(world, clock, 1.0)
+	var turned := _lane_uniforms(preset)
+	world.end_song()
+	_play(world, clock, 1.2)
+	var after := _lane_uniforms(preset)
+	_expect(straight == Vector3(0.0, 0.0, 0.0), "lanes that never turn leave the preset as built: %s" % straight)
+	_expect(is_equal_approx(turned.x, 0.6) and turned.y == 1.0 and turned.z == 0.0,
+		"turned lanes turn every material's clear view with them: %s" % turned)
+	_expect(after == Vector3(0.0, 0.0, 0.0), "and after the song it is straight again: %s" % after)
+	world.free()
+
+
+## The least lane turn, the least lane mask and how many materials disagree with the first.
+func _lane_uniforms(preset: Node3D) -> Vector3:
+	var first := Vector2(INF, INF)
+	var odd := 0
+	for k in int(preset.call(&"draw_count")):
+		var mesh := preset.call(&"draw_mesh", k) as Mesh
+		for s in mesh.get_surface_count():
+			var material := mesh.surface_get_material(s) as ShaderMaterial
+			var turn: Variant = material.get_shader_parameter(&"lane_turn")
+			var mask: Variant = material.get_shader_parameter(&"lane_mask")
+			var here := Vector2(float(turn) if turn != null else 0.0, float(mask) if mask != null else 0.0)
+			if first.x == INF:
+				first = here
+			elif not here.is_equal_approx(first) and not material.shader.resource_path.ends_with("portal.gdshader"):
+				odd += 1
+			elif material.shader.resource_path.ends_with("portal.gdshader") and not is_equal_approx(here.x, first.x):
+				odd += 1
+	return Vector3(first.x, first.y, float(odd))
+
+
 func _portal_material(preset: Node3D) -> ShaderMaterial:
 	var holder := preset.call(&"holder", &"Portal") as Node3D
 	if holder == null:
@@ -505,17 +581,31 @@ func _check_beat() -> void:
 	var world := _world()
 	var preset := Catalog.load_now("kenbu/foundry")
 	world.set_preset(preset)
-	var rams := _elements(preset, dir, "Hammer_*")
-	var clock := _begin(world, _map([[0.1, 6, 1]]), false)
-	_play(world, clock, 1.0)
-	var low := INF
-	var high := -INF
-	for k in 45:
-		_play(world, clock, 1.0 + STEP * float(k + 1))
-		var y := (preset.call(&"element_pose", rams[0]) as Transform3D).origin.y
-		low = minf(low, y)
-		high = maxf(high, y)
-	_expect(high - low > 3.0, "the hammers slam within a beat: %.2f m of travel" % (high - low))
+	var frames := _elements(preset, dir, "Tunnel_*")
+	var clock := _begin(world, _map([[0.05, 1, 1]]), false)
+	_play(world, clock, 2.0 - STEP * 10.0)
+	# Over one beat at 120 BPM, when each frame of the gate's tunnel is brightest.
+	var peaks := PackedFloat32Array()
+	var brightest := PackedFloat32Array()
+	var dimmest := PackedFloat32Array()
+	for e in frames:
+		peaks.append(0.0)
+		brightest.append(-INF)
+		dimmest.append(INF)
+	for k in 46:
+		_play(world, clock, 2.0 - STEP * 10.0 + STEP * float(k + 1))
+		for j in frames.size():
+			var glow: Color = preset.call(&"element_light", frames[j])
+			var amount := glow.r + glow.g + glow.b
+			if amount > brightest[j]:
+				brightest[j] = amount
+				peaks[j] = clock[0]
+			dimmest[j] = minf(dimmest[j], amount)
+	var last := frames.size() - 1
+	_expect(absf(peaks[0] - 2.0) < 0.03 and dimmest[0] < brightest[0] * 0.6,
+		"the gate's innermost frame lights on the beat: brightest at %.3f s (the beat at 2.000), %.2f to %.2f" % [peaks[0], dimmest[0], brightest[0]])
+	_expect(peaks[last] - peaks[0] > 0.2 and peaks[last] - peaks[0] < 0.4,
+		"the light runs out of the gate towards the player: its outermost frame %.3f s after the innermost" % (peaks[last] - peaks[0]))
 	world.end_song()
 	world.free()
 
@@ -646,6 +736,78 @@ func _check_user_presets() -> void:
 	_expect(Catalog.load_now("user/unlit") == null and not String(Catalog.describe("user/unlit").problem).is_empty(),
 		"one that shows no ground lights is refused: %s" % Catalog.describe("user/unlit").problem)
 
+	var garbled := Catalog.user_dir.path_join("garbled")
+	_write_tiny(garbled, Vector3(30.0, 2.0, -60.0), {})
+	_write_text(garbled.path_join(Sidecar.FILE), "{\"format\": 1, \"parts\": [")
+	_expect(Catalog.load_now("user/garbled") == null and "JSON" in String(Catalog.describe("user/garbled").problem),
+		"one whose sidecar is not JSON is refused: %s" % Catalog.describe("user/garbled").problem)
+
+	var sceneless := Catalog.user_dir.path_join("sceneless")
+	_write_tiny(sceneless, Vector3(30.0, 2.0, -60.0), {})
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sceneless.path_join("scene.glb")))
+	_expect(Catalog.load_now("user/sceneless") == null and "missing" in String(Catalog.describe("user/sceneless").problem),
+		"one whose scene is gone is refused: %s" % Catalog.describe("user/sceneless").problem)
+
+	var heavy := Catalog.user_dir.path_join("heavy")
+	_write_tiny(heavy, Vector3(30.0, 2.0, -60.0), {})
+	var padding := FileAccess.open(heavy.path_join("padding.bin"), FileAccess.WRITE)
+	var block := PackedByteArray()
+	block.resize(1024 * 1024)
+	for k in Sidecar.MOST_BYTES / block.size() + 1:
+		padding.store_buffer(block)
+	padding.close()
+	_expect(Catalog.load_now("user/heavy") == null and "MiB" in String(Catalog.describe("user/heavy").problem),
+		"one whose folder is too big is refused: %s" % Catalog.describe("user/heavy").problem)
+	_remove_tree(heavy)
+
+	# Links: one back up to its own folder (a loop) is not followed, one standing in for its scene
+	# may lead anywhere and is refused.
+	var looped := Catalog.user_dir.path_join("looped")
+	_write_tiny(looped, Vector3(30.0, 2.0, -60.0), {})
+	var linked := OS.execute("ln", ["-s", "..", ProjectSettings.globalize_path(looped.path_join("up"))]) == 0
+	var started := Time.get_ticks_msec()
+	preset = Catalog.load_now("user/looped")
+	_expect(linked and preset != null and Time.get_ticks_msec() - started < 5000,
+		"a link back up its own folder is not followed: %s in %d ms" % [Catalog.describe("user/looped").problem, Time.get_ticks_msec() - started])
+	if preset != null:
+		preset.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(looped.path_join("up")))
+	var outward := Catalog.user_dir.path_join("outward")
+	_write_tiny(outward, Vector3(30.0, 2.0, -60.0), {})
+	var scene := ProjectSettings.globalize_path(outward.path_join("scene.glb"))
+	var elsewhere := ProjectSettings.globalize_path(SCRATCH.path_join("elsewhere.glb"))
+	DirAccess.rename_absolute(scene, elsewhere)
+	OS.execute("ln", ["-s", elsewhere, scene])
+	_expect(Catalog.load_now("user/outward") == null and "link" in String(Catalog.describe("user/outward").problem),
+		"one whose scene is a link out of its folder is refused: %s" % Catalog.describe("user/outward").problem)
+	DirAccess.remove_absolute(scene)
+	DirAccess.remove_absolute(elsewhere)
+
+	# Values of the wrong kind are left out or read as their defaults with a warning, never an error.
+	var mistyped := Catalog.user_dir.path_join("mistyped")
+	_write_tiny(mistyped, Vector3(30.0, 2.0, -60.0), {})
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(mistyped.path_join(Sidecar.FILE)))
+	raw.focal_size = [3]
+	raw.atmosphere = {"fog": [{}, 3], "floor_react": "loud"}
+	raw.portal = {"style": {}, "twist": [1], "shape": 7, "corner": "sharp"}
+	raw.materials.Lamp.gain = [1]
+	var parts: Array = raw.parts
+	parts[1].drives = [{"channel": "rotate", "axis": [0, "up", 0], "source": "ring:spin", "gain": [2], "range": {},
+		"spring": "soft", "flash": 1, "shape": 4, "idle": {"source": "clock", "max_rate": []}}]
+	parts[2].per_ring = "two"
+	parts[2].rings = [true]
+	_write_text(mistyped.path_join(Sidecar.FILE), JSON.stringify(raw))
+	preset = Catalog.load_now("user/mistyped")
+	var notes: PackedStringArray = preset.get(&"warnings") if preset != null else PackedStringArray()
+	_expect(preset != null and notes.size() >= 10,
+		"one with values of the wrong kind stands, each noted: %s" % [notes])
+	if preset != null:
+		preset.free()
+	raw.format = [1]
+	_write_text(mistyped.path_join(Sidecar.FILE), JSON.stringify(raw))
+	_expect(Catalog.load_now("user/mistyped") == null and "format" in String(Catalog.describe("user/mistyped").problem),
+		"and one whose format is not a number is refused: %s" % Catalog.describe("user/mistyped").problem)
+
 	var settings := Settings.new()
 	settings.path = SCRATCH.path_join("settings.cfg")
 	settings.environment = "user/tiny"
@@ -739,6 +901,12 @@ func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 
 
 # --- Helpers --------------------------------------------------------------------------------------
+
+func _write_text(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
 
 func _world() -> World:
 	var world := World.new()

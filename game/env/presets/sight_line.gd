@@ -69,9 +69,10 @@ const PORTAL_MOST_DRAWS: int = 2
 const PORTAL_MOST_TRIANGLES: int = 4096
 ## What the portal shader lets the view show, in linear light before the linear tonemap (the
 ## world's glow starts at 1.0). Where notes appear (SPAWN_*: degrees either side, up and down from
-## the eye), at most CAP_S and NOTE_SHARE of the darker note colour's luminance, at most
-## SPAWN_SATURATION saturated; elsewhere in the promised view CAP_N; rising to CAP_G at the guard's
-## edge and, FEATHER degrees past it, to CAP_OUT (CAP_OUT_SOFT with reduce_flashing).
+## the eye), at most CAP_S and NOTE_SHARE of the darker note colour's luminance; elsewhere in the
+## promised view CAP_N; rising to CAP_G at the guard's edge and, FEATHER degrees past it, to CAP_OUT
+## (CAP_OUT_SOFT with reduce_flashing). Its colour keeps its hue there: the notes stand out from it
+## by being four times brighter, not by its being grey.
 const CAP_S: float = 0.030
 const NOTE_SHARE: float = 0.25
 const CAP_N: float = 0.050
@@ -81,7 +82,6 @@ const CAP_OUT_SOFT: float = 0.35
 const SPAWN_YAW: float = 8.0
 const SPAWN_UP: float = 5.0
 const SPAWN_DOWN: float = 9.0
-const SPAWN_SATURATION: float = 0.5
 const FEATHER: float = 3.0
 ## Inside the promised view: no pattern finer than WAVELENGTH degrees, none moving faster than
 ## SPEED degrees a second, none above PATTERN_SHARE of the level there, radial streaks gone within
@@ -93,6 +93,11 @@ const PATTERN_SHARE: float = 0.25
 const STREAK_CLEAR: float = 7.0
 const RATE: float = 0.04
 const GRADIENT: float = 0.016
+
+## The shapes a portal's hole may have (the sidecar's portal `shape`, `aperture_radius`): an ellipse,
+## an octagon (a rectangle with its corners cut), a lancet (a pointed arch over straight sides) and a
+## squircle.
+const SHAPES: PackedStringArray = ["round", "octagon", "lancet", "squircle"]
 
 const LANE_VIEW: String = "the view down the lanes"
 const KEPT_CLEAR: String = "the space kept clear around the player and the notes"
@@ -135,6 +140,36 @@ static func top(z: float) -> float:
 
 static func bottom(z: float) -> float:
 	return APEX.y - DOWN * (APEX.z - z)
+
+
+## How far from its middle a portal's hole of shape `shape` (SHAPES) reaches at `angle` radians
+## (counter-clockwise from +X, in its plane): `size` is its half width, its height above and below
+## its middle, and its corner: for an octagon the share of the lesser half cut off its corners, for a
+## lancet its arches' radius against the half width (1 a round arch), for a squircle its exponent.
+## game/env/presets/kinds/portal.gdshader draws the same hole.
+static func aperture_radius(shape: int, angle: float, size: Vector4) -> float:
+	var c := maxf(absf(cos(angle)), 0.00001)
+	var s := sin(angle)
+	var w := size.x
+	var h := size.y if s >= 0.0 else size.z
+	var a := maxf(absf(s), 0.00001)
+	match shape:
+		1:
+			var cut := clampf(size.w, 0.0, 1.0) * minf(w, h)
+			return minf(minf(w / c, h / a), (w + h - cut) / (c + a))
+		2:
+			if s <= 0.0:
+				return minf(w / c, h / a)
+			var radius := maxf(size.w, 1.0) * w
+			var k := radius - w
+			var spring := size.y - sqrt(maxf(radius * radius - k * k, 0.0))
+			var b := k * c - spring * s
+			var t := -b + sqrt(maxf(b * b - (k * k + spring * spring - radius * radius), 0.0))
+			return t if t * s >= spring else w / c
+		3:
+			var n := maxf(size.w, 2.0)
+			return 1.0 / pow(pow(c / w, n) + pow(a / h, n), 1.0 / n)
+	return 1.0 / sqrt((c / w) * (c / w) + (a / h) * (a / h))
 
 
 ## Whether `p` lies inside the guard.

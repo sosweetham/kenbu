@@ -544,6 +544,7 @@ func _begin_world() -> void:
 	_world = world
 	var options := _options.duplicate()
 	options["song_length"] = _length
+	options["lane_yaw"] = lane_yaw
 	world.call(&"begin_song", _beatmap, _difficulty, song_time, options)
 
 

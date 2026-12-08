@@ -380,6 +380,47 @@ func disc(material: String, xf: Transform3D, radius: float, segments: int, rings
 				quad(material, xf * (d0 * r0), xf * (d1 * r0), xf * (d1 * r1), xf * (d0 * r1), xf.basis.z)
 
 
+## A flat frame in `xf`'s XY plane between two closed outlines of as many points (`inner` inside
+## `outer`), `depth` thick along Z about its plane: its faces front and back, its hole's wall facing
+## in and its rim facing out, shaded from `top` at the front to `foot` at the back.
+func band(material: String, xf: Transform3D, inner: PackedVector2Array, outer: PackedVector2Array, depth: float,
+		top: float = 1.0, foot: float = 0.7) -> void:
+	var n := inner.size()
+	var front := Vector3(0, 0, depth * 0.5)
+	var lit := PackedColorArray([Color(top, top, top)])
+	var dim := PackedColorArray([Color(foot, foot, foot)])
+	var wall := PackedColorArray([Color(top, top, top), Color(top, top, top), Color(foot, foot, foot), Color(foot, foot, foot)])
+	for k in n:
+		var j := (k + 1) % n
+		var i0 := Vector3(inner[k].x, inner[k].y, 0.0)
+		var i1 := Vector3(inner[j].x, inner[j].y, 0.0)
+		var o0 := Vector3(outer[k].x, outer[k].y, 0.0)
+		var o1 := Vector3(outer[j].x, outer[j].y, 0.0)
+		quad(material, xf * (i0 + front), xf * (i1 + front), xf * (o1 + front), xf * (o0 + front), xf.basis.z, lit)
+		quad(material, xf * (i0 - front), xf * (i1 - front), xf * (o1 - front), xf * (o0 - front), -xf.basis.z, dim)
+		var inward := xf.basis * -(i0 + i1).normalized()
+		quad(material, xf * (i0 + front), xf * (i1 + front), xf * (i1 - front), xf * (i0 - front), inward, wall)
+		var outward := xf.basis * (o0 + o1).normalized()
+		quad(material, xf * (o0 + front), xf * (o1 + front), xf * (o1 - front), xf * (o0 - front), outward, wall)
+
+
+## A flat face filling a closed outline (round its origin) in `xf`'s XY plane, facing +Z, in `rings`
+## rings from its middle out, so a shader reading its place in the world has vertices across it.
+func fill(material: String, xf: Transform3D, outline: PackedVector2Array, rings: int) -> void:
+	var n := outline.size()
+	for r in rings:
+		var t0 := float(r) / float(rings)
+		var t1 := float(r + 1) / float(rings)
+		for k in n:
+			var j := (k + 1) % n
+			var a0 := Vector3(outline[k].x, outline[k].y, 0.0)
+			var a1 := Vector3(outline[j].x, outline[j].y, 0.0)
+			if r == 0:
+				tri(material, xf.origin, xf * (a0 * t1), xf * (a1 * t1), xf.basis.z, PackedColorArray())
+			else:
+				quad(material, xf * (a0 * t0), xf * (a1 * t0), xf * (a1 * t1), xf * (a0 * t1), xf.basis.z)
+
+
 ## A flat ring of soft light in `xf`'s XY plane facing +Z, for the glow kind: full at `inner` and
 ## fading to nothing at `outer` in its vertex colour over `bands` steps, its UV at the glow's middle
 ## so the kind adds it whole.

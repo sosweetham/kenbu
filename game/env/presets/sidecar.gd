@@ -6,6 +6,7 @@
 extends RefCounted
 
 const Drives = preload("res://game/env/presets/drives.gd")
+const SightLine = preload("res://game/env/presets/sight_line.gd")
 
 const FORMAT: int = 1
 const FILE: String = "preset.json"
@@ -29,6 +30,8 @@ const PORTAL_FLOWS: PackedStringArray = ["bar", "beat"]
 ## The most the portal's pattern twists (turns over its depth) and swirls (degrees a second).
 const PORTAL_MOST_TWIST: float = 1.0
 const PORTAL_MOST_SWIRL: float = 4.0
+## The most a portal's corner (sight_line.gd `aperture_radius`) may be.
+const PORTAL_MOST_CORNER: float = 8.0
 ## What a video screen hides while it stands, unless the sidecar names its own.
 const SCREEN_HIDES: PackedStringArray = ["Portal"]
 const LIGHT_TYPES: PackedInt32Array = [0, 1, 2, 3, 4, 6, 7, 10, 11]
@@ -41,6 +44,10 @@ const MOST_BYTES: int = 32 * 1024 * 1024
 const MOST_PARTS: int = 64
 const MOST_MATERIALS: int = 64
 const MOST_DRIVES: int = 8
+## A drive's keys by the kind of value each must have (game/env/presets/drives.gd `add`).
+const DRIVE_NUMBERS: PackedStringArray = ["gain", "offset", "spring", "spread", "bar_accent", "max_rate"]
+const DRIVE_FLAGS: PackedStringArray = ["flash", "integrate", "clamp"]
+const DRIVE_TEXTS: PackedStringArray = ["channel", "source", "shape", "mirror"]
 
 
 ## The sidecar in `dir`, checked: {ok, problem, warnings, name, author, about, scene, preview, keep,
@@ -52,12 +59,16 @@ static func read(dir: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		out.problem = "it has no %s" % FILE
 		return out
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK:
+		out.problem = "its %s is not JSON: %s on line %d" % [FILE, json.get_error_message(), json.get_error_line()]
+		return out
+	var parsed: Variant = json.data
 	if not parsed is Dictionary:
 		out.problem = "its %s is not a JSON object" % FILE
 		return out
 	var raw: Dictionary = parsed
-	if int(raw.get("format", 0)) != FORMAT:
+	if not _is_number(raw.get("format")) or int(raw.format) != FORMAT:
 		out.problem = "its format is %s; Kenbu reads format %d" % [str(raw.get("format", "missing")), FORMAT]
 		return out
 	out.name = _text(raw.get("name"), dir.get_file())
@@ -75,20 +86,20 @@ static func read(dir: String) -> Dictionary:
 	out.preview = dir.path_join(preview) if _inside(preview) and FileAccess.file_exists(dir.path_join(preview)) else ""
 	var keep := PackedStringArray()
 	for item: Variant in raw.get("keep", []) if raw.get("keep") is Array else []:
-		if String(item) in KEEPABLE:
-			keep.append(String(item))
+		if str(item) in KEEPABLE:
+			keep.append(str(item))
 		else:
 			out.warnings.append("keep \"%s\" is not one of %s" % [item, ", ".join(KEEPABLE)])
 	out.keep = keep
 	out.atmosphere = _atmosphere(raw.get("atmosphere", {}), out.warnings)
-	out.focal_size = maxf(float(raw.get("focal_size", 40.0)), 1.0)
-	out.far_wall = maxf(float(raw.get("far_wall", 0.0)), 0.0) if raw.get("far_wall") is float or raw.get("far_wall") is int else 0.0
+	out.focal_size = maxf(number(raw.get("focal_size"), 40.0, out.warnings, "focal_size"), 1.0)
+	out.far_wall = maxf(number(raw.get("far_wall"), 0.0, out.warnings, "far_wall"), 0.0)
 	out.attachments = _attachments(raw.get("attachments", []), out.warnings)
 	out.portal = _portal(raw.get("portal", {}), out.warnings)
 	var hides := PackedStringArray()
 	var named: Variant = raw.get("screen_hides")
 	for item: Variant in named if named is Array else Array(SCREEN_HIDES):
-		if String(item) in HOLDERS and String(item) != "Shell":
+		if item is String and String(item) in HOLDERS and String(item) != "Shell":
 			hides.append(String(item))
 		else:
 			out.warnings.append("screen_hides \"%s\" is not a part a screen may hide" % item)
@@ -104,7 +115,7 @@ static func read(dir: String) -> Dictionary:
 		if not kind in KINDS:
 			out.warnings.append("material \"%s\": kind \"%s\" is drawn as body" % [key, kind])
 			kind = "body"
-		materials[String(key)] = _material(kind, spec)
+		materials[String(key)] = _material(kind, spec, "material \"%s\"" % key, out.warnings)
 	out.materials = materials
 	var parts: Array[Dictionary] = []
 	var raw_parts: Array = raw.get("parts", []) if raw.get("parts") is Array else []
@@ -159,14 +170,14 @@ static func _part(raw: Variant, r: int, keep: PackedStringArray, warnings: Array
 		if holder == "Moon" and "moon" in keep:
 			return {"problem": "%s: the moon is kept, so it cannot have a Moon part" % where}
 	row.holders = holders
-	row.rings = bool(spec.get("rings", false))
-	row.per_ring = maxi(int(spec.get("per_ring", 1)), 1)
+	row.rings = spec.get("rings") is bool and bool(spec.rings)
+	row.per_ring = maxi(int(number(spec.get("per_ring"), 1.0, warnings, where + " per_ring")), 1)
 	if spec.get("light") is Dictionary:
 		var light: Dictionary = spec.light
 		var types := PackedInt32Array()
 		var raw_type: Variant = light.get("type", -1)
 		for item: Variant in raw_type if raw_type is Array else [raw_type]:
-			if not int(item) in LIGHT_TYPES:
+			if not _is_number(item) or not int(item) in LIGHT_TYPES:
 				return {"problem": "%s: light type %s is not one Kenbu shows" % [where, item]}
 			types.append(int(item))
 		if types.is_empty() or types.size() > 2:
@@ -201,6 +212,25 @@ static func check_drive(raw: Variant, where: String, warnings: Array) -> Diction
 		warnings.append("%s is not an object" % where)
 		return {}
 	var drive: Dictionary = (raw as Dictionary).duplicate(true)
+	for key: String in DRIVE_NUMBERS:
+		if drive.has(key) and not _is_number(drive[key]):
+			warnings.append("%s: %s %s is not a number, so it is left out" % [where, key, drive[key]])
+			drive.erase(key)
+	for key: String in DRIVE_FLAGS:
+		if drive.has(key) and not drive[key] is bool:
+			warnings.append("%s: %s %s is not true or false, so it is left out" % [where, key, drive[key]])
+			drive.erase(key)
+	for key: String in DRIVE_TEXTS:
+		if drive.has(key) and not drive[key] is String:
+			warnings.append("%s: %s %s is not text, so it is left out" % [where, key, drive[key]])
+			drive.erase(key)
+	if drive.has("ratio") and not drive.ratio is String and not _is_number(drive.ratio):
+		warnings.append("%s: ratio %s is neither a number nor a name, so it is left out" % [where, drive.ratio])
+		drive.erase("ratio")
+	for key: String in ["axis", "range"]:
+		if drive.has(key) and not _numbers(drive[key], 3 if key == "axis" else 2):
+			warnings.append("%s: %s %s is not %s numbers, so it is left out" % [where, key, drive[key], "3" if key == "axis" else "2"])
+			drive.erase(key)
 	if not Drives.CHANNELS.has(_text(drive.get("channel"), "rotate")):
 		warnings.append("%s: channel \"%s\" is unknown" % [where, drive.get("channel")])
 		return {}
@@ -217,11 +247,14 @@ static func check_drive(raw: Variant, where: String, warnings: Array) -> Diction
 	return drive
 
 
-static func _material(kind: String, spec: Dictionary) -> Dictionary:
+static func _material(kind: String, spec: Dictionary, where: String, warnings: Array) -> Dictionary:
 	var out := {"kind": kind}
 	for key: String in ["gain", "rim", "spill", "taper", "billboard", "fog_end", "flow", "flow_duty", "portal_glow"]:
 		if spec.has(key):
-			out[key] = float(spec[key])
+			if _is_number(spec[key]):
+				out[key] = float(spec[key])
+			else:
+				warnings.append("%s: %s %s is not a number, so it is left out" % [where, key, spec[key]])
 	for key: String in ["tone", "rim_color", "rest"]:
 		if spec.get(key) is String and Color.html_is_valid(spec[key]):
 			out[key] = Color.html(spec[key])
@@ -233,13 +266,17 @@ static func _material(kind: String, spec: Dictionary) -> Dictionary:
 static func _portal(raw: Variant, warnings: Array) -> Dictionary:
 	var spec: Dictionary = raw if raw is Dictionary else {}
 	var light: Dictionary = spec.get("light", {}) if spec.get("light") is Dictionary else {}
-	var out := {"style": clampi(int(spec.get("style", 0)), 0, PORTAL_STYLES - 1), "core": 4, "rim": 1,
-		"flow": _text(spec.get("flow"), "bar"),
-		"twist": clampf(float(spec.get("twist", 0.0)), -PORTAL_MOST_TWIST, PORTAL_MOST_TWIST),
-		"swirl": clampf(float(spec.get("swirl", 1.0)), 0.0, PORTAL_MOST_SWIRL)}
+	var out := {"style": clampi(int(number(spec.get("style"), 0.0, warnings, "portal style")), 0, PORTAL_STYLES - 1),
+		"core": 4, "rim": 1, "flow": _text(spec.get("flow"), "bar"),
+		"twist": clampf(number(spec.get("twist"), 0.0, warnings, "portal twist"), -PORTAL_MOST_TWIST, PORTAL_MOST_TWIST),
+		"swirl": clampf(number(spec.get("swirl"), 1.0, warnings, "portal swirl"), 0.0, PORTAL_MOST_SWIRL),
+		"shape": maxi(SightLine.SHAPES.find(_text(spec.get("shape"), "round")), 0),
+		"corner": clampf(number(spec.get("corner"), 0.0, warnings, "portal corner"), 0.0, PORTAL_MOST_CORNER)}
+	if spec.has("shape") and not _text(spec.get("shape"), "") in SightLine.SHAPES:
+		warnings.append("portal shape %s is read as round" % [spec.shape])
 	for key: String in ["core", "rim"]:
 		if light.has(key):
-			if int(light[key]) in LIGHT_TYPES:
+			if _is_number(light[key]) and int(light[key]) in LIGHT_TYPES:
 				out[key] = int(light[key])
 			else:
 				warnings.append("portal light %s %s is not a type Kenbu shows" % [key, light[key]])
@@ -265,12 +302,13 @@ static func _atmosphere(raw: Variant, warnings: Array) -> Dictionary:
 			warnings.append("atmosphere %s \"%s\" is not a colour" % [key, value])
 	var air := raw as Dictionary
 	out.floor = bool(air.get("floor", true)) if air.get("floor") is bool or not air.has("floor") else true
-	out.floor_react = clampf(float(air.get("floor_react", 0.0)), 0.0, 1.0) \
-		if air.get("floor_react", 0.0) is float or air.get("floor_react") is int else 0.0
+	out.floor_react = clampf(number(air.get("floor_react"), 0.0, warnings, "atmosphere floor_react"), 0.0, 1.0)
 	out.clear_cone = bool(air.get("clear_cone", true)) if air.get("clear_cone", true) is bool else true
 	var fog: Variant = (raw as Dictionary).get("fog")
-	if fog is Array and (fog as Array).size() == 2:
+	if _numbers(fog, 2):
 		out.fog = Vector2(maxf(float(fog[0]), 0.0), maxf(float(fog[1]), float(fog[0]) + 1.0))
+	elif fog != null:
+		warnings.append("atmosphere fog %s is not [begin, end] in metres" % [fog])
 	return out
 
 
@@ -295,6 +333,30 @@ static func _attachments(raw: Variant, warnings: Array) -> Array:
 static func _inside(path: String) -> bool:
 	return not path.is_empty() and not path.is_absolute_path() and not ".." in path.split("/") \
 		and not path.begins_with("/") and not ":" in path
+
+
+## `value` when it is a number, else `fallback`, with a warning saying `where` when it is not left
+## out but of the wrong kind.
+static func number(value: Variant, fallback: float, warnings: Array, where: String) -> float:
+	if _is_number(value):
+		return float(value)
+	if value != null:
+		warnings.append("%s %s is not a number, so it is read as %s" % [where, value, fallback])
+	return fallback
+
+
+static func _is_number(value: Variant) -> bool:
+	return value is float or value is int
+
+
+## Whether `value` is an array of `count` numbers.
+static func _numbers(value: Variant, count: int) -> bool:
+	if not value is Array or (value as Array).size() != count:
+		return false
+	for item: Variant in value:
+		if not _is_number(item):
+			return false
+	return true
 
 
 static func _text(value: Variant, fallback: String) -> String:

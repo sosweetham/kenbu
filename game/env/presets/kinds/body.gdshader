@@ -35,6 +35,6 @@ void fragment() {
 	vec3 to_portal = glow_centre - world_vertex;
 	float near = 1.0 - smoothstep(0.0, glow_reach, length(to_portal));
 	float faces = 0.25 + 0.75 * max(dot(normalize(world_normal), normalize(to_portal)), 0.0);
-	ALBEDO = COLOR.rgb * (tone * sky + light_in * spill + glow_from * COLOR.a * near * faces)
-		+ rim_color * rim * edge * edge * edge;
+	ALBEDO = mix(lane_haze, kind_bloom(world_vertex, COLOR.rgb * (tone * sky + light_in * spill + glow_from * COLOR.a * near * faces)
+		+ rim_color * rim * edge * edge * edge), kind_lane(world_vertex));
 }

@@ -1,321 +1,66 @@
 {
-  "about": "A forge megastructure: towers' hammers land on the beat along a chasm of molten iron to the Crucible Gate.",
+  "about": "A forge megastructure: steel decks flare along a chasm of molten iron to the Crucible Gate, its heat running out to you on the beat.",
   "atmosphere": {
-    "background": "#120a08",
+    "background": "#0e0b0c",
     "clear_cone": true,
     "floor": false,
     "fog": [
       80.0,
       650.0
     ],
-    "haze": "#21150f",
-    "zenith": "#040203"
+    "haze": "#1e1414",
+    "zenith": "#030305"
   },
   "attachments": [
     {
       "box": [
-        -93.3,
-        20.0,
-        -80.3,
-        2.6,
-        26.0,
-        2.6
+        -243.0,
+        77.0,
+        -102.0,
+        6.0,
+        6.0,
+        6.0
       ],
       "in": "Hall",
-      "node": "Hammer_L80",
+      "node": "Gear_L100",
       "point": [
         0.0,
-        33.7,
+        0.0,
         0.0
       ]
     },
     {
       "box": [
-        -93.5,
-        -4.1,
-        -85.0,
-        3.0,
-        24.6,
-        12.0
+        -243.0,
+        77.0,
+        -182.0,
+        6.0,
+        6.0,
+        6.0
       ],
       "in": "Hall",
-      "node": "Hammer_L80",
+      "node": "Gear_L180",
       "point": [
         0.0,
-        3.0,
-        -4.6
-      ]
-    },
-    {
-      "box": [
-        -93.5,
-        -4.1,
-        -85.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_L80",
-      "point": [
         0.0,
-        3.0,
-        4.6
-      ]
-    },
-    {
-      "box": [
-        90.7,
-        20.0,
-        -80.3,
-        2.6,
-        26.0,
-        2.6
-      ],
-      "in": "Hall",
-      "node": "Hammer_R80",
-      "point": [
-        0.0,
-        33.7,
         0.0
       ]
     },
     {
       "box": [
-        90.5,
-        -4.1,
-        -85.0,
-        3.0,
-        24.6,
-        12.0
+        -243.0,
+        77.0,
+        -262.0,
+        6.0,
+        6.0,
+        6.0
       ],
       "in": "Hall",
-      "node": "Hammer_R80",
+      "node": "Gear_L260",
       "point": [
         0.0,
-        3.0,
-        -4.6
-      ]
-    },
-    {
-      "box": [
-        90.5,
-        -4.1,
-        -85.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_R80",
-      "point": [
         0.0,
-        3.0,
-        4.6
-      ]
-    },
-    {
-      "box": [
-        -141.3,
-        20.0,
-        -160.3,
-        2.6,
-        26.0,
-        2.6
-      ],
-      "in": "Hall",
-      "node": "Hammer_L160",
-      "point": [
-        0.0,
-        33.7,
         0.0
-      ]
-    },
-    {
-      "box": [
-        -141.5,
-        -4.1,
-        -165.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_L160",
-      "point": [
-        0.0,
-        3.0,
-        -4.6
-      ]
-    },
-    {
-      "box": [
-        -141.5,
-        -4.1,
-        -165.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_L160",
-      "point": [
-        0.0,
-        3.0,
-        4.6
-      ]
-    },
-    {
-      "box": [
-        138.7,
-        20.0,
-        -160.3,
-        2.6,
-        26.0,
-        2.6
-      ],
-      "in": "Hall",
-      "node": "Hammer_R160",
-      "point": [
-        0.0,
-        33.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        138.5,
-        -4.1,
-        -165.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_R160",
-      "point": [
-        0.0,
-        3.0,
-        -4.6
-      ]
-    },
-    {
-      "box": [
-        138.5,
-        -4.1,
-        -165.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_R160",
-      "point": [
-        0.0,
-        3.0,
-        4.6
-      ]
-    },
-    {
-      "box": [
-        -189.3,
-        20.0,
-        -240.3,
-        2.6,
-        26.0,
-        2.6
-      ],
-      "in": "Hall",
-      "node": "Hammer_L240",
-      "point": [
-        0.0,
-        33.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        -189.5,
-        -4.1,
-        -245.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_L240",
-      "point": [
-        0.0,
-        3.0,
-        -4.6
-      ]
-    },
-    {
-      "box": [
-        -189.5,
-        -4.1,
-        -245.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_L240",
-      "point": [
-        0.0,
-        3.0,
-        4.6
-      ]
-    },
-    {
-      "box": [
-        186.7,
-        20.0,
-        -240.3,
-        2.6,
-        26.0,
-        2.6
-      ],
-      "in": "Hall",
-      "node": "Hammer_R240",
-      "point": [
-        0.0,
-        33.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        186.5,
-        -4.1,
-        -245.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_R240",
-      "point": [
-        0.0,
-        3.0,
-        -4.6
-      ]
-    },
-    {
-      "box": [
-        186.5,
-        -4.1,
-        -245.0,
-        3.0,
-        24.6,
-        12.0
-      ],
-      "in": "Hall",
-      "node": "Hammer_R240",
-      "point": [
-        0.0,
-        3.0,
-        4.6
       ]
     },
     {
@@ -723,6 +468,57 @@
       "point": [
         0.0,
         1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        237.0,
+        77.0,
+        -102.0,
+        6.0,
+        6.0,
+        6.0
+      ],
+      "in": "Hall",
+      "node": "Gear_R100",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        237.0,
+        77.0,
+        -182.0,
+        6.0,
+        6.0,
+        6.0
+      ],
+      "in": "Hall",
+      "node": "Gear_R180",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        237.0,
+        77.0,
+        -262.0,
+        6.0,
+        6.0,
+        6.0
+      ],
+      "in": "Hall",
+      "node": "Gear_R260",
+      "point": [
+        0.0,
+        0.0,
         0.0
       ]
     },
@@ -1255,103 +1051,18 @@
     },
     {
       "box": [
-        234.057,
-        -2.0,
-        54.0,
-        30.0,
-        4.0,
+        -1.0,
+        -1.0,
+        -10.0,
+        2.0,
+        2.0,
         4.0
       ],
       "in": "GateFrame",
-      "node": "Shoe_0",
+      "node": "Iris",
       "point": [
         0.0,
-        29.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        116.029,
-        202.432,
-        54.0,
-        17.0,
-        26.517,
-        4.0
-      ],
-      "in": "GateFrame",
-      "node": "Shoe_1",
-      "point": [
         0.0,
-        29.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        -133.029,
-        202.432,
-        54.0,
-        17.0,
-        26.517,
-        4.0
-      ],
-      "in": "GateFrame",
-      "node": "Shoe_2",
-      "point": [
-        0.0,
-        29.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        -264.057,
-        -2.0,
-        54.0,
-        30.0,
-        4.0,
-        4.0
-      ],
-      "in": "GateFrame",
-      "node": "Shoe_3",
-      "point": [
-        0.0,
-        29.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        -133.029,
-        -228.948,
-        54.0,
-        17.0,
-        26.517,
-        4.0
-      ],
-      "in": "GateFrame",
-      "node": "Shoe_4",
-      "point": [
-        0.0,
-        29.7,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        116.029,
-        -228.948,
-        54.0,
-        17.0,
-        26.517,
-        4.0
-      ],
-      "in": "GateFrame",
-      "node": "Shoe_5",
-      "point": [
-        0.0,
-        29.7,
         0.0
       ]
     }
@@ -1365,15 +1076,15 @@
   "materials": {
     "Deck": {
       "kind": "body",
-      "portal_glow": 0.6,
-      "rim": 0.08,
-      "rim_color": "#3a2418",
+      "portal_glow": 0.7,
+      "rim": 0.12,
+      "rim_color": "#3a3038",
       "spill": 0.02,
-      "tone": "#0d0a09"
+      "tone": "#0b0c10"
     },
     "Edge": {
       "fog_end": 900.0,
-      "gain": 1.4,
+      "gain": 1.3,
       "kind": "light",
       "rest": "#2a1006"
     },
@@ -1381,21 +1092,21 @@
       "kind": "body",
       "portal_glow": 1.0,
       "rim": 0.55,
-      "rim_color": "#e09050",
+      "rim_color": "#e09a60",
       "spill": 0.2,
-      "tone": "#241b16"
+      "tone": "#1b1d24"
     },
     "Glass": {
       "kind": "body",
       "rim": 0.7,
       "rim_color": "#e09060",
       "spill": 0.3,
-      "tone": "#141012"
+      "tone": "#141218"
     },
     "Haze": {
       "billboard": 0.0,
       "fog_end": 900.0,
-      "gain": 0.22,
+      "gain": 0.2,
       "kind": "glow"
     },
     "Lamp": {
@@ -1418,15 +1129,15 @@
       "fog_end": 700.0,
       "gain": 2.4,
       "kind": "light",
-      "rest": "#140a06"
+      "rest": "#120a08"
     },
     "Plate": {
       "kind": "body",
       "portal_glow": 0.4,
       "rim": 0.3,
-      "rim_color": "#6a4430",
+      "rim_color": "#6a5048",
       "spill": 0.05,
-      "tone": "#17120f"
+      "tone": "#13151b"
     },
     "PortalGlow": {
       "kind": "portal"
@@ -1439,7 +1150,7 @@
     },
     "Refractory": {
       "fog_end": 900.0,
-      "gain": 1.6,
+      "gain": 1.5,
       "kind": "light",
       "rest": "#3a1606"
     },
@@ -1447,9 +1158,9 @@
       "kind": "body",
       "portal_glow": 0.5,
       "rim": 0.5,
-      "rim_color": "#b07040",
-      "spill": 0.14,
-      "tone": "#2b231e"
+      "rim_color": "#c08458",
+      "spill": 0.16,
+      "tone": "#22252d"
     }
   },
   "name": "Foundry",
@@ -1513,43 +1224,21 @@
       "drives": [
         {
           "axis": [
-            0,
             1,
+            0,
             0
           ],
-          "bar_accent": 1.0,
-          "channel": "translate",
+          "channel": "rotate",
+          "gain": 0.35,
           "idle": {
-            "gain": 0.125,
-            "range": [
-              12.0,
-              13.0
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.08
+            "gain": 2.5,
+            "ratio": "alternate",
+            "source": "clock"
           },
-          "range": [
-            0.6,
-            14.0
-          ],
-          "source": "beat_slam",
-          "spread": 0.0
-        }
-      ],
-      "nodes": "Hammer_*",
-      "part": "Decor"
-    },
-    {
-      "drives": [
-        {
-          "channel": "light",
-          "flash": true,
-          "range": [
-            0.9,
-            1.1
-          ],
-          "source": "treble"
+          "max_rate": 18.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.6
         }
       ],
       "light": {
@@ -1559,32 +1248,8 @@
           7
         ]
       },
-      "nodes": "Billet_*",
-      "part": "ShardsLeft|ShardsRight"
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            1,
-            0,
-            0
-          ],
-          "channel": "rotate",
-          "gain": 0.6,
-          "idle": {
-            "gain": 3.0,
-            "ratio": "alternate",
-            "source": "clock"
-          },
-          "max_rate": 30.0,
-          "ratio": "alternate",
-          "source": "ring:spin",
-          "spring": 0.5
-        }
-      ],
       "nodes": "Gear_*",
-      "part": "SmallRings",
+      "part": "ShardsLeft|ShardsRight",
       "rings": true
     },
     {
@@ -1596,16 +1261,16 @@
             0
           ],
           "channel": "rotate",
-          "gain": -1.8,
+          "gain": -0.84,
           "idle": {
-            "gain": -9.0,
+            "gain": -6.0,
             "ratio": "alternate",
             "source": "clock"
           },
-          "max_rate": 90.0,
+          "max_rate": 43.2,
           "ratio": "alternate",
           "source": "ring:spin",
-          "spring": 0.5
+          "spring": 0.6
         }
       ],
       "nodes": "Pinion_*",
@@ -1746,33 +1411,44 @@
       "part": "SmallRings"
     },
     {
-      "drives": [
-        {
-          "axis": [
-            0,
-            0,
-            1
-          ],
-          "channel": "rotate",
-          "gain": 0.2,
-          "idle": {
-            "gain": 1.5,
-            "source": "clock"
-          },
-          "max_rate": 10.0,
-          "source": "ring:spin",
-          "spring": 0.5
-        }
-      ],
-      "nodes": "Lip",
-      "part": "Halo",
-      "rings": true
-    },
-    {
       "light": {
+        "ids": "group",
         "type": 1
       },
-      "nodes": "LipSeg_*",
+      "nodes": "Lip",
+      "part": "Halo"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "idle": {
+            "gain": 0.5,
+            "offset": 0.5,
+            "range": [
+              0.45,
+              0.8
+            ],
+            "shape": "tri",
+            "source": "clock",
+            "spread": 0.2
+          },
+          "offset": 0.5,
+          "range": [
+            0.35,
+            1.0
+          ],
+          "shape": "tri",
+          "source": "beat_phase",
+          "spread": 0.2
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Tunnel_*",
       "part": "Halo"
     },
     {
@@ -1784,107 +1460,23 @@
             1
           ],
           "channel": "rotate",
-          "gain": 0.3,
+          "gain": 0.08,
           "idle": {
-            "gain": 1.0,
+            "gain": 0.8,
             "source": "clock"
           },
-          "max_rate": 8.0,
+          "max_rate": 3.0,
           "source": "ring:spin",
-          "spring": 0.7
+          "spring": 1.0
         }
       ],
       "light": {
         "ids": "group",
         "type": 1
       },
-      "nodes": "Collar_1",
+      "nodes": "Iris",
       "part": "Halo",
       "rings": true
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
-            0,
-            1
-          ],
-          "channel": "rotate",
-          "gain": -0.5,
-          "idle": {
-            "gain": -1.6,
-            "source": "clock"
-          },
-          "max_rate": 12.0,
-          "source": "ring:spin",
-          "spring": 0.7
-        }
-      ],
-      "light": {
-        "ids": "group",
-        "type": 1
-      },
-      "nodes": "Collar_2",
-      "part": "Halo",
-      "rings": true
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
-            0,
-            1
-          ],
-          "channel": "rotate",
-          "gain": 0.8,
-          "idle": {
-            "gain": 2.4,
-            "source": "clock"
-          },
-          "max_rate": 16.0,
-          "source": "ring:spin",
-          "spring": 0.7
-        }
-      ],
-      "light": {
-        "ids": "group",
-        "type": 1
-      },
-      "nodes": "Collar_3",
-      "part": "Halo",
-      "rings": true
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
-            -1,
-            0
-          ],
-          "bar_accent": 1.0,
-          "channel": "translate",
-          "idle": {
-            "gain": 0.1,
-            "range": [
-              0.0,
-              1.0
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.17
-          },
-          "range": [
-            0.0,
-            5.0
-          ],
-          "source": "beat_slam"
-        }
-      ],
-      "nodes": "Shoe_*",
-      "part": "Decor"
     },
     {
       "light": {
@@ -1972,11 +1564,13 @@
     }
   ],
   "portal": {
+    "corner": 0.400000005960464,
     "flow": "bar",
     "light": {
       "core": 4,
       "rim": 1
     },
+    "shape": "octagon",
     "style": 0,
     "swirl": 1.0
   },

@@ -18,9 +18,13 @@ uniform vec3 zenith : source_color = vec3(0.01, 0.012, 0.03);
 uniform vec3 haze : source_color = vec3(0.04, 0.05, 0.12);
 uniform float pulse = 0.0;
 uniform float treble = 0.0;
-// 1 to keep the view down the lanes clear (game/env/presets/sight_line.gd): the veils and the
-// horizon's pulse fade out of it, 4 degrees soft at its edge.
+// 1 to keep the view down the lanes clear (game/env/presets/sight_line.gd): the veils, the
+// twinkling stars and the horizon's glow, which follows the ground lights, fade out of it, 4 degrees soft at its edge.
+// Straight ahead the portal covers it; where the lanes turn, the sky between the hazed scenery
+// shows through.
 uniform float clear_cone = 0.0;
+// The lanes' turn in radians (positive to the left, seen from above): the clear view turns with them.
+uniform float lane_turn = 0.0;
 
 varying vec3 dir;
 
@@ -43,11 +47,11 @@ void fragment() {
 	}
 	float lane = 0.0;
 	if (clear_cone > 0.5) {
-		float yaw = degrees(atan(abs(d.x), -d.z));
+		float yaw = degrees(atan(abs(d.x * cos(lane_turn) - d.z * sin(lane_turn)), -(d.x * sin(lane_turn) + d.z * cos(lane_turn))));
 		float pitch = degrees(asin(clamp(d.y, -1.0, 1.0)));
 		lane = smoothstep(-4.0, 0.0, min(19.5 - yaw, min(15.5 - pitch, pitch + 13.5)));
 	}
-	col += ground.rgb * ground.a * glow * (0.3 + 0.45 * pulse * (1.0 - lane));
+	col += ground.rgb * ground.a * glow * (0.3 + 0.45 * pulse) * (1.0 - lane);
 
 	float around = atan(d.x, -d.z);
 	float fold = sin(around * 4.0 + sin(around * 2.3 + TIME * 0.07) * 2.0 + TIME * 0.05);
@@ -68,6 +72,6 @@ void fragment() {
 	vec2 offset = (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.6;
 	float star = step(0.9, seed) * (1.0 - smoothstep(0.0, 0.1, length(fract(uv) - 0.5 + offset)));
 	float twinkle = 0.6 + 0.4 * sin(TIME * (1.0 + seed * 3.0) + seed * 40.0);
-	col += vec3(0.7, 0.78, 1.0) * star * twinkle * (0.55 + treble) * smoothstep(0.03, 0.2, d.y);
+	col += vec3(0.7, 0.78, 1.0) * star * twinkle * (0.55 + treble) * smoothstep(0.03, 0.2, d.y) * (1.0 - lane);
 	ALBEDO = col;
 }

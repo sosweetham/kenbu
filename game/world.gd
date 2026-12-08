@@ -227,6 +227,8 @@ var _screen: CinemaScreen = null
 ## stage is built added up to a frame long enough to freeze the headset.
 var _screen_video: Dictionary = {}
 var _song_time: Callable = Callable()
+## The lanes' turn in radians as the song plays (begin_song option `lane_yaw`), or none.
+var _lane_yaw: Callable = Callable()
 var _tempo: Tempo = null
 var _reduce_flashing: bool = false
 var _follow: PackedInt32Array = PackedInt32Array()
@@ -343,13 +345,15 @@ func _ready() -> void:
 
 
 ## Starts `beatmap`'s light show. `song_time` returns the song time in seconds; `options` are the
-## game's (`reduce_flashing`), with `song_length` in seconds (0 when unknown) and, for a map whose
-## video is downloaded, `video`: {"cinema": maps/cinema.gd, "path": the file, "info":
+## game's (`reduce_flashing`), with `song_length` in seconds (0 when unknown), `lane_yaw` (a Callable
+## giving the lanes' turn in radians, which turns the view an environment preset keeps clear) and,
+## for a map whose video is downloaded, `video`: {"cinema": maps/cinema.gd, "path": the file, "info":
 ## game/cinema/decoder.gd probe(), "ffmpeg": its path}, which puts the video on a screen.
 func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, options: Dictionary) -> void:
 	_drop_tasks()
 	_reduce_flashing = bool(options.get("reduce_flashing", reduce_flashing))
 	_song_time = song_time
+	_lane_yaw = options.get("lane_yaw", Callable())
 	_tempo = beatmap.tempo if beatmap != null else null
 	_lights = Lights.new()
 	var events: Array = beatmap.lights if beatmap != null else []
@@ -583,6 +587,11 @@ func _advance_preset(t: float, step: float) -> void:
 	s.pulse = _pulse
 	s.react = _react
 	s.soft = _reduce_flashing
+	var turn := float(_lane_yaw.call()) if playing and _lane_yaw.is_valid() else 0.0
+	if not is_equal_approx(turn, s.lane_turn):
+		_sky.set_shader_parameter(&"lane_turn", turn)
+		_motes.set_shader_parameter(&"lane_turn", turn)
+	s.lane_turn = turn
 	s.bass = spectrum.bass * _react
 	s.mids = spectrum.mids * _react
 	s.treble = spectrum.treble * _react

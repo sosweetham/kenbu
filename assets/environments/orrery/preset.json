@@ -559,7 +559,7 @@
     {
       "box": [
         -3.0,
-        210.911,
+        176.911,
         -12.0,
         6.0,
         8.0,
@@ -569,7 +569,7 @@
       "node": "RingII",
       "point": [
         0.0,
-        214.911,
+        180.911,
         0.0
       ]
     }
@@ -693,14 +693,6 @@
     {
       "nodes": "GateFrame",
       "part": "Decor"
-    },
-    {
-      "light": {
-        "ids": "group",
-        "type": 4
-      },
-      "nodes": "Lines",
-      "part": "Strips"
     },
     {
       "light": {
@@ -975,7 +967,7 @@
             "shape": "sin",
             "source": "clock"
           },
-          "max_rate": 8.0,
+          "max_rate": 4.0,
           "range": [
             -20.0,
             20.0
@@ -1078,8 +1070,9 @@
     "flow": "bar",
     "light": {
       "core": 6,
-      "rim": 1
+      "rim": 7
     },
+    "shape": "round",
     "style": 1,
     "swirl": 1.5
   },

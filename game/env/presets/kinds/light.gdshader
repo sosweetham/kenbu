@@ -19,9 +19,11 @@ uniform float flow_phase = 0.0;
 
 varying vec3 light_in;
 varying float fade;
+varying vec3 world_vertex;
 
 void vertex() {
 	light_in = INSTANCE_CUSTOM.rgb;
+	world_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec4 view_vertex = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	fade = 0.4 + 0.6 * kind_fog(length(view_vertex.xyz), fog_end * 1.3);
 	POSITION = kind_position(PROJECTION_MATRIX, view_vertex);
@@ -33,5 +35,5 @@ void fragment() {
 		float along = fract(UV.x - flow_phase);
 		dash = 1.0 - flow + flow * 1.8 * smoothstep(1.0 - flow_duty, 0.97, along) * (1.0 - smoothstep(0.97, 1.0, along));
 	}
-	ALBEDO = (rest + COLOR.rgb * light_in * gain * dash) * fade;
+	ALBEDO = mix(lane_haze, kind_bloom(world_vertex, (rest + COLOR.rgb * light_in * gain * dash) * fade), kind_lane(world_vertex));
 }

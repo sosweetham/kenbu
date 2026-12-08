@@ -917,58 +917,53 @@
       "part": "BladesLeft|BladesRight"
     },
     {
-      "drives": [
-        {
-          "axis": [
-            0,
-            0,
-            1
-          ],
-          "channel": "rotate",
-          "gain": 0.5,
-          "idle": {
-            "gain": 2.0,
-            "source": "clock"
-          },
-          "max_rate": 20.0,
-          "source": "ring:spin",
-          "spring": 0.6
-        }
-      ],
       "light": {
         "ids": "group",
         "type": 1
       },
       "nodes": "CoilRing",
-      "part": "Halo",
-      "rings": true
+      "part": "Halo"
     },
     {
       "drives": [
         {
-          "axis": [
-            0,
-            0,
-            1
-          ],
-          "channel": "rotate",
-          "gain": -0.25,
+          "channel": "light",
+          "flash": true,
           "idle": {
-            "gain": -1.0,
-            "source": "clock"
+            "gain": 0.5,
+            "offset": 0.5,
+            "range": [
+              0.45,
+              0.8
+            ],
+            "shape": "tri",
+            "source": "clock",
+            "spread": 0.2
           },
-          "max_rate": 10.0,
-          "source": "ring:spin",
-          "spring": 0.8
+          "offset": 0.5,
+          "range": [
+            0.35,
+            1.0
+          ],
+          "shape": "tri",
+          "source": "beat_phase",
+          "spread": 0.2
         }
       ],
       "light": {
         "ids": "group",
         "type": 1
       },
-      "nodes": "OuterRing",
-      "part": "Halo",
-      "rings": true
+      "nodes": "Tunnel_*",
+      "part": "Halo"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 0
+      },
+      "nodes": "Prongs",
+      "part": "Fans"
     },
     {
       "light": {
@@ -980,11 +975,13 @@
     }
   ],
   "portal": {
-    "flow": "bar",
+    "corner": 4.0,
+    "flow": "beat",
     "light": {
       "core": 4,
       "rim": 1
     },
+    "shape": "squircle",
     "style": 3,
     "swirl": 1.0
   },

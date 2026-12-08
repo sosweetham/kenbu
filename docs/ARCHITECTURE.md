@@ -1115,7 +1115,9 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   `clear_cone` (default true: the sky's veil and pulse and the motes leave the view ahead clear;
   the sky then wears `sky_lane.gdshader`, Eclipse keeping its own `sky.gdshader` untouched)),
   `portal` (`{style` 0 to 3, `light: {core, rim}` the light types its interior and rim follow,
-  `flow: bar|beat`, `swirl` degrees a second up to 4`}`),
+  `flow: bar|beat`, `swirl` degrees a second up to 4, `shape` the hole's outline: `round`,
+  `octagon`, `lancet` or `squircle`, `corner` its chamfer share, arch radius or exponent`}`;
+  values of the wrong kind are read as their defaults or left out, with a warning),
   `attachments` (fixings for tools and tests, below), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
   ...}`) and `parts`: rows of `{nodes` (a name pattern, or a path pattern with `/`), `part`
   (`"A"` or `"Left|Right"`, split by side), `rings`, `per_ring`, `light: {type` (one type or
@@ -1133,7 +1135,8 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   there is hidden like any intrusion, the warning saying why. The shader works in the eye's angles
   and holds its light, in linear units before the linear tonemap (glow starts at 1.0), under caps
   set from `sight_line.gd`: where notes appear (8° either side, 5° up, 9° down) at most 0.030 and
-  a quarter of the darker note colour's luminance, half saturated; elsewhere in the promised view
+  a quarter of the darker note colour's luminance (the hue is kept: readability comes from the
+  luminance, at least 4:1 under the notes); elsewhere in the promised view
   0.050, rising to 0.080 at the guard's edge and, 3° past it, to 0.60 (0.35 with reduce_flashing)
   for the rim. Inside the view no pattern finer than 4°, none moving faster than 4°/s or above a
   quarter of the level, radial streaks gone within 7° of the axis, brightness changing by at most
@@ -1143,7 +1146,19 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   with reduce_flashing), the colours round the colour wheel the short way (never through grey) over
   0.6 s, a rim flash when the rim light rises, the flow (one band a bar, the period doubling until
   at most one a second, locked to the beat) and the swirl (with the mids, at most 4°/s, 2 with
-  reduce_flashing); calm in the menus. `tools/env_shot.gd --portal-meter` measures it on screen.
+  reduce_flashing); calm in the menus. The hole's outline is drawn by the same function in
+  GDScript and the shader (`sight_line.gd` `aperture_radius`, the shape and size `gltf_preset.gd`
+  `_place_portal` reads from the disc's bounds about its pivot); each style leans three quarters
+  to its own two hues and a quarter to the map's lights, so every portal keeps its own colours.
+  `tools/env_shot.gd --portal-meter` measures every pixel of the view on screen, two captures
+  0.1 s apart, against the caps, the rate and the gradient over a degree.
+- Turned lanes. While a 90 or 360 degree map turns the lanes, the world hands the turn
+  (`begin_song` option `lane_yaw`, `signals.gd` `lane_turn`) to every material of the preset: the
+  kind shaders fade what stands in the turned view into the haze (`kind.gdshaderinc` `kind_lane`,
+  feathered over 4°), the portal works its caps out in the turned frame, and the lane sky and
+  motes turn their clear view with it. Lamps, glows and beams within 6° outside the (turned) guard
+  are held under the glow threshold (`kind_bloom`), so the world's glow does not carry their light
+  into the view.
 - Openness (`tools/env_presets.gd` `openness`, Kenbu's own only). Every preset feels vast, by rays
   from the eye every 5°, all round and from 10° under the horizon to 85° up: nothing within 25 m
   (O1); overhead nothing within 60 m and at least half the rays open past 150 m (O2); around, a
@@ -1176,20 +1191,22 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
 - Kenbu's four are original designs, authored reproducibly by `tools/env_presets.gd` (meshes from
   `tools/env_builder.gd`; it checks each one's sight line, portal, fixings, reach and openness and
   writes nothing on a problem). Each stands the player on a pier over a chasm, with a machine at
-  the lanes' end framing its own portal: Foundry (a roofless iron hall over an abyss: towers of
-  hammers slamming on the beat with gears turning on ring spins, flues rising with the bands, crane
-  bridges with trolleys on the lasers, a flywheel and governor behind, a river of iron far below;
-  the Furnace Gate's refractory lip and three machined collars receding into a throat of light, its
-  rams pressing on the beat), Orrery (deep space: five planets on lattice arms wheeling round the
-  sun's armillary cage overhead, ten masts on a 680 m hoop below with lanterns, rings and lasers,
-  band bars on the hoop, two astrolabe wheels; the Armillary Aperture's three graduated rings in
-  gimbals, rolling on ring spins and tipping on zooms, round a nebula), Nave (a cyber cathedral
-  over still water: a pointed rib vault 330 m high with light flowing along its ribs, an organ's
-  pipes rising with the bands and its bellows pumping on the beat, searchlights crossing the vault,
-  tracery wheels and hanging coronas on ring spins, the west rose behind; the Rose Iris's 24 glass
-  petals flipping in waves in tracery past the chancel arch) and Transit (a skyport over a night
-  city: shuttles running the maglev viaducts, signal gantries overhead with lamps, rings and
-  lasers, the city's towers rising with the bands; the Launch Ring's coils round a stream of
+  the lanes' end framing its own portal, each hole its own shape with a tunnel of lit frames
+  receding into it whose light runs out towards the player on the beat: Foundry (a forge
+  megastructure: steel decks flaring along a chasm of molten iron, terraced walls with furnace
+  stacks, gear wheels and pinions turning on ring spins, flues rising with the bands, crane bridges
+  with trolleys on the lasers, a flywheel and governor behind; the Crucible Gate's octagonal
+  refractory lip and an iris ring turning slowly behind it, round a throat of heat), Orrery (deep
+  space: five planets on lattice arms wheeling round the sun's armillary cage overhead, ten masts
+  on a 680 m hoop below with lanterns, rings and lasers, band bars on the hoop, two astrolabe
+  wheels; the Armillary Aperture's three graduated rings in gimbals, rolling on ring spins and
+  tipping on zooms, round a nebula), Nave (a cyber cathedral over still water: a pointed rib vault
+  330 m high with light flowing along its ribs, an organ's pipes rising with the bands and its
+  bellows pumping on the beat, searchlights crossing the vault, tracery wheels and hanging coronas
+  on ring spins, the west rose behind; the Rose Iris, a lancet arch of tracery ringed by 24 petals
+  turning on ring spins, round a veil) and Transit (a skyport over a night city: shuttles running
+  the maglev viaducts, signal gantries overhead with lamps, rings and lasers, the city's towers
+  rising with the bands; the Launch Ring, a rounded square of coils with prongs, round a stream of
   light). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
   promised view on the eye shots, `--extremes` forces every drive to both ends, `--wide` looks from
   far off to judge their scale, `--portal-meter` measures the light in the view);

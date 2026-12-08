@@ -8,7 +8,7 @@
 ## Before a preset is written it is read back as the game reads it and checked: no part may reach,
 ## anywhere in its motion, into the view down the lanes or the spaces kept clear, but for the
 ## portal's still disc far off (game/env/presets/sight_line.gd); every moving part must stay fixed to
-## what drives it at both ends of its travel (`_attach`: a rod in its sleeve, a shoe on its rail);
+## what drives it at both ends of its travel (`_attach`: a rod in its sleeve, a trolley on its rail);
 ## the space must be open (`openness`: nothing near, the sky open above, the view reaching far); and
 ## everything must lie within REACH of the player, inside the world's sky. A preset that fails is
 ## not written and the run exits 1.
@@ -20,9 +20,10 @@
 ## construction. D' below is a depth along the lanes from the guard's apex: z = 1 - D'.
 ##
 ## Every preset is vast: decks 10 m under the player's feet open into a chasm down the lanes, rows of
-## towers, masts or piers stand 40 m and more off and recede to a portal 300 m ahead, a lit throat
-## the notes seem to come out of (game/env/presets/kinds/portal.gdshader); walls stand 150 m off and
-## roofs 140 m up or more.
+## towers, masts or walls stand 40 m and more off and recede to a portal 300 m ahead, a lit throat
+## the notes seem to come out of (game/env/presets/kinds/portal.gdshader), each hole its own shape
+## (`_fit_aperture`) with a tunnel of lit frames receding into it (`_tunnel`); walls stand 150 m off
+## and roofs 140 m up or more.
 extends SceneTree
 
 const Builder = preload("res://tools/env_builder.gd")
@@ -87,6 +88,7 @@ const KEEL_Y: float = -186.0
 ## water; the chancel arch's half span, springing and rise; the organ's case; the bellows; the west
 ## rose's height; the coronas' height and their chains' reach.
 const NAVE_GATE: float = 300.0
+const NAVE_LIP: float = 6.0
 const NAVE_WALL: float = 220.0
 const VAULT_SPRING: float = 140.0
 const VAULT_RISE: float = 190.0
@@ -118,14 +120,22 @@ const TOWER_X: float = 220.0
 const TOWER_TALL: float = 170.0
 ## The Foundry's river of iron, far down in the abyss under the pier.
 const RIVER: float = -260.0
-const LIP_DEGREES: float = 29.0
-## Foundry: the towers' crowns, the flues a wall, a collar mesh's built radius, the gate's truss,
-## the rams' shoes' gap over the teeth, where the trolleys park and how far they run in.
-const TOWER_TOP: float = 150.0
+## The Foundry's chasm lips (`_deck_v` k), its furnace stacks' depths and crown, its gear wheels'
+## depths, height, radius and their pinions' ratio.
+const FOUNDRY_LIP: float = 6.0
+const FOUNDRY_STACKS: PackedFloat32Array = [60.0, 140.0, 220.0]
+const FOUNDRY_STACK_TOP: float = 150.0
+const FOUNDRY_GEARS: PackedFloat32Array = [100.0, 180.0, 260.0]
+const FOUNDRY_GEAR_Y: float = 80.0
+const FOUNDRY_GEAR_R: float = 30.0
+const FOUNDRY_GEAR_RATIO: float = 2.4
+## The lit frames of every portal's tunnel (`_tunnel`): each peaks on the beat, the nearer a fifth
+## of a beat later, so light runs out of the portal towards the player.
+const TUNNEL_CHASE: Dictionary = {"channel": "light", "source": "beat_phase", "offset": 0.5, "shape": "tri",
+	"range": [0.35, 1.0], "spread": 0.2, "flash": true, "idle": {"source": "clock", "gain": 0.5, "offset": 0.5,
+		"shape": "tri", "spread": 0.2, "range": [0.45, 0.8]}}
+## Foundry: its flues a wall, where its trolleys park and how far they run in.
 const FLUES: int = 24
-const COLLAR_REFERENCE: float = 200.0
-const GATE_TRUSS: float = 275.0
-const RAM_GAP: float = 0.6
 const TROLLEY_OUT: float = 200.0
 const TROLLEY_TRAVEL: float = 70.0
 
@@ -671,7 +681,7 @@ static func _portal_frame(depth: float) -> Dictionary:
 ## The decks: one slab from `back` (z) to depth `end` and `outer` either side, its top at DECK and
 ## its foot at `bottom`, open down the lanes in a V from depth APRON whose lips run along |x| =
 ## `slope`·D' + `k`; the V's walls drop sheer. The apron's edge lies 28° under the eye's level,
-## below the portal's lowest edge, and a slope past the lip's (tan LIP_DEGREES) keeps the side decks
+## below the portal's lowest edge, and the lips running along the guard's sides keep the side decks
 ## below the rest of it, so the portal shows whole over the chasm.
 static func _deck_v(b: Builder, material: String, k: float, outer: float, back: float, end: float,
 		bottom: float, slope: float = SightLine.SIDE) -> void:
@@ -706,64 +716,72 @@ static func _pier_deck(b: Builder, material: String, wide: float, back: float, f
 	b.box(material, _at(Vector3(0, (floor + DECK - 6.0) * 0.5, 30.0)), Vector3(30.0, DECK - 6.0 - floor, 40.0), 0.8, 0.3)
 
 
-## Two catwalk girders from the pier's tip out along |x| = `slope`·D' to depth `end`, their tops at
-## the deck's, on piers to `floor` every `bay` metres (none for 0): lines converging on the portal that never
-## hide it (with `slope` past tan LIP_DEGREES).
-static func _catwalks(b: Builder, material: String, trim: String, slope: float, end: float, floor: float,
-		bay: float) -> void:
-	for side: float in [-1.0, 1.0]:
-		var near := Vector3(slope * APRON_EDGE * side, DECK - 1.5, -APRON_EDGE)
-		var far := Vector3(slope * end * side, DECK - 1.5, _z(end))
-		b.strut(material, near, far, 3.0, 0.8, 0.5)
-		var d := bay if bay > 0.0 else end
-		while d < end:
-			var at := Vector3(slope * d * side, DECK - 3.0, _z(d))
-			b.box(trim, _at(at + Vector3(0, -1.0, 0)), Vector3(6.0, 2.0, 6.0), 1.0, 0.7)
-			b.box(material, _at(Vector3(at.x, (floor + at.y - 2.0) * 0.5, at.z)), Vector3(4.0, at.y - 2.0 - floor, 4.0), 0.8, 0.3)
-			d += bay
-
-
-## The neon lines along both catwalks' edges (`_catwalks`), dashes running one `bay` a beat
-## towards the player.
-static func _catwalk_lines(b: Builder, material: String, slope: float, end: float, bay: float) -> void:
-	for side: float in [-1.0, 1.0]:
-		for edge: float in [-1.6, 1.6]:
-			var far := Vector3(slope * end * side + edge, DECK + 0.1, _z(end))
-			var near := Vector3(slope * APRON_EDGE * side + edge, DECK + 0.1, -APRON_EDGE)
-			b.strip(material, far, near, 0.5, 0.4, bay)
-
-
 # --- Portals --------------------------------------------------------------------------------------
 
-## The radius in metres of a portal's hole at `gate` (`_portal_frame`) that the eye sees `degrees`
-## round: past LIP_DEGREES the whole of its bright lip lies outside the guard, so the portal shader
-## draws it a whole circle (game/env/presets/kinds/portal.gdshader).
-static func _lip(gate: Dictionary, degrees: float = LIP_DEGREES) -> float:
-	return tan(deg_to_rad(degrees)) * (SightLine.EYE.z - float(gate.z))
+## A portal's hole at `gate` (`_portal_frame`) of `shape` (sight_line.gd SHAPES, `aperture_radius`)
+## fitted round the guard there: its size (half width, height above and below its middle, corner)
+## grown evenly from `aspect` (the half width, heights above and below against the guard's) until
+## every edge of the guard's cross-section lies `margin` metres inside it.
+static func _fit_aperture(gate: Dictionary, shape: int, aspect: Vector3, corner: float, margin: float) -> Vector4:
+	var depth: float = float(gate.depth) + 2.0
+	var w := SightLine.SIDE * depth
+	var h := (SightLine.UP + SightLine.DOWN) * 0.5 * depth
+	var edge := PackedVector2Array()
+	for k in 16:
+		var t := float(k) / 16.0
+		edge.append_array([Vector2(lerpf(-w, w, t), h), Vector2(w, lerpf(h, -h, t)), Vector2(lerpf(w, -w, t), -h),
+			Vector2(-w, lerpf(-h, h, t))])
+	var lo := 1.0
+	var hi := 4.0
+	for step in 40:
+		var k := (lo + hi) * 0.5
+		var size := Vector4(w * aspect.x * k, h * aspect.y * k, h * aspect.z * k, corner)
+		var holds := true
+		for p in edge:
+			if p.length() + margin > SightLine.aperture_radius(shape, atan2(p.y, p.x), size):
+				holds = false
+				break
+		if holds:
+			hi = k
+		else:
+			lo = k
+	return Vector4(w * aspect.x * hi, h * aspect.y * hi, h * aspect.z * hi, corner)
 
 
-## The portal's disc at `gate`, `radius` round, in the Portal holder's row.
-func _portal_disc(gate: Dictionary, radius: float) -> void:
+## The outline of a hole of `shape` and `size` grown `grow` metres all round (its corner kept), in
+## `steps` points counter-clockwise from +X.
+static func _outline(shape: int, size: Vector4, grow: float, steps: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var grown := Vector4(size.x + grow, size.y + grow, size.z + grow, size.w)
+	for k in steps:
+		var a := TAU * float(k) / float(steps)
+		out.append(Vector2(cos(a), sin(a)) * SightLine.aperture_radius(shape, a, grown))
+	return out
+
+
+## The portal's disc at `gate` filling a hole of `shape` and `size`, in the Portal holder's row.
+func _portal_disc(gate: Dictionary, shape: int, size: Vector4) -> void:
 	_node(null, "Throat", _at(gate.centre), _mesh("Throat", func(b: Builder) -> void:
-		b.disc("PortalGlow", Transform3D.IDENTITY, radius, 128, 12)))
+		b.fill("PortalGlow", Transform3D.IDENTITY, _outline(shape, size, 0.0, 128), 12)))
 
 
-## The collars: `count` machined rings from mesh `mesh` (built round `reference` metres) standing
-## before the hole, the first `first` degrees round as the eye sees it at depth D' `depth`, each
-## next `step` metres nearer and `widen` degrees wider, so they recede in a funnel to the lip.
-## Named `<prefix>_1`.. from the hole out. Returns their [z, radius] each.
-func _portal_collars(gate: Dictionary, prefix: String, mesh: Mesh, reference: float, count: int,
-		depth: float, step: float, first: float, widen: float) -> Array:
+## The throat's tunnel: `count` frames of the hole's outline standing before it, the first at the
+## hole and each next `step` metres nearer and `widen` of its size wider, so they recede to the lip
+## as a tunnel; each a dark band `width` metres wide with a lit edge (`edge` material) round its hole.
+## Named `<prefix>_1`.. from the hole out, for their lights to run out towards the player. Returns
+## each frame's [z, grown size].
+func _tunnel(gate: Dictionary, prefix: String, shape: int, size: Vector4, count: int, step: float,
+		widen: float, width: float, body: String, edge: String) -> Array:
 	var out: Array = []
 	var centre: Vector3 = gate.centre
+	var frame := _mesh(prefix, func(b: Builder) -> void:
+		b.band(edge, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.6)), _outline(shape, size, 0.0, 128), _outline(shape, size, 1.6, 128), 1.2, 1.0, 1.0)
+		b.band(body, Transform3D.IDENTITY, _outline(shape, size, 1.6, 128), _outline(shape, size, width, 128), 3.0, 1.0, 0.6))
 	for k in count:
-		var d := depth - step * float(k)
-		var z := _z(d)
-		var radius := tan(deg_to_rad(first + widen * float(k))) * (SightLine.EYE.z - z)
-		var size := radius / reference
-		_node(null, "%s_%d" % [prefix, k + 1], Transform3D(Basis.from_scale(Vector3(size, size, size)),
-			Vector3(centre.x, centre.y, z)), mesh)
-		out.append([z, radius])
+		var z := float(gate.z) + step * float(k)
+		var scale := 1.0 + widen * float(k)
+		_node(null, "%s_%d" % [prefix, k + 1], Transform3D(Basis.from_scale(Vector3(scale, scale, 1.0)), Vector3(centre.x, centre.y, z)), frame)
+		out.append([z, Vector4(size.x * scale, size.y * scale, size.z * scale, size.w)])
 	return out
 
 
@@ -776,26 +794,26 @@ func _portal_corona(gate: Dictionary, inner: float, outer: float, back: float) -
 
 # --- Foundry --------------------------------------------------------------------------------------
 
-## The Crucible: a forge hall 420 m wide and 490 m long whose roof is open down its middle. The
-## player stands on its pouring deck at the head of a chasm with a molten river 130 m down; four
-## blast-furnace towers a side recede along the chasm to the Crucible Gate 320 m ahead, a throat of
-## slow heat in a lip of glowing refractory and a funnel of three toothed collars turning against
-## each other, whose rams clamp their brake shoes on the beat. Each tower's drop hammer lands on the
-## beat and its spur gear turns on ring spins; gantry bridges cross 200 m overhead with ladles that
-## pour on the back lights; flues of embers rise with the music's bands on the walls' first terrace;
-## an engine's flywheel turns behind.
+## The Crucible: a forge hall 500 m wide and 490 m long whose roof is open down its middle. The
+## player stands at the head of a pour chasm with a molten river 260 m down; dark steel decks flare
+## away from it on both sides to terraced walls 250 m off, the decks' lit lips running down to the
+## Crucible Gate 320 m ahead: an octagonal throat of slow heat whose lit frames recede into it, its
+## light running out of it on the beat, a machined ring turning slowly behind. Furnace stacks stand
+## in the walls with their mouths glowing and lasers on their crowns; great gear wheels turn on the
+## walls with the ring spins; gantry bridges cross 200 m overhead with ladles that pour on the back
+## lights; flues of embers rise with the music's bands on the walls' first terrace; an engine's
+## flywheel turns behind.
 func _foundry() -> Dictionary:
 	_begin()
 	var gate := _portal_frame(GATE_DEPTH)
-	var lip := _lip(gate)
+	var shape := SightLine.SHAPES.find("octagon")
+	var hole := _fit_aperture(gate, shape, Vector3(1.0, 1.0, 1.0), 0.4, 4.0)
 	var wall := 250.0
 	var outer := 275.0
 	var floor := -200.0
 	var hall_end := _z(285.0)
-	var towers := _foundry_towers()
 	_node(null, "Hall", Transform3D.IDENTITY, _mesh("Hall", func(b: Builder) -> void:
-		_pier_deck(b, "Deck", 60.0, 200.0, floor)
-		_catwalks(b, "Deck", "Trim", CHASM_SLOPE, 300.0, floor, 60.0)
+		_deck_v(b, "Deck", FOUNDRY_LIP, wall, 200.0, GATE_DEPTH - 12.0, floor, CHASM_SLOPE)
 		for side: float in [-1.0, 1.0]:
 			# The walls rise in terraces from the hall's floor, each with its gallery's lip.
 			for tier: Array in [[wall, floor, 50.0], [wall + 8.0, 50.0, 120.0], [wall + 16.0, 120.0, 190.0]]:
@@ -807,7 +825,7 @@ func _foundry() -> Dictionary:
 				b.box("Trim", _at(Vector3((x0 + 1.0) * side, hi - 0.8, (200.0 + hall_end) * 0.5)), Vector3(2.4, 1.6, 200.0 - hall_end), 1.0, 0.7)
 			var z := 180.0
 			while z >= hall_end + 10.0:
-				# Buttresses up the terraces and the roof's cantilevered trusses above them.
+				# Pilasters up the terraces and the roof's cantilevered trusses above them.
 				b.box("Trim", _at(Vector3((wall - 3.0) * side, (floor + 50.0) * 0.5, z)), Vector3(6.0, 50.0 - floor, 8.0), 0.9, 0.4)
 				b.box("Trim", _at(Vector3((wall + 6.0) * side, 85.0, z)), Vector3(4.0, 70.0, 5.0), 0.9, 0.5)
 				b.box("Trim", _at(Vector3((wall + 14.0) * side, 155.0, z)), Vector3(4.0, 70.0, 5.0), 0.9, 0.5)
@@ -820,12 +838,10 @@ func _foundry() -> Dictionary:
 					b.strut("Trim", root.lerp(Vector3(170.0 * side, 200.0, z), float(k) / 5.0),
 						top.lerp(tip, float(k + 1) / 5.0 * 0.8), 1.4)
 				z -= 40.0
-			# The roof's edge beams over the open middle, end to end.
 			b.box("Trim", _at(Vector3(140.0 * side, 206.0, (200.0 + hall_end) * 0.5)), Vector3(4.0, 4.0, 200.0 - hall_end), 1.0, 0.7)
-			# The bridges' rails on the top terrace's cornice, stops at both ends.
 			_rail(b, "Trim", Vector3((wall + 18.0) * side, 191.0, 190.0), Vector3((wall + 18.0) * side, 191.0, hall_end + 6.0), 2.0)
 			# The hall's end: a pylon at each wall's end, where the gate's struts take hold.
-			b.box("Plate", _at(Vector3((wall + 12.0) * side, (-180.0 + 180.0) * 0.5, hall_end - 6.0)), Vector3(26.0, 360.0, 12.0), 0.95, 0.4)
+			b.box("Plate", _at(Vector3((wall + 12.0) * side, 0.0, hall_end - 6.0)), Vector3(26.0, 360.0, 12.0), 0.95, 0.4)
 			b.box("Trim", _at(Vector3((wall + 12.0) * side, 181.5, hall_end - 6.0)), Vector3(28.0, 3.0, 14.0), 1.0, 0.7)
 			# Flue tubes on the first terrace, capped at both ends.
 			for k in FLUES:
@@ -834,76 +850,80 @@ func _foundry() -> Dictionary:
 				b.tube("Glass", foot, foot + Vector3(0, 30.0, 0), 2.5, 10)
 				b.tube("Trim", foot, foot + Vector3(0, 1.5, 0), 3.2, 10)
 				b.tube("Trim", foot + Vector3(0, 29.0, 0), foot + Vector3(0, 30.5, 0), 3.2, 10, 1.0)
+			# Furnace stacks standing out of the wall, and the gear wheels' bearings and motors.
+			for depth: float in FOUNDRY_STACKS:
+				_foundry_stack(b, _z(depth), side, wall, floor)
+			for depth: float in FOUNDRY_GEARS:
+				var gz := _z(depth)
+				var py := FOUNDRY_GEAR_Y + FOUNDRY_GEAR_R + 13.0
+				b.tube("Trim", Vector3((wall - 8.0) * side, FOUNDRY_GEAR_Y, gz), Vector3((wall + 9.0) * side, FOUNDRY_GEAR_Y, gz), 3.0, 12)
+				b.box("Trim", _at(Vector3((wall + 7.0) * side, FOUNDRY_GEAR_Y, gz)), Vector3(4.0, 12.0, 12.0), 1.0, 0.6)
+				b.box("Plate", _at(Vector3((wall + 10.0) * side, py, gz)), Vector3(18.0, 14.0, 14.0), 1.0, 0.6)
+				b.tube("Trim", Vector3((wall - 8.0) * side, py, gz), Vector3(wall * side, py, gz), 1.6, 10)
 		b.box("Plate", _at(Vector3(0.0, (floor + 190.0) * 0.5, 206.0)), Vector3(outer * 2.0, 190.0 - floor, 12.0), 0.85, 0.45)
 		# The flywheel's bearing pedestals and the governor's column behind the player.
 		for x: float in [-7.0, 7.0]:
 			b.box("Plate", _at(Vector3(x, (DECK + 40.0) * 0.5, 150.0)), Vector3(3.0, 40.0 - DECK, 10.0), 0.9, 0.5)
 			b.tube("Trim", Vector3(x * 0.8, 40.0, 150.0), Vector3(x * 1.25, 40.0, 150.0), 3.0, 14)
-		b.tube("Plate", Vector3(36.0, DECK, 140.0), Vector3(36.0, 22.0, 140.0), 1.2, 10)
-		for at: Array in towers:
-			_foundry_tower(b, at[0], at[1], floor))
-	)
+		b.tube("Plate", Vector3(36.0, DECK, 140.0), Vector3(36.0, 22.0, 140.0), 1.2, 10)))
 	_node(null, "Lines", Transform3D.IDENTITY, _mesh("Lines", func(b: Builder) -> void:
-		_catwalk_lines(b, "Neon", CHASM_SLOPE, 300.0, 40.0)
+		_lip_lines(b, "Neon", FOUNDRY_LIP, GATE_DEPTH - 12.0, 40.0, 30.0, CHASM_SLOPE)
+		# Seams in the decks flaring out beside the lips, flush with them.
 		for side: float in [-1.0, 1.0]:
+			for k: float in [40.0, 90.0]:
+				var far := Vector3(minf(CHASM_SLOPE * (GATE_DEPTH - 12.0) + FOUNDRY_LIP + k, wall - 4.0) * side, DECK + 0.05, _z(GATE_DEPTH - 12.0))
+				var near := Vector3((CHASM_SLOPE * APRON + FOUNDRY_LIP + k) * side, DECK + 0.05, _z(APRON))
+				b.strip("Neon", far, near, 0.6, 0.1, 40.0)
 			for edge: Vector2 in [Vector2(wall - 0.4, 50.4), Vector2(wall + 7.6, 120.4), Vector2(wall + 15.6, 190.4)]:
 				b.strip("Neon", Vector3(edge.x * side, edge.y, hall_end), Vector3(edge.x * side, edge.y, 190.0), 0.9, 0.7, 40.0)
 			b.strip("Neon", Vector3(140.0 * side, 203.6, hall_end), Vector3(140.0 * side, 203.6, 190.0), 1.6, 0.8, 40.0)))
 	_node(null, "Furnaces", Transform3D.IDENTITY, _mesh("Furnaces", func(b: Builder) -> void:
 		for side: float in [-1.0, 1.0]:
+			for depth: float in FOUNDRY_STACKS:
+				# Each stack's furnace mouths, glowing towards the lanes.
+				var z := _z(depth)
+				for y: float in [8.0, 62.0, 116.0]:
+					b.box("Lamp", _at(Vector3((wall - 20.2) * side, y, z)), Vector3(0.6, 16.0, 10.0), 1.0, 0.6)
 			var z := 176.0
 			while z >= hall_end + 8.0:
 				b.box("Lamp", _at(Vector3((wall + 7.7) * side, 85.0, z)), Vector3(0.6, 40.0, 3.0), 1.0, 0.6)
 				b.box("Lamp", _at(Vector3((wall + 15.7) * side, 155.0, z + 10.0)), Vector3(0.6, 40.0, 3.0), 1.0, 0.6)
 				z -= 20.0))
 	_node(null, "River", Transform3D.IDENTITY, _mesh("River", func(b: Builder) -> void:
-		b.strip("Molten", Vector3(0.0, RIVER, _z(120.0)), Vector3(0.0, RIVER, 190.0), 30.0, 0.4, 60.0)))
-	var hammer := _mesh("Hammer", func(b: Builder) -> void:
-		b.box("Trim", _at(Vector3(0, 3.0, 0)), Vector3(6.0, 6.0, 8.0), 1.0, 0.6)
-		for z: float in [-4.6, 4.6]:
-			b.box("Trim", _at(Vector3(0, 3.0, z)), Vector3(2.0, 4.0, 1.4), 1.0, 0.7)
-		_rod(b, "Trim", Vector3(0, 6.0, 0), Vector3(0, 34.0, 0), 1.0, Vector3.RIGHT))
-	# The billet on the anvil, and lamps up the tower's two corners facing the lanes.
-	var billet := _mesh("Billet", func(b: Builder) -> void:
-		b.box("Lamp", _at(Vector3(0, 0.6, 0)), Vector3(4.0, 1.2, 3.0), 1.0, 0.8)
-		var foot := DECK - (DECK + 7.4)
-		var top := TOWER_TOP - (DECK + 7.4)
-		for z: float in [-9.3, 9.3]:
-			b.box("Lamp", _at(Vector3(6.3, (foot + top) * 0.5, z)), Vector3(0.7, top - foot, 0.7), 1.0, 1.0))
+		b.strip("Molten", Vector3(0.0, RIVER, _z(GATE_DEPTH - 12.0)), Vector3(0.0, RIVER, 190.0), 30.0, 0.4, 60.0)))
 	var gear := _mesh("Gear", func(b: Builder) -> void:
 		var axis := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
-		b.gear("Trim", axis, 60, 9.6, 11.3, 12.3, 2.0)
-		for k in 6:
-			var a := TAU * float(k) / 6.0
-			b.strut("Plate", Vector3(0, cos(a), sin(a)) * 2.0, Vector3(0, cos(a), sin(a)) * 9.8, 1.0)
-		b.tube("Trim", Vector3(-1.4, 0, 0), Vector3(1.4, 0, 0), 2.2, 12))
+		var r := FOUNDRY_GEAR_R
+		b.gear("Trim", axis, 96, r - 3.0, r - 0.6, r + 1.4, 3.0)
+		b.thick_ring("Trim", axis, r * 0.32, r * 0.4, 2.4, 64)
+		for k in 8:
+			var a := TAU * float(k) / 8.0
+			b.strut("Trim", Vector3(0, cos(a), sin(a)) * 3.0, Vector3(0, cos(a), sin(a)) * (r - 2.6), 1.6)
+		b.tube("Trim", Vector3(-1.6, 0, 0), Vector3(1.6, 0, 0), 3.0, 12)
+		# Its lamps: a lit ring on its face towards the lanes, and beads between the spokes.
+		b.thick_ring("Lamp", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-1.7, 0, 0)), r - 5.2, r - 3.6, 0.4, 96)
+		b.thick_ring("Lamp", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-1.4, 0, 0)), r * 0.4, r * 0.43, 0.4, 48))
 	var pinion := _mesh("Pinion", func(b: Builder) -> void:
-		b.gear("Trim", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO), 20, 0.9, 3.4, 4.3, 2.0)
-		b.tube("Trim", Vector3(-1.4, 0, 0), Vector3(1.4, 0, 0), 1.2, 10))
+		b.gear("Trim", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO), 32, 1.2, 11.4, 13.4, 3.0)
+		b.tube("Trim", Vector3(-1.6, 0, 0), Vector3(1.6, 0, 0), 1.6, 10))
 	var flue := _mesh("Flue", func(b: Builder) -> void:
 		b.tube("Lamp", Vector3(0, 1.0, 0), Vector3(0, 27.0, 0), 1.6, 8))
 	var laser := _mesh("Laser", func(b: Builder) -> void:
 		b.beam("Ray", Transform3D.IDENTITY, 200.0, 2.0))
-	for at: Array in towers:
-		var depth: float = at[0]
-		var side: float = at[1]
-		var name := "%s%d" % ["L" if side < 0.0 else "R", int(depth)]
-		var turn := Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI)
-		var z := _z(depth)
-		var inner := _foundry_inner(depth)
-		var xh := inner - 6.0
-		var anvil := DECK + 8.0
-		_node(null, "Hammer_" + name, _at(Vector3(xh * side, anvil, z), turn), hammer)
-		_attach("Hammer_" + name, Vector3(0, 33.7, 0), "Hall", AABB(Vector3(xh * side - 1.3, 20.0, z - 1.3), Vector3(2.6, 26.0, 2.6)))
-		for sz: float in [-4.6, 4.6]:
-			_attach("Hammer_" + name, Vector3(0, 3.0, sz), "Hall", AABB(Vector3(xh * side - 1.5, anvil - 1.5, z - 6.0), Vector3(3.0, 22.0 - anvil, 12.0)))
-		_node(null, "Billet_" + name, _at(Vector3(xh * side, anvil - 0.6, z), turn), billet)
-		_node(null, "Gear_" + name, _at(Vector3((inner - 2.0) * side, 70.0, z), turn), gear)
-		_node(null, "Pinion_" + name, _at(Vector3((inner - 2.0) * side, 86.0, z), turn), pinion)
-		var crown := Vector3((inner + 9.0) * side, TOWER_TOP + 3.5, z)
-		_node(null, "Laser_%sa" % name, _at(crown + Vector3(-6.0 * side, 0, -6.0), _facing(Vector3(0.55 * side, 1.0, -0.35))), laser)
-		_node(null, "Laser_%sb" % name, _at(crown + Vector3(6.0 * side, 0, 6.0), _facing(Vector3(0.75 * side, 1.0, 0.25))), laser)
 	for side: float in [-1.0, 1.0]:
+		var turn := Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI)
+		for depth: float in FOUNDRY_GEARS:
+			var name := "%s%d" % ["L" if side < 0.0 else "R", int(depth)]
+			var gz := _z(depth)
+			var gx := (wall - 10.0) * side
+			_node(null, "Gear_" + name, _at(Vector3(gx, FOUNDRY_GEAR_Y, gz), turn), gear)
+			_attach("Gear_" + name, Vector3.ZERO, "Hall", AABB(Vector3(gx - 3.0, FOUNDRY_GEAR_Y - 3.0, gz - 3.0), Vector3(6.0, 6.0, 6.0)))
+			_node(null, "Pinion_" + name, _at(Vector3(gx, FOUNDRY_GEAR_Y + FOUNDRY_GEAR_R + 13.0, gz), turn), pinion)
+		for depth: float in FOUNDRY_STACKS:
+			var name := "%s%d" % ["L" if side < 0.0 else "R", int(depth)]
+			var crown := Vector3((wall - 10.0) * side, FOUNDRY_STACK_TOP + 2.0, _z(depth))
+			_node(null, "Laser_%sa" % name, _at(crown + Vector3(0, 0, -6.0), _facing(Vector3(0.55 * side, 1.0, -0.35))), laser)
+			_node(null, "Laser_%sb" % name, _at(crown + Vector3(0, 0, 6.0), _facing(Vector3(0.75 * side, 1.0, 0.25))), laser)
 		for k in FLUES:
 			var fz := lerpf(170.0, hall_end + 20.0, float(k) / float(FLUES - 1))
 			var name := "Flue_%s%02d" % ["L" if side < 0.0 else "R", k]
@@ -912,27 +932,27 @@ func _foundry() -> Dictionary:
 			_attach(name, Vector3(0, 1.0, 0), "Hall", AABB(Vector3(fx - 2.5, 24.0, fz - 2.5), Vector3(5.0, 56.0, 5.0)))
 	_foundry_bridges(wall + 18.0, hall_end)
 	_foundry_engine()
-	_foundry_gate(gate, lip, wall, hall_end)
+	_foundry_gate(gate, shape, hole, wall, hall_end)
 	var sidecar := {
 		"format": 1, "name": "Foundry", "author": "Kenbu",
-		"about": "A forge megastructure: towers' hammers land on the beat along a chasm of molten iron to the Crucible Gate.",
+		"about": "A forge megastructure: steel decks flare along a chasm of molten iron to the Crucible Gate, its heat running out to you on the beat.",
 		"scene": "scene.glb", "preview": "preview.png", "keep": ["aurora"], "focal_size": 90.0,
-		"atmosphere": {"background": "#120a08", "zenith": "#040203", "haze": "#21150f", "fog": [80.0, 650.0],
+		"atmosphere": {"background": "#0e0b0c", "zenith": "#030305", "haze": "#1e1414", "fog": [80.0, 650.0],
 			"floor": false, "clear_cone": true},
-		"portal": {"style": 0, "light": {"core": 4, "rim": 1}, "flow": "bar", "swirl": 1.0},
+		"portal": {"style": 0, "shape": "octagon", "corner": hole.w, "light": {"core": 4, "rim": 1}, "flow": "bar", "swirl": 1.0},
 		"materials": {
-			"Deck": {"kind": "body", "tone": "#0d0a09", "rim_color": "#3a2418", "rim": 0.08, "spill": 0.02, "portal_glow": 0.6},
-			"Plate": {"kind": "body", "tone": "#17120f", "rim_color": "#6a4430", "rim": 0.3, "spill": 0.05, "portal_glow": 0.4},
-			"Trim": {"kind": "body", "tone": "#2b231e", "rim_color": "#b07040", "rim": 0.5, "spill": 0.14, "portal_glow": 0.5},
-			"Gate": {"kind": "body", "tone": "#241b16", "rim_color": "#e09050", "rim": 0.55, "spill": 0.2, "portal_glow": 1.0},
-			"Glass": {"kind": "body", "tone": "#141012", "rim_color": "#e09060", "rim": 0.7, "spill": 0.3},
-			"Neon": {"kind": "light", "gain": 2.4, "rest": "#140a06", "fog_end": 700.0, "flow": 0.75, "flow_duty": 0.4},
+			"Deck": {"kind": "body", "tone": "#0b0c10", "rim_color": "#3a3038", "rim": 0.12, "spill": 0.02, "portal_glow": 0.7},
+			"Plate": {"kind": "body", "tone": "#13151b", "rim_color": "#6a5048", "rim": 0.3, "spill": 0.05, "portal_glow": 0.4},
+			"Trim": {"kind": "body", "tone": "#22252d", "rim_color": "#c08458", "rim": 0.5, "spill": 0.16, "portal_glow": 0.5},
+			"Gate": {"kind": "body", "tone": "#1b1d24", "rim_color": "#e09a60", "rim": 0.55, "spill": 0.2, "portal_glow": 1.0},
+			"Glass": {"kind": "body", "tone": "#141218", "rim_color": "#e09060", "rim": 0.7, "spill": 0.3},
+			"Neon": {"kind": "light", "gain": 2.4, "rest": "#120a08", "fog_end": 700.0, "flow": 0.75, "flow_duty": 0.4},
 			"Molten": {"kind": "light", "gain": 0.7, "rest": "#2a0e04", "fog_end": 900.0, "flow": 0.3, "flow_duty": 0.6},
 			"Lamp": {"kind": "light", "gain": 1.6, "rest": "#120906", "fog_end": 650.0},
-			"Refractory": {"kind": "light", "gain": 1.6, "rest": "#3a1606", "fog_end": 900.0},
-			"Edge": {"kind": "light", "gain": 1.4, "rest": "#2a1006", "fog_end": 900.0},
+			"Refractory": {"kind": "light", "gain": 1.5, "rest": "#3a1606", "fog_end": 900.0},
+			"Edge": {"kind": "light", "gain": 1.3, "rest": "#2a1006", "fog_end": 900.0},
 			"Ray": {"kind": "beam", "gain": 0.35, "taper": 1.2, "fog_end": 600.0},
-			"Haze": {"kind": "glow", "gain": 0.22, "billboard": 0.0, "fog_end": 900.0},
+			"Haze": {"kind": "glow", "gain": 0.2, "billboard": 0.0, "fog_end": 900.0},
 			"PortalGlow": {"kind": "portal"},
 		},
 		"parts": [
@@ -944,18 +964,12 @@ func _foundry() -> Dictionary:
 			{"nodes": "River", "part": "Strips", "light": {"type": 4, "ids": "group"},
 				"drives": [{"channel": "light", "source": "bass", "range": [0.85, 1.0], "flash": true}]},
 			{"nodes": "Bridge_*", "part": "Strips", "light": {"type": 4, "order": "near"}},
-			{"nodes": "Hammer_*", "part": "Decor",
-				"drives": [{"channel": "translate", "axis": [0, 1, 0], "source": "beat_slam", "bar_accent": 1.0,
-					"range": [0.6, 14.0], "spread": 0.0,
-					"idle": {"source": "clock", "gain": 0.125, "shape": "sin", "spread": 0.08, "range": [12.0, 13.0]}}]},
-			{"nodes": "Billet_*", "part": "ShardsLeft|ShardsRight", "light": {"type": [6, 7], "order": "near"},
-				"drives": [{"channel": "light", "source": "treble", "range": [0.9, 1.1], "flash": true}]},
-			{"nodes": "Gear_*", "part": "SmallRings", "rings": true,
-				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "ring:spin", "gain": 0.6, "ratio": "alternate",
-					"max_rate": 30.0, "spring": 0.5, "idle": {"source": "clock", "gain": 3.0, "ratio": "alternate"}}]},
+			{"nodes": "Gear_*", "part": "ShardsLeft|ShardsRight", "rings": true, "light": {"type": [6, 7], "order": "near"},
+				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "ring:spin", "gain": 0.35, "ratio": "alternate",
+					"max_rate": 18.0, "spring": 0.6, "idle": {"source": "clock", "gain": 2.5, "ratio": "alternate"}}]},
 			{"nodes": "Pinion_*", "part": "SmallRings", "rings": true,
-				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "ring:spin", "gain": -1.8, "ratio": "alternate",
-					"max_rate": 90.0, "spring": 0.5, "idle": {"source": "clock", "gain": -9.0, "ratio": "alternate"}}]},
+				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "ring:spin", "gain": -0.35 * FOUNDRY_GEAR_RATIO, "ratio": "alternate",
+					"max_rate": 18.0 * FOUNDRY_GEAR_RATIO, "spring": 0.6, "idle": {"source": "clock", "gain": -2.5 * FOUNDRY_GEAR_RATIO, "ratio": "alternate"}}]},
 			{"nodes": "Laser_*", "part": "BladesLeft|BladesRight", "light": {"type": [2, 3], "order": "near"},
 				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "laser", "gain": 0.0028, "shape": "sin",
 					"range": [-20.0, 20.0], "spring": 0.25, "max_rate": 45.0,
@@ -971,22 +985,12 @@ func _foundry() -> Dictionary:
 			{"nodes": "Governor", "part": "SmallRings",
 				"drives": [{"channel": "rotate", "axis": [0, 1, 0], "source": "clock", "gain": 40.0,
 					"idle": {"source": "clock", "gain": 20.0}}]},
-			{"nodes": "Lip", "part": "Halo", "rings": true,
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.2, "max_rate": 10.0,
-					"spring": 0.5, "idle": {"source": "clock", "gain": 1.5}}]},
-			{"nodes": "LipSeg_*", "part": "Halo", "light": {"type": 1}},
-			{"nodes": "Collar_1", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.3,
-					"max_rate": 8.0, "spring": 0.7, "idle": {"source": "clock", "gain": 1.0}}]},
-			{"nodes": "Collar_2", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": -0.5,
-					"max_rate": 12.0, "spring": 0.7, "idle": {"source": "clock", "gain": -1.6}}]},
-			{"nodes": "Collar_3", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.8,
-					"max_rate": 16.0, "spring": 0.7, "idle": {"source": "clock", "gain": 2.4}}]},
-			{"nodes": "Shoe_*", "part": "Decor",
-				"drives": [{"channel": "translate", "axis": [0, -1, 0], "source": "beat_slam", "bar_accent": 1.0,
-					"range": [0.0, 5.0], "idle": {"source": "clock", "gain": 0.1, "shape": "sin", "spread": 0.17, "range": [0.0, 1.0]}}]},
+			{"nodes": "Lip", "part": "Halo", "light": {"type": 1, "ids": "group"}},
+			{"nodes": "Tunnel_*", "part": "Halo", "light": {"type": 1, "ids": "group"},
+				"drives": [TUNNEL_CHASE]},
+			{"nodes": "Iris", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
+				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.08, "max_rate": 3.0,
+					"spring": 1.0, "idle": {"source": "clock", "gain": 0.8}}]},
 			{"nodes": "Corona", "part": "Halo", "light": {"type": 1, "ids": "group"}},
 		],
 	}
@@ -998,52 +1002,23 @@ func _foundry() -> Dictionary:
 	return {"root": _root, "sidecar": sidecar}
 
 
-## Where the furnace towers stand: [D', side], three a side.
-static func _foundry_towers() -> Array:
-	var out: Array = []
-	for depth: float in [80.0, 160.0, 240.0]:
-		for side: float in [-1.0, 1.0]:
-			out.append([depth, side])
-	return out
-
-
-## The |x| of a furnace tower's face to the lanes at depth D'.
-static func _foundry_inner(depth: float) -> float:
-	return CHASM_SLOPE * depth + 50.0
-
-
-## A blast-furnace tower beside the chasm at depth D' (into the hall's mesh): its riveted stack from
-## the deck to its crown platform, banded, with a bustle main; on its face to the lanes the drop
-## hammer's sleeve on its bracket, the guide rails from the anvil to a crossbeam, the anvil, and the
-## spur gear's axle and the pinion's motor.
-static func _foundry_tower(b: Builder, depth: float, side: float, floor: float) -> void:
-	var z := _z(depth)
-	var inner := _foundry_inner(depth)
-	var x := (inner + 9.0) * side
-	b.box("Plate", _at(Vector3(x, (floor + TOWER_TOP) * 0.5, z)), Vector3(18.0, TOWER_TOP - floor, 18.0), 0.95, 0.4)
-	for y: float in [-120.0, -80.0, -40.0]:
-		b.box("Trim", _at(Vector3(x, y, z)), Vector3(19.0, 1.4, 19.0), 1.0, 0.7)
-	for y: float in [20.0, 50.0, 80.0, 110.0, 135.0]:
-		b.box("Trim", _at(Vector3(x, y, z)), Vector3(19.0, 1.4, 19.0), 1.0, 0.7)
-	b.box("Trim", _at(Vector3(x, 100.0, z)), Vector3(23.0, 3.0, 23.0), 1.0, 0.6)
-	b.box("Trim", _at(Vector3(x, TOWER_TOP + 1.5, z)), Vector3(26.0, 3.0, 26.0), 1.0, 0.7)
-	b.box("Plate", _at(Vector3(x, TOWER_TOP + 10.0, z)), Vector3(9.0, 14.0, 9.0), 1.0, 0.6)
-	b.tube("Trim", Vector3(x, TOWER_TOP + 17.0, z), Vector3(x, TOWER_TOP + 30.0, z), 2.5, 12)
-	b.tube("Trim", Vector3(x, TOWER_TOP + 30.0, z), Vector3(x, TOWER_TOP + 31.5, z), 3.4, 12)
-	var xh := (inner - 6.0) * side
-	var anvil := DECK + 8.0
-	_sleeve(b, "Trim", Vector3(xh, 20.0, z), Vector3(xh, 46.0, z), 1.6)
-	b.box("Plate", _at(Vector3((inner - 3.0) * side, 47.5, z)), Vector3(7.0, 3.0, 4.0), 1.0, 0.6)
-	b.box("Plate", _at(Vector3(xh, anvil * 0.5 + DECK * 0.5, z)), Vector3(10.0, 8.0, 12.0), 0.9, 0.5)
-	b.box("Plate", _at(Vector3((xh + x) * 0.5, DECK - 3.0, z)), Vector3(absf(x - xh) + 4.0, 6.0, 14.0), 0.9, 0.5)
-	b.strut("Plate", Vector3(xh, DECK - 6.0, z), Vector3(x - 8.0 * side, DECK - 40.0, z), 2.4)
-	for sz: float in [-6.0, 6.0]:
-		b.box("Trim", _at(Vector3(xh, (anvil + 22.0) * 0.5, z + sz)), Vector3(1.6, 22.0 - anvil, 1.6), 1.0, 0.7)
-	b.box("Trim", _at(Vector3((xh + inner * side) * 0.5, 22.6, z)), Vector3(7.5, 1.4, 14.0), 1.0, 0.7)
-	b.tube("Trim", Vector3((inner - 1.0) * side, 70.0, z), Vector3(inner * side, 70.0, z), 1.0, 10)
-	b.box("Plate", _at(Vector3((inner + 0.5) * side, 70.0, z)), Vector3(1.6, 6.0, 6.0), 1.0, 0.6)
-	b.box("Plate", _at(Vector3((inner + 1.0) * side, 86.0, z)), Vector3(3.0, 7.0, 7.0), 1.0, 0.6)
-	b.tube("Trim", Vector3((inner - 1.0) * side, 86.0, z), Vector3((inner - 0.5) * side, 86.0, z), 0.8, 8)
+## A furnace stack standing out of the wall at |x| `wall` on `side` at `z` (into the hall's mesh):
+## its riveted square shaft from the hall's floor to its crown platform, banded, the frames of its
+## three furnace mouths facing the lanes, and its chimney capped above the crown.
+static func _foundry_stack(b: Builder, z: float, side: float, wall: float, floor: float) -> void:
+	var x := wall * side
+	var top := FOUNDRY_STACK_TOP
+	b.box("Plate", _at(Vector3(x, (floor + top) * 0.5, z)), Vector3(40.0, top - floor, 20.0), 0.95, 0.4)
+	for y: float in [-120.0, -60.0, 0.0, 35.0, 89.0, 143.0]:
+		b.box("Trim", _at(Vector3(x, y, z)), Vector3(41.0, 1.6, 21.0), 1.0, 0.7)
+	for y: float in [8.0, 62.0, 116.0]:
+		b.box("Trim", _at(Vector3((wall - 20.4) * side, y + 9.0, z)), Vector3(1.2, 2.0, 13.0), 1.0, 0.7)
+		b.box("Trim", _at(Vector3((wall - 20.4) * side, y - 9.0, z)), Vector3(1.2, 2.0, 13.0), 1.0, 0.7)
+		for dz: float in [-6.0, 6.0]:
+			b.box("Trim", _at(Vector3((wall - 20.4) * side, y, z + dz)), Vector3(1.2, 20.0, 1.6), 1.0, 0.7)
+	b.box("Trim", _at(Vector3(x, top + 1.5, z)), Vector3(44.0, 3.0, 26.0), 1.0, 0.7)
+	b.tube("Plate", Vector3(x + 6.0 * side, top + 3.0, z), Vector3(x + 6.0 * side, top + 34.0, z), 5.0, 14)
+	b.tube("Trim", Vector3(x + 6.0 * side, top + 34.0, z), Vector3(x + 6.0 * side, top + 36.0, z), 6.4, 14, 1.0)
 
 
 ## Two gantry bridges across the hall's top on the cornices' rails at |x| `rail`, their lamps under
@@ -1099,84 +1074,54 @@ func _foundry_engine() -> void:
 	_attach("Governor", Vector3.ZERO, "Hall", AABB(Vector3(35.0, 21.0, 139.0), Vector3(2.0, 2.0, 2.0)))
 
 
-## The Crucible Gate around the throat (`lip` metres round): a lip of 24 refractory segments turning
-## on ring spins inside a flanged band bolted to a hexagonal truss, which struts hold to the hall's
-## end pylons and piers to the chasm's floor; before it a funnel of three toothed collars turning
-## against each other, their inner edges lit; six rams on the truss clamp brake shoes on the
-## outermost collar's teeth on the beat; behind, the heat's corona in the haze.
-func _foundry_gate(gate: Dictionary, lip: float, wall: float, hall_end: float) -> void:
+## The Crucible Gate round the throat (`hole`, an octagon): a lip of glowing refractory, four
+## frames of the octagon receding into it with lit edges whose light runs out of it on the beat, a
+## dark steel frame bolted round them at its corners, struts from its corners to the hall's end
+## pylons and piers down into the chasm; behind it a machined ring turning slowly on rollers, its
+## lamps showing past the frame's cut corners; and the heat's corona in the haze.
+func _foundry_gate(gate: Dictionary, shape: int, hole: Vector4, wall: float, hall_end: float) -> void:
 	var centre: Vector3 = gate.centre
-	_portal_disc(gate, lip + 0.5)
-	var collar := _mesh("Collar", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D.IDENTITY, COLLAR_REFERENCE + 0.8, COLLAR_REFERENCE + 15.0, 6.0, 192)
-		b.gear("Gate", Transform3D.IDENTITY, 144, COLLAR_REFERENCE + 14.0, COLLAR_REFERENCE + 15.0, COLLAR_REFERENCE + 17.5, 4.0)
-		b.thick_ring("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, 3.2)), COLLAR_REFERENCE + 4.0, COLLAR_REFERENCE + 5.0, 0.6, 192)
-		b.thick_ring("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, 3.2)), COLLAR_REFERENCE + 10.0, COLLAR_REFERENCE + 11.0, 0.6, 192)
-		for k in 36:
-			var a := TAU * (float(k) + 0.5) / 36.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.box("Gate", Transform3D(Basis(Vector3.BACK, a), d * (COLLAR_REFERENCE + 7.5) + Vector3(0, 0, 3.4)), Vector3(4.0, 1.2, 0.8), 1.0, 0.8)
-		b.thick_ring("Edge", Transform3D.IDENTITY, COLLAR_REFERENCE, COLLAR_REFERENCE + 1.0, 6.6, 192))
-	var collars := _portal_collars(gate, "Collar", collar, COLLAR_REFERENCE, 3, GATE_DEPTH - 20.0, 18.0, 32.0, 3.0)
-	var outer_z: float = collars[2][0]
-	var outer_teeth: float = float(collars[2][1]) * (COLLAR_REFERENCE + 17.5) / COLLAR_REFERENCE
+	_portal_disc(gate, shape, hole)
+	_node(null, "Lip", _at(centre + Vector3(0, 0, 1.0)), _mesh("Lip", func(b: Builder) -> void:
+		b.band("Refractory", Transform3D.IDENTITY, _outline(shape, hole, -0.5, 128), _outline(shape, hole, 3.5, 128), 2.0, 1.0, 1.0)))
+	var frames := _tunnel(gate, "Tunnel", shape, hole, 4, 16.0, 0.035, 7.0, "Gate", "Edge")
+	var last: Vector4 = frames[frames.size() - 1][1]
+	var last_z: float = float(frames[frames.size() - 1][0]) - centre.z
+	var frame_in := _outline(shape, hole, 4.0, 128)
+	var frame_out := _outline(shape, last, 26.0, 128)
+	var corners: Array[Vector3] = []
+	for k in 8:
+		var a := TAU * (float(k) + 0.5) / 8.0
+		var r := SightLine.aperture_radius(shape, a, Vector4(last.x + 22.0, last.y + 22.0, last.z + 22.0, last.w))
+		corners.append(Vector3(cos(a), sin(a), 0.0) * r)
+	var ring := Vector2(corners[0].x, corners[0].y).length() + 8.0
 	_node(null, "GateFrame", _at(centre), _mesh("GateFrame", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D.IDENTITY, lip + 9.0, lip + 22.0, 10.0, 192)
-		b.thick_ring("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -7.0)), lip + 6.0, lip + 26.0, 4.0, 192)
-		for k in 48:
-			var a := TAU * float(k) / 48.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.tube("Gate", d * (lip + 15.5) + Vector3(0, 0, 5.0), d * (lip + 15.5) + Vector3(0, 0, 6.6), 1.4, 6)
-		var hex: Array[Vector3] = []
-		for k in 6:
-			var a := TAU * float(k) / 6.0 + PI / 6.0
-			hex.append(Vector3(cos(a), sin(a), 0) * GATE_TRUSS + Vector3(0, 0, -12.0))
-		for k in 6:
-			b.strut("Gate", hex[k], hex[(k + 1) % 6], 7.0)
-			b.strut("Gate", hex[k] + Vector3(0, 0, 14.0), hex[(k + 1) % 6] + Vector3(0, 0, 14.0), 4.0)
-			b.box("Gate", _at(hex[k] + Vector3(0, 0, 7.0)), Vector3(10.0, 10.0, 22.0), 1.0, 0.6)
-			# Spokes from each corner to the band, and to each collar's bearing.
-			var flat := (hex[k] * Vector3(1, 1, 0)).normalized()
-			b.strut("Gate", hex[k], flat * (lip + 24.0) + Vector3(0, 0, -8.0), 3.5)
-			for c: Array in collars:
-				var r: float = float(c[1]) * (COLLAR_REFERENCE + 17.5) / COLLAR_REFERENCE + 2.0
-				var cz: float = float(c[0]) - centre.z
-				var a := atan2(flat.y, flat.x) + PI / 6.0
-				var d := Vector3(cos(a), sin(a), 0)
-				b.box("Gate", _at(d * r + Vector3(0, 0, cz)), Vector3(5.0, 5.0, 8.0), 1.0, 0.6)
-				b.strut("Gate", d * r + Vector3(0, 0, cz - 3.0), (d * (GATE_TRUSS * 0.93)) + Vector3(0, 0, -12.0), 2.4)
-		# The rams' sleeves, each on a corner's spoke, aimed at the outermost collar's teeth.
-		for k in 6:
-			var a := TAU * float(k) / 6.0
-			var d := Vector3(cos(a), sin(a), 0)
-			var mouth := d * (outer_teeth + RAM_GAP + 12.0) + Vector3(0, 0, outer_z - centre.z)
-			_sleeve(b, "Gate", mouth, mouth + d * 26.0, 2.2)
-			b.strut("Gate", mouth + d * 24.0, d * GATE_TRUSS * 0.97 + Vector3(0, 0, -12.0), 3.0)
-		# Struts from the side corners to the hall's end pylons, piers from the low ones to the chasm.
+		b.band("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -2.0)), frame_in, _outline(shape, hole, 12.0, 128), 4.0, 1.0, 0.6)
+		b.band("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, last_z * 0.5)), _outline(shape, last, 8.0, 128), frame_out, absf(last_z) + 8.0, 1.0, 0.5)
+		for k in 8:
+			var c := corners[k]
+			b.box("Gate", _at(c + Vector3(0, 0, last_z * 0.5), Basis(Vector3.BACK, TAU * (float(k) + 0.5) / 8.0)),
+				Vector3(14.0, 14.0, absf(last_z) + 14.0), 1.0, 0.6)
+			# The ring's rollers on the corner blocks' backs.
+			var d := Vector3(c.x, c.y, 0.0).normalized()
+			b.tube("Gate", d * (ring - 3.0) + Vector3(0, 0, -12.0), d * (ring - 3.0) + Vector3(0, 0, -4.0), 2.6, 12)
+			b.strut("Gate", c + Vector3(0, 0, -4.0), d * (ring - 3.0) + Vector3(0, 0, -8.0), 3.0)
+		# Struts from the side corners to the hall's end pylons, piers from the low ones into the chasm.
 		for s: float in [-1.0, 1.0]:
-			var corner: Vector3 = hex[0] if s > 0.0 else hex[2]
-			corner = hex[5] if s > 0.0 else hex[3]
-			b.strut("Gate", hex[0] if s > 0.0 else hex[3], Vector3((wall + 12.0) * s, 150.0 - centre.y, hall_end - 8.0 - centre.z), 6.0)
-			b.strut("Gate", corner, Vector3((wall + 12.0) * s, 20.0 - centre.y, hall_end - 8.0 - centre.z), 6.0)
-			b.box("Gate", _at(Vector3(corner.x, (corner.y - 160.0 - centre.y) * 0.5, corner.z)), Vector3(14.0, corner.y + 160.0 + centre.y, 14.0), 0.9, 0.4)
-			b.box("Gate", _at(Vector3(corner.x, -156.0 - centre.y, corner.z)), Vector3(16.0, 8.0, 16.0), 0.7, 0.3)))
-	var lip_node := _node(null, "Lip", _at(centre))
-	var segment := _mesh("LipSeg", func(b: Builder) -> void:
-		b.thick_ring("Refractory", Transform3D(Basis.IDENTITY, Vector3(0, 0, 1.5)), lip - 1.0, lip + 9.0, 4.0, 8, 0.0, deg_to_rad(14.0)))
-	for k in 24:
-		_node(lip_node, "LipSeg_%02d" % k, _at(Vector3.ZERO, Basis(Vector3.BACK, deg_to_rad(15.0 * k))), segment)
-	var shoe := _mesh("Shoe", func(b: Builder) -> void:
-		b.box("Gate", _at(Vector3(0, -1.5, 0)), Vector3(10.0, 3.0, 5.0), 1.0, 0.7)
-		_rod(b, "Gate", Vector3(0, 0, 0), Vector3(0, 30.0, 0), 1.2, Vector3.BACK))
-	for k in 6:
-		var a := TAU * float(k) / 6.0
-		var d := Vector3(cos(a), sin(a), 0)
-		var name := "Shoe_%d" % k
-		var at := Vector3(centre.x, centre.y, outer_z) + d * (outer_teeth + RAM_GAP + 3.0)
-		_node(null, name, _at(at, Basis(Vector3.BACK, a - PI * 0.5)), shoe)
-		var mouth := Vector3(centre.x, centre.y, outer_z) + d * (outer_teeth + RAM_GAP + 12.0)
-		_attach(name, Vector3(0, 29.7, 0), "GateFrame", AABB(mouth - centre, Vector3.ZERO).expand(mouth - centre + d * 26.0).grow(2.0))
-	_portal_corona(gate, lip + 20.0, 300.0, 6.0)
+			var high := corners[0] if s > 0.0 else corners[3]
+			var low := corners[7] if s > 0.0 else corners[4]
+			b.strut("Gate", high, Vector3((wall + 12.0) * s, 150.0 - centre.y, hall_end - 8.0 - centre.z), 6.0)
+			b.strut("Gate", low, Vector3((wall + 12.0) * s, 20.0 - centre.y, hall_end - 8.0 - centre.z), 6.0)
+			b.box("Gate", _at(Vector3(low.x, (low.y - 160.0 - centre.y) * 0.5, low.z)), Vector3(12.0, low.y + 160.0 + centre.y, 12.0), 0.9, 0.4)
+			b.box("Gate", _at(Vector3(low.x, -156.0 - centre.y, low.z)), Vector3(16.0, 8.0, 16.0), 0.7, 0.3)))
+	_node(null, "Iris", _at(centre + Vector3(0, 0, -8.0)), _mesh("Iris", func(b: Builder) -> void:
+		b.thick_ring("Gate", Transform3D.IDENTITY, ring, ring + 7.0, 4.0, 192)
+		b.thick_ring("Edge", Transform3D(Basis.IDENTITY, Vector3(0, 0, 2.1)), ring + 2.6, ring + 4.0, 0.3, 192)
+		for k in 24:
+			var a := TAU * float(k) / 24.0
+			b.box("Edge", _at(Vector3(cos(a), sin(a), 0) * (ring + 3.3) + Vector3(0, 0, 2.4), Basis(Vector3.BACK, a)), Vector3(3.0, 5.0, 0.6), 1.0, 1.0)))
+	_attach("Iris", Vector3.ZERO, "GateFrame", AABB(Vector3(-1.0, -1.0, -10.0), Vector3(2.0, 2.0, 4.0)))
+	_portal_corona(gate, maxf(hole.x, hole.y) + 30.0, 320.0, 10.0)
 
 
 # --- Orrery ---------------------------------------------------------------------------------------
@@ -1189,18 +1134,17 @@ func _foundry_gate(gate: Dictionary, lip: float, wall: float, hall_end: float) -
 func _orrery() -> Dictionary:
 	_begin()
 	var gate := _portal_frame(ORRERY_GATE)
-	var lip := _lip(gate)
+	var round := Vector3(1.0, SightLine.SIDE * 2.0 / (SightLine.UP + SightLine.DOWN), SightLine.SIDE * 2.0 / (SightLine.UP + SightLine.DOWN))
+	var hole := _fit_aperture(gate, 0, round, 0.0, 4.0)
 	var centre: Vector3 = gate.centre
 	var hub := Vector3(0.0, HOOP_Y, AXIS_Z)
 	var masts := _orrery_masts()
-	var catwalk_end := ORRERY_GATE - 4.0
 	_node(null, "Hall", Transform3D.IDENTITY, _mesh("Hall", func(b: Builder) -> void:
 		_pier_deck(b, "Deck", 18.0, 70.0, HOOP_Y + 6.0)
 		# The pier's keel truss down to the hub.
 		for x: float in [-8.0, 8.0]:
 			b.strut("Brass", Vector3(x, DECK - 6.0, 66.0), Vector3(x * 0.3, HOOP_Y + 8.0, hub.z + 6.0), 1.4)
 			b.strut("Brass", Vector3(x * 0.5, DECK - 6.0, -6.0), Vector3(x * 0.3, HOOP_Y + 8.0, hub.z - 6.0), 1.2)
-		_catwalks(b, "Deck", "Brass", CHASM_SLOPE, catwalk_end, HOOP_Y, 0.0)
 		# The Ecliptic hoop, its hub and the girders joining them.
 		b.torus("Deck", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), hub), HOOP_RADIUS, 6.0, 192, 10)
 		b.torus("Brass", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), hub + Vector3(0, 6.5, 0)), HOOP_RADIUS, 1.2, 192, 6)
@@ -1232,10 +1176,6 @@ func _orrery() -> Dictionary:
 			b.box("Brass", _at(Vector3(TRUNNION_X * s, KEEL_Y, keel_z)), Vector3(8.0, 8.0, 8.0), 1.0, 0.6)
 			b.tube("Deck", Vector3(TRUNNION_X * s, KEEL_Y, keel_z), Vector3(TRUNNION_X * s, centre.y - 8.0, keel_z), 5.0, 12)
 			b.box("Brass", _at(Vector3(TRUNNION_X * s, centre.y - 4.0, keel_z)), Vector3(10.0, 8.0, 10.0), 1.0, 0.6)
-			# The catwalks end on brackets off the piers.
-			var end := Vector3(CHASM_SLOPE * catwalk_end * s, DECK - 1.5, _z(catwalk_end))
-			b.strut("Brass", end, Vector3(TRUNNION_X * s, DECK - 1.5, keel_z), 2.4)
-			b.box("Brass", _at(end), Vector3(5.0, 4.0, 5.0), 1.0, 0.7)
 		# The astrolabes' posts.
 		for s: float in [-1.0, 1.0]:
 			var at := Vector3(ASTROLABE_X * s, ASTROLABE_Y, ASTROLABE_Z)
@@ -1252,8 +1192,6 @@ func _orrery() -> Dictionary:
 			b.tube("Brass", foot, foot + Vector3(0, 30.0, 0), 2.2, 10)
 			b.tube("Brass", foot + Vector3(0, -1.0, 0), foot + Vector3(0, 1.0, 0), 3.0, 10)
 			b.tube("Brass", foot + Vector3(0, 29.0, 0), foot + Vector3(0, 31.0, 0), 3.0, 10, 1.0)))
-	_node(null, "Lines", Transform3D.IDENTITY, _mesh("Lines", func(b: Builder) -> void:
-		_catwalk_lines(b, "Neon", CHASM_SLOPE, catwalk_end, 40.0)))
 	_node(null, "HoopLamps", Transform3D.IDENTITY, _mesh("HoopLamps", func(b: Builder) -> void:
 		b.torus("Lamp", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), hub + Vector3(0, 7.6, 0)), HOOP_RADIUS, 0.6, 192, 4)
 		b.torus("Lamp", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), hub + Vector3(0, 0, 0)), HOOP_RADIUS - 6.2, 0.5, 192, 4)))
@@ -1287,14 +1225,14 @@ func _orrery() -> Dictionary:
 		_node(null, "Laser_%sb" % name, _at(top + Vector3(0, 12.0, 0), _facing(Vector3(0.8 * side, 1.0, 0.3))), laser)
 	_orrery_sky(hub)
 	_orrery_astrolabes()
-	_orrery_gate(gate, lip)
+	_orrery_gate(gate, hole)
 	var sidecar := {
 		"format": 1, "name": "Orrery", "author": "Kenbu",
 		"about": "A celestial orrery in deep space: planets wheel overhead on brass arms, and a nebula turns in the Armillary Aperture.",
 		"scene": "scene.glb", "preview": "preview.png", "keep": ["aurora", "motes"], "focal_size": 120.0,
 		"atmosphere": {"background": "#0a0716", "zenith": "#020108", "haze": "#1a1430", "fog": [90.0, 680.0],
 			"floor": false, "clear_cone": true},
-		"portal": {"style": 1, "light": {"core": 6, "rim": 1}, "flow": "bar", "swirl": 1.5},
+		"portal": {"style": 1, "shape": "round", "light": {"core": 6, "rim": 7}, "flow": "bar", "swirl": 1.5},
 		"materials": {
 			"Deck": {"kind": "body", "tone": "#0c0b12", "rim_color": "#2c2440", "rim": 0.1, "spill": 0.02, "portal_glow": 0.5},
 			"Brass": {"kind": "body", "tone": "#2a2214", "rim_color": "#d8b060", "rim": 0.55, "spill": 0.18, "portal_glow": 0.7},
@@ -1316,7 +1254,6 @@ func _orrery() -> Dictionary:
 			{"nodes": "Hall", "part": "Shell"},
 			{"nodes": "Throat", "part": "Portal"},
 			{"nodes": "GateFrame", "part": "Decor"},
-			{"nodes": "Lines", "part": "Strips", "light": {"type": 4, "ids": "group"}},
 			{"nodes": "HoopLamps", "part": "Strips", "light": {"type": 4, "ids": "group"}},
 			{"nodes": "Bar_*", "part": "Spectrum", "light": {"type": [10, 11], "ids": "group"},
 				"drives": [{"channel": "translate", "axis": [0, 1, 0], "source": "band:spread", "range": [-25.0, 0.0],
@@ -1348,7 +1285,7 @@ func _orrery() -> Dictionary:
 					"max_rate": 37.5, "spring": 0.6, "idle": {"source": "clock", "gain": -3.75, "ratio": "alternate"}}]},
 			{"nodes": "RingI", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
 				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.3, "range": [-20.0, 20.0],
-					"shape": "sin", "spring": 0.8, "max_rate": 8.0, "idle": {"source": "clock", "gain": 0.02, "shape": "sin", "range": [-6.0, 6.0]}}]},
+					"shape": "sin", "spring": 0.8, "max_rate": 4.0, "idle": {"source": "clock", "gain": 0.02, "shape": "sin", "range": [-6.0, 6.0]}}]},
 			{"nodes": "RingIII", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
 				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "ring:zoom", "gain": 4.0, "clamp": true,
 					"range": [-6.0, 6.0], "spring": 1.0, "idle": {"source": "clock", "gain": 0.015, "shape": "sin", "range": [-3.0, 3.0]}}]},
@@ -1464,9 +1401,10 @@ func _orrery_astrolabes() -> void:
 ## The Armillary Aperture around the throat (`lip` metres round): ring I of graduations with its
 ## lamps, rolling on ring spins; ring II tilting on its gimbal pins inside ring III, which pivots on
 ## its trunnions on the keel's piers with ring zooms; behind, the nebula's corona in the haze.
-func _orrery_gate(gate: Dictionary, lip: float) -> void:
+func _orrery_gate(gate: Dictionary, hole: Vector4) -> void:
 	var centre: Vector3 = gate.centre
-	_portal_disc(gate, lip + 0.5)
+	var lip := hole.x
+	_portal_disc(gate, 0, hole)
 	var r2 := lip + 18.0
 	var r3 := lip + 36.0
 	_node(null, "GateFrame", _at(centre), _mesh("GateFrame", func(b: Builder) -> void:
@@ -1536,13 +1474,13 @@ static func _pointed(half: float, spring: float, rise: float, steps: int) -> Pac
 func _nave() -> Dictionary:
 	_begin()
 	var gate := _portal_frame(NAVE_GATE)
-	var lip := _lip(gate)
+	var shape := SightLine.SHAPES.find("lancet")
+	var hole := _fit_aperture(gate, shape, Vector3(1.0, 1.9, 1.0), 1.3, 4.0)
 	var east := _z(NAVE_GATE - 40.0)
 	var west := 140.0
 	var bays := _nave_bays(east, west)
 	_node(null, "Hall", Transform3D.IDENTITY, _mesh("Hall", func(b: Builder) -> void:
-		_pier_deck(b, "Deck", 30.0, 60.0, WATER)
-		_catwalks(b, "Deck", "Stone", CHASM_SLOPE, NAVE_GATE - 30.0, WATER, 60.0)
+		_deck_v(b, "Deck", NAVE_LIP, NAVE_WALL - 16.0, 60.0, NAVE_GATE - 42.0, WATER, CHASM_SLOPE)
 		b.slab("Water", PackedVector2Array([Vector2(-NAVE_WALL, west), Vector2(NAVE_WALL, west), Vector2(NAVE_WALL, east - 60.0),
 			Vector2(-NAVE_WALL, east - 60.0)]), WATER - 4.0, WATER, 1.0, 0.5)
 		for side: float in [-1.0, 1.0]:
@@ -1609,7 +1547,7 @@ func _nave() -> Dictionary:
 			var a := TAU * float(k) / 16.0
 			b.strut("Trim", Vector3(0, ROSE_Y, west - 1.5) + Vector3(cos(a), sin(a), 0) * 6.0, Vector3(0, ROSE_Y, west - 1.5) + Vector3(cos(a), sin(a), 0) * 42.0, 1.2)))
 	_node(null, "Lines", Transform3D.IDENTITY, _mesh("Lines", func(b: Builder) -> void:
-		_catwalk_lines(b, "Neon", CHASM_SLOPE, NAVE_GATE - 30.0, 40.0)
+		_lip_lines(b, "Neon", NAVE_LIP, NAVE_GATE - 42.0, 40.0, 40.0, CHASM_SLOPE)
 		b.strip("Neon", Vector3(0, VAULT_SPRING + VAULT_RISE - 0.4, east), Vector3(0, VAULT_SPRING + VAULT_RISE - 0.4, west), 1.6, 0.8, 40.0)
 		for side: float in [-1.0, 1.0]:
 			b.strip("Neon", Vector3((NAVE_WALL - 4.0) * side, 58.2, east), Vector3((NAVE_WALL - 4.0) * side, 58.2, west), 0.8, 0.6, 40.0)
@@ -1673,14 +1611,14 @@ func _nave() -> Dictionary:
 				_node(null, "Search_%sb" % tag, _at(Vector3(x, VAULT_SPRING + 6.0, z + 5.0), _facing(Vector3(-0.4 * side, 1.0, 0.4))), search)
 	_nave_wheels()
 	_nave_coronas()
-	_nave_gate(gate, lip, east)
+	_nave_gate(gate, shape, hole, east)
 	var sidecar := {
 		"format": 1, "name": "Nave", "author": "Kenbu",
 		"about": "A cyber cathedral: an organ breathes with the music under a vault of light, and the Rose Iris opens past the chancel.",
 		"scene": "scene.glb", "preview": "preview.png", "keep": [], "focal_size": 100.0,
 		"atmosphere": {"background": "#07090f", "zenith": "#020306", "haze": "#141a26", "fog": [80.0, 660.0],
 			"floor": false, "clear_cone": true},
-		"portal": {"style": 2, "light": {"core": 4, "rim": 1}, "flow": "bar", "swirl": 1.0},
+		"portal": {"style": 2, "shape": "lancet", "corner": hole.w, "light": {"core": 4, "rim": 1}, "flow": "bar", "swirl": 1.0},
 		"materials": {
 			"Deck": {"kind": "body", "tone": "#0b0c10", "rim_color": "#283040", "rim": 0.1, "spill": 0.02, "portal_glow": 0.5},
 			"Water": {"kind": "body", "tone": "#05070b", "rim_color": "#1a2a40", "rim": 0.25, "spill": 0.0, "portal_glow": 0.6},
@@ -1728,16 +1666,12 @@ func _nave() -> Dictionary:
 			{"nodes": "Corona_*", "part": "SmallRings", "rings": true, "light": {"type": 0, "order": "near"},
 				"drives": [{"channel": "rotate", "axis": [0, 1, 0], "source": "ring:spin", "gain": 0.4, "ratio": "alternate",
 					"max_rate": 6.0, "spring": 0.6, "idle": {"source": "clock", "gain": 1.0, "ratio": "alternate"}}]},
-			{"nodes": "Tracery", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.2, "max_rate": 8.0,
-					"spring": 0.6, "idle": {"source": "clock", "gain": 1.0}}]},
+			{"nodes": "Tracery", "part": "Halo", "light": {"type": 1, "ids": "group"}},
+			{"nodes": "Tunnel_*", "part": "Halo", "light": {"type": 1, "ids": "group"}, "drives": [TUNNEL_CHASE]},
 			{"nodes": "Petal_*", "part": "Halo", "light": {"type": [10, 11], "order": "name"},
 				"drives": [{"channel": "rotate", "axis": [0, 1, 0], "source": "ring:spin", "gain": 6.0, "spread": 0.04, "shape": "sin",
 					"range": [-70.0, 70.0], "spring": 0.5, "max_rate": 90.0,
 					"idle": {"source": "clock", "gain": 0.05, "spread": 0.0417, "shape": "sin", "range": [-30.0, 30.0]}}]},
-			{"nodes": "OuterTracery", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": -0.15, "max_rate": 6.0,
-					"spring": 0.8, "idle": {"source": "clock", "gain": -0.6}}]},
 			{"nodes": "Corona", "part": "Halo", "light": {"type": 1, "ids": "group"}},
 		],
 	}
@@ -1815,65 +1749,70 @@ func _nave_coronas() -> void:
 		_node(null, "Corona_%d" % (k + 1), _at(Vector3(0, CORONA_Y, z)), corona)
 
 
-## The Rose Iris through the chancel (`lip` metres round): an inner tracery ring of lamps turning
-## on ring spins, 24 lancet petals of stained glass on radial pivots flipping in waves, an outer
-## tracery ring turning against it, all on a frame of buttress struts out to the chancel's piers;
-## behind, the veil's corona in the haze.
-func _nave_gate(gate: Dictionary, lip: float, east: float) -> void:
+## The Rose Iris round the throat (`hole`, a lancet): a lit tracery frame at the lip, three lancet
+## frames receding into it with lit edges whose light runs out of it on the beat, a ring of 24
+## glass petals on pivots round them that flip in waves, the outer tracery and a frame holding them,
+## braced by buttresses to the chancel's piers and down into the water; behind, its light's corona.
+func _nave_gate(gate: Dictionary, shape: int, hole: Vector4, east: float) -> void:
 	var centre: Vector3 = gate.centre
-	_portal_disc(gate, lip + 0.5)
-	var petal_in := lip + 16.0
-	var petal_out := lip + 72.0
-	var outer := lip + 78.0
+	_portal_disc(gate, shape, hole)
+	var frames := _tunnel(gate, "Tunnel", shape, hole, 3, 14.0, 0.035, 5.0, "Gate", "Edge")
+	var last: Vector4 = frames[frames.size() - 1][1]
+	var petal_in := 14.0
+	var petal_long := 40.0
+	var outer := petal_in + petal_long + 6.0
+	_node(null, "Tracery", _at(centre + Vector3(0, 0, 1.0)), _mesh("Tracery", func(b: Builder) -> void:
+		b.band("Edge", Transform3D.IDENTITY, _outline(shape, hole, -0.5, 128), _outline(shape, hole, 1.5, 128), 4.4, 1.0, 1.0)
+		b.band("Gate", Transform3D.IDENTITY, _outline(shape, hole, 1.5, 128), _outline(shape, hole, 10.0, 128), 4.0, 1.0, 0.7)
+		var inner := _outline(shape, hole, 9.0, 48)
+		var cusp := _outline(shape, hole, 15.0, 96)
+		for k in 48:
+			b.strut("Gate", Vector3(inner[k].x, inner[k].y, 0.0), Vector3(cusp[k * 2 + 1].x, cusp[k * 2 + 1].y, 0.0), 0.8)
+		# The outer tracery round the petals, beaded, its inner edge lit.
+		var back := Transform3D(Basis.IDENTITY, Vector3(0, 0, 1.0))
+		b.band("Gate", back, _outline(shape, hole, outer + 2.0, 128), _outline(shape, hole, outer + 12.0, 128), 5.0, 1.0, 0.7)
+		var beads := _outline(shape, hole, outer + 7.0, 36)
+		for k in 36:
+			b.ball("Gate", Transform3D(Basis.IDENTITY, Vector3(beads[k].x, beads[k].y, 3.6)), 2.0)
+		b.band("Edge", back, _outline(shape, hole, outer + 1.5, 128), _outline(shape, hole, outer + 2.5, 128), 5.4, 1.0, 1.0)))
 	_node(null, "GateFrame", _at(centre), _mesh("GateFrame", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -4.0)), lip + 10.0, lip + 15.0, 4.0, 192)
-		b.thick_ring("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -4.0)), outer - 2.0, outer + 2.0, 4.0, 192)
+		b.band("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -4.0)), _outline(shape, last, 6.0, 128), _outline(shape, hole, petal_in - 1.0, 128), 4.0, 1.0, 0.6)
+		b.band("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -4.0)), _outline(shape, hole, outer - 2.0, 128), _outline(shape, hole, outer + 2.0, 128), 4.0, 1.0, 0.6)
+		var a_in := _outline(shape, hole, petal_in - 2.0, 24)
+		var a_out := _outline(shape, hole, outer - 1.0, 24)
+		var turned := _outline(shape, hole, outer - 1.0, 48)
 		for k in 24:
-			var a := TAU * (float(k) + 0.5) / 24.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.strut("Gate", d * (lip + 14.0) + Vector3(0, 0, -5.0), d * (outer - 1.0) + Vector3(0, 0, -5.0), 1.4)
-		# Buttresses from the outer ring across to the chancel's piers and down into the water.
+			b.strut("Gate", Vector3(a_in[k].x, a_in[k].y, -5.0), Vector3(turned[(k * 2 + 1) % 48].x, turned[(k * 2 + 1) % 48].y, -5.0), 1.4)
+			b.strut("Gate", Vector3(a_in[k].x, a_in[k].y, -5.0), Vector3(a_out[k].x, a_out[k].y, -5.0), 1.0)
+		# Buttresses from the outer frame across to the chancel's piers and down into the water.
+		var rim := _outline(shape, hole, outer + 1.0, 24)
 		for s: float in [-1.0, 1.0]:
 			var pier := Vector3((CHANCEL_HALF + 10.0) * s, 0.0, east - centre.z)
-			for a: float in [0.35, 0.0, -0.35]:
-				var d := Vector3(cos(a) * s, sin(a), 0)
-				b.strut("Gate", d * (outer + 1.0) + Vector3(0, 0, -4.0), pier + Vector3(0, d.y * (outer + 1.0), 0), 4.0)
-			var low := Vector3(sin(0.5) * s, -cos(0.5), 0) * (outer + 1.0) + Vector3(0, 0, -4.0)
+			for k: int in ([1, 0, 23] if s > 0.0 else [11, 12, 13]):
+				var p := Vector3(rim[k].x, rim[k].y, -4.0)
+				b.strut("Gate", p, pier + Vector3(0, p.y, 0), 4.0)
+			var low := Vector3(rim[19 if s > 0.0 else 17].x, rim[19 if s > 0.0 else 17].y, -4.0)
 			b.strut("Gate", low, Vector3(low.x * 1.1, WATER - centre.y, low.z - 10.0), 5.0)
 			b.box("Gate", _at(Vector3(low.x * 1.1, WATER - centre.y + 3.0, low.z - 10.0)), Vector3(12.0, 6.0, 12.0), 1.0, 0.6)))
-	var tracery := _mesh("Tracery", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D.IDENTITY, lip + 1.0, lip + 10.0, 4.0, 192)
-		for k in 48:
-			var a := TAU * float(k) / 48.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.strut("Gate", d * (lip + 9.0), Vector3(cos(a + TAU / 96.0), sin(a + TAU / 96.0), 0) * (lip + 15.0), 0.8)
-		b.thick_ring("Edge", Transform3D.IDENTITY, lip - 0.5, lip + 1.5, 4.4, 192))
-	_node(null, "Tracery", _at(centre + Vector3(0, 0, 1.0)), tracery)
 	var petal := _mesh("Petal", func(b: Builder) -> void:
-		# A lancet: its pivot along Y from `petal_in` to `petal_out`, both faces glazed.
+		# A lancet: its pivot along Y from the petal ring's inner edge out, both faces glazed.
 		var outline := PackedVector2Array()
-		var long := petal_out - petal_in
 		for k in 9:
 			var t := float(k) / 8.0
-			outline.append(Vector2(6.5 * sin(PI * minf(t * 1.15, 1.0)) * (1.0 - t * 0.5), long * t))
+			outline.append(Vector2(5.5 * sin(PI * minf(t * 1.15, 1.0)) * (1.0 - t * 0.5), petal_long * t))
 		for k in range(7, 0, -1):
 			var t := float(k) / 8.0
-			outline.append(Vector2(-6.5 * sin(PI * minf(t * 1.15, 1.0)) * (1.0 - t * 0.5), long * t))
+			outline.append(Vector2(-5.5 * sin(PI * minf(t * 1.15, 1.0)) * (1.0 - t * 0.5), petal_long * t))
 		b.extrude("Petal", Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.4)), outline, 0.8, 1.0, 0.8)
-		b.tube("Petal", Vector3(0, -2.0, 0), Vector3(0, long + 2.0, 0), 0.7, 8))
+		b.tube("Petal", Vector3(0, -2.0, 0), Vector3(0, petal_long + 2.0, 0), 0.7, 8))
+	var seats := _outline(shape, hole, petal_in, 24)
 	for k in 24:
-		var a := TAU * (float(k) + 0.5) / 24.0
+		var a := TAU * float(k) / 24.0
 		var name := "Petal_%02d" % k
-		_node(null, name, _at(centre + Vector3(cos(a), sin(a), 0) * petal_in + Vector3(0, 0, -1.0), Basis(Vector3.BACK, a - PI * 0.5)), petal)
-		_attach(name, Vector3(0, -1.5, 0), "GateFrame", AABB(Vector3(cos(a), sin(a), 0) * (petal_in - 1.0) + Vector3(-3.0, -3.0, -8.0), Vector3(6.0, 6.0, 8.0)))
-	_node(null, "OuterTracery", _at(centre + Vector3(0, 0, 2.0)), _mesh("OuterTracery", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D.IDENTITY, outer + 2.0, outer + 14.0, 5.0, 192)
-		for k in 36:
-			var a := TAU * float(k) / 36.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.ball("Gate", Transform3D(Basis.IDENTITY, d * (outer + 8.0) + Vector3(0, 0, 2.6)), 2.2)
-		b.thick_ring("Edge", Transform3D.IDENTITY, outer + 1.5, outer + 2.5, 5.4, 192)))
-	_portal_corona(gate, lip + 12.0, 300.0, 8.0)
+		var seat := Vector3(seats[k].x, seats[k].y, 0.0)
+		_node(null, name, _at(centre + seat + Vector3(0, 0, -1.0), Basis(Vector3.BACK, a - PI * 0.5)), petal)
+		_attach(name, Vector3(0, -1.5, 0), "GateFrame", AABB(seat + Vector3(cos(a), sin(a), 0) * -1.5 + Vector3(-3.0, -3.0, -8.0), Vector3(6.0, 6.0, 8.0)))
+	_portal_corona(gate, maxf(hole.x, hole.y) + 30.0, 300.0, 8.0)
 
 
 # --- Transit --------------------------------------------------------------------------------------
@@ -1886,13 +1825,12 @@ func _nave_gate(gate: Dictionary, lip: float, east: float) -> void:
 func _transit() -> Dictionary:
 	_begin()
 	var gate := _portal_frame(TRANSIT_GATE)
-	var lip := _lip(gate)
+	var shape := SightLine.SHAPES.find("squircle")
+	var hole := _fit_aperture(gate, shape, Vector3(1.0, 1.0, 1.0), 4.0, 4.0)
 	var centre: Vector3 = gate.centre
 	var end := _z(TRANSIT_GATE - 20.0)
-	var catwalk_end := TRANSIT_GATE - 30.0
 	_node(null, "Hall", Transform3D.IDENTITY, _mesh("Hall", func(b: Builder) -> void:
 		_pier_deck(b, "Deck", 24.0, 60.0, CITY)
-		_catwalks(b, "Deck", "Plate", CHASM_SLOPE, catwalk_end, CITY, 70.0)
 		for side: float in [-1.0, 1.0]:
 			var x := VIADUCT_X * side
 			# The viaduct's deck and its guide rail, from behind the player to the Ring.
@@ -1926,7 +1864,6 @@ func _transit() -> Dictionary:
 			b.box("Plate", _at(Vector3(0, GANTRY_Y + 4.0, _z(depth))), Vector3(GANTRY_X * 2.0 + 8.0, 8.0, 8.0), 1.0, 0.6)
 			b.box("Plate", _at(Vector3(0, GANTRY_Y + 10.0, _z(depth))), Vector3(GANTRY_X * 2.0 + 8.0, 2.0, 4.0), 1.0, 0.7)))
 	_node(null, "Lines", Transform3D.IDENTITY, _mesh("Lines", func(b: Builder) -> void:
-		_catwalk_lines(b, "Neon", CHASM_SLOPE, catwalk_end, 40.0)
 		for side: float in [-1.0, 1.0]:
 			for o: float in [-8.6, 8.6]:
 				b.strip("Neon", Vector3(VIADUCT_X * side + o, VIADUCT_Y + 0.2, VIADUCT_BACK), Vector3(VIADUCT_X * side + o, VIADUCT_Y + 0.2, end), 0.6, 0.4, 40.0)))
@@ -1990,14 +1927,14 @@ func _transit() -> Dictionary:
 			_node(null, "Laser_%sb" % tag, _at(Vector3(GANTRY_X * side, GANTRY_Y + 9.0, z - 5.0), _facing(Vector3(-0.3 * side, 1.0, -0.5))), laser)
 	_node(null, "Beacon", _at(Vector3(0, 160.0, 260.0)), _mesh("Beacon", func(b: Builder) -> void:
 		b.sphere("Moonlit", Transform3D.IDENTITY, 30.0, 32, 16)))
-	_transit_gate(gate, lip, end)
+	_transit_gate(gate, shape, hole, end)
 	var sidecar := {
 		"format": 1, "name": "Transit", "author": "Kenbu",
 		"about": "A skyport over a night city: shuttles race the viaducts and the towers rise with the music, out to the Launch Ring.",
 		"scene": "scene.glb", "preview": "preview.png", "keep": ["aurora"], "focal_size": 110.0,
 		"atmosphere": {"background": "#0a0c18", "zenith": "#020308", "haze": "#18203a", "fog": [90.0, 700.0],
 			"floor": false, "clear_cone": true},
-		"portal": {"style": 3, "light": {"core": 4, "rim": 1}, "flow": "bar", "swirl": 1.0},
+		"portal": {"style": 3, "shape": "squircle", "corner": hole.w, "light": {"core": 4, "rim": 1}, "flow": "beat", "swirl": 1.0},
 		"materials": {
 			"Deck": {"kind": "body", "tone": "#0b0c12", "rim_color": "#283048", "rim": 0.12, "spill": 0.02, "portal_glow": 0.5},
 			"Plate": {"kind": "body", "tone": "#1a1d26", "rim_color": "#90a8d8", "rim": 0.45, "spill": 0.12, "portal_glow": 0.6},
@@ -2035,12 +1972,9 @@ func _transit() -> Dictionary:
 				"drives": [{"channel": "rotate", "axis": [1, 0, 0], "source": "laser", "gain": 0.0028, "shape": "sin",
 					"range": [-25.0, 25.0], "spring": 0.25, "max_rate": 45.0,
 					"idle": {"source": "clock", "gain": 0.03, "spread": 0.21, "shape": "sin", "range": [-12.0, 12.0]}}]},
-			{"nodes": "CoilRing", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": 0.5, "max_rate": 20.0,
-					"spring": 0.6, "idle": {"source": "clock", "gain": 2.0}}]},
-			{"nodes": "OuterRing", "part": "Halo", "rings": true, "light": {"type": 1, "ids": "group"},
-				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "ring:spin", "gain": -0.25, "max_rate": 10.0,
-					"spring": 0.8, "idle": {"source": "clock", "gain": -1.0}}]},
+			{"nodes": "CoilRing", "part": "Halo", "light": {"type": 1, "ids": "group"}},
+			{"nodes": "Tunnel_*", "part": "Halo", "light": {"type": 1, "ids": "group"}, "drives": [TUNNEL_CHASE]},
+			{"nodes": "Prongs", "part": "Fans", "light": {"type": 0, "ids": "group"}},
 			{"nodes": "Corona", "part": "Halo", "light": {"type": 1, "ids": "group"}},
 		],
 	}
@@ -2052,43 +1986,52 @@ static func _transit_tower(k: int, side: float) -> Vector3:
 	return Vector3((TOWER_X + 40.0 * float(row)) * side, CITY, lerpf(60.0, -250.0, float(k) / float(TOWERS - 1)))
 
 
-## The Launch Ring (`lip` metres round): a coil ring of 36 lamps turning on ring spins, an outer
-## segmented ring turning against it, and the frame's A-legs down to the city where the viaducts
-## end on its sides; behind, the stream's corona in the haze.
-func _transit_gate(gate: Dictionary, lip: float, end: float) -> void:
+## The Slip Gate round the throat (`hole`, a squircle): a coil of lamps round its lip, five squircle
+## frames receding into it with lit edges whose light runs out of it on each beat, a frame round them
+## on two legs down to the city with the viaducts' ends on them and a mast on top, and eight emitter
+## prongs from an outer band inwards to lens tips; behind, its light's corona.
+func _transit_gate(gate: Dictionary, shape: int, hole: Vector4, end: float) -> void:
 	var centre: Vector3 = gate.centre
-	_portal_disc(gate, lip + 0.5)
-	var outer := lip + 26.0
-	_node(null, "GateFrame", _at(centre), _mesh("GateFrame", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -5.0)), lip + 12.0, outer - 2.0, 6.0, 192)
-		for k in 48:
-			var a := TAU * float(k) / 48.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.box("Gate", _at(d * (outer - 1.0) + Vector3(0, 0, -5.0), Basis(Vector3.BACK, a)), Vector3(3.0, 2.0, 7.0), 1.0, 0.7)
-		for s: float in [-1.0, 1.0]:
-			var hip := Vector3((outer + 4.0) * s, 0, -5.0)
-			for dz: float in [-12.0, 10.0]:
-				b.strut("Gate", hip, Vector3((outer + 8.0) * s, CITY - centre.y, dz - 5.0), 5.0)
-			b.box("Gate", _at(hip), Vector3(10.0, 14.0, 12.0), 1.0, 0.6)
-			# The viaduct's end on the leg.
-			b.strut("Gate", Vector3(VIADUCT_X * s, VIADUCT_Y - 3.0 - centre.y, end - centre.z), Vector3((outer + 20.0) * s, VIADUCT_Y - 3.0 - centre.y, -5.0), 5.0, 0.8, 0.5)
-		b.strut("Gate", Vector3(0, outer - 1.0, -5.0), Vector3(0, outer + 30.0, -5.0), 3.0)
-		b.box("Gate", _at(Vector3(0, outer + 32.0, -5.0)), Vector3(14.0, 4.0, 8.0), 1.0, 0.6)))
+	_portal_disc(gate, shape, hole)
+	var frames := _tunnel(gate, "Tunnel", shape, hole, 5, 10.0, 0.025, 4.0, "Gate", "Edge")
+	var last: Vector4 = frames[frames.size() - 1][1]
+	var last_z: float = float(frames[frames.size() - 1][0]) - centre.z
+	var outer := 48.0
 	_node(null, "CoilRing", _at(centre + Vector3(0, 0, 1.0)), _mesh("CoilRing", func(b: Builder) -> void:
-		b.thick_ring("Gate", Transform3D.IDENTITY, lip + 1.0, lip + 11.0, 4.0, 192)
-		for k in 36:
-			var a := TAU * float(k) / 36.0
-			var d := Vector3(cos(a), sin(a), 0)
-			b.box("Coil", _at(d * (lip + 6.0) + Vector3(0, 0, 2.2), Basis(Vector3.BACK, a)), Vector3(7.0, 3.0, 0.6), 1.0, 1.0)
-		b.thick_ring("Edge", Transform3D.IDENTITY, lip - 0.5, lip + 1.0, 4.4, 192)))
-	_node(null, "OuterRing", _at(centre + Vector3(0, 0, 2.0)), _mesh("OuterRing", func(b: Builder) -> void:
-		for k in 12:
-			var a0 := TAU * (float(k) + 0.06) / 12.0
-			var a1 := TAU * (float(k) + 0.94) / 12.0
-			var steps := 8
-			for j in steps:
-				var t0 := lerpf(a0, a1, float(j) / float(steps))
-				var t1 := lerpf(a0, a1, float(j + 1) / float(steps))
-				b.strut("Gate", Vector3(cos(t0), sin(t0), 0) * (lip + 18.0), Vector3(cos(t1), sin(t1), 0) * (lip + 18.0), 4.0)
-			b.box("Edge", _at(Vector3(cos(a0), sin(a0), 0) * (lip + 18.0) + Vector3(0, 0, 2.2), Basis(Vector3.BACK, a0)), Vector3(1.0, 5.0, 0.6), 1.0, 1.0)))
-	_portal_corona(gate, lip + 12.0, 300.0, 8.0)
+		b.band("Edge", Transform3D.IDENTITY, _outline(shape, hole, -0.5, 128), _outline(shape, hole, 1.0, 128), 4.4, 1.0, 1.0)
+		b.band("Gate", Transform3D.IDENTITY, _outline(shape, hole, 1.0, 128), _outline(shape, hole, 9.0, 128), 4.0, 1.0, 0.7)
+		var coils := _outline(shape, hole, 5.0, 40)
+		for k in 40:
+			var a := TAU * float(k) / 40.0
+			b.box("Coil", _at(Vector3(coils[k].x, coils[k].y, 2.2), Basis(Vector3.BACK, a)), Vector3(6.0, 2.6, 0.6), 1.0, 1.0)))
+	_node(null, "GateFrame", _at(centre), _mesh("GateFrame", func(b: Builder) -> void:
+		b.band("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, last_z * 0.5)), _outline(shape, last, 4.0, 128), _outline(shape, last, 16.0, 128), absf(last_z) + 6.0, 1.0, 0.5)
+		b.band("Gate", Transform3D(Basis.IDENTITY, Vector3(0, 0, -5.0)), _outline(shape, hole, outer, 128), _outline(shape, hole, outer + 8.0, 128), 6.0, 1.0, 0.6)
+		var rim := _outline(shape, hole, outer + 6.0, 8)
+		var inner := _outline(shape, last, 15.0, 8)
+		for k in 8:
+			# The prongs' sleeves, from the outer band inwards, and the struts holding the tunnel's frame.
+			var o := Vector3(rim[k].x, rim[k].y, -5.0)
+			var i := Vector3(inner[k].x, inner[k].y, last_z * 0.5)
+			b.strut("Gate", o, i, 3.0)
+			var d := Vector3(cos(TAU * float(k) / 8.0), sin(TAU * float(k) / 8.0), 0.0)
+			b.box("Gate", _at(o - d * 4.0, Basis(Vector3.BACK, TAU * float(k) / 8.0)), Vector3(12.0, 9.0, 10.0), 1.0, 0.6)
+		for s: float in [-1.0, 1.0]:
+			var hip := Vector3((hole.x + outer + 12.0) * s, 0, -5.0)
+			for dz: float in [-12.0, 10.0]:
+				b.strut("Gate", hip, Vector3((hole.x + outer + 16.0) * s, CITY - centre.y, dz - 5.0), 5.0)
+			b.box("Gate", _at(hip), Vector3(12.0, 16.0, 12.0), 1.0, 0.6)
+			b.strut("Gate", hip - Vector3(4.0 * s, 0, 0), Vector3((hole.x + outer + 4.0) * s, 0, -5.0), 4.0)
+			# The viaduct's end on the leg.
+			b.strut("Gate", Vector3(VIADUCT_X * s, VIADUCT_Y - 3.0 - centre.y, end - centre.z), Vector3((hole.x + outer + 14.0) * s, VIADUCT_Y - 3.0 - centre.y, -5.0), 5.0, 0.8, 0.5)
+		b.strut("Gate", Vector3(0, hole.y + outer + 7.0, -5.0), Vector3(0, hole.y + outer + 38.0, -5.0), 3.0)
+		b.box("Gate", _at(Vector3(0, hole.y + outer + 40.0, -5.0)), Vector3(14.0, 4.0, 8.0), 1.0, 0.6)))
+	var rim := _outline(shape, hole, outer - 2.0, 8)
+	var tips := _outline(shape, last, 17.0, 8)
+	_node(null, "Prongs", _at(centre), _mesh("Prongs", func(b: Builder) -> void:
+		for k in 8:
+			var from := Vector3(rim[k].x, rim[k].y, -5.0)
+			var to := Vector3(tips[k].x, tips[k].y, last_z * 0.5)
+			b.tube("Gate", from, to, 2.6, 10, 1.4)
+			b.ball("Coil", Transform3D(Basis.IDENTITY, to + (to - from).normalized() * 1.5), 3.0)))
+	_portal_corona(gate, maxf(hole.x, hole.y) + 30.0, 300.0, 8.0)

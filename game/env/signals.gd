@@ -27,6 +27,9 @@ var bands: PackedFloat32Array = PackedFloat32Array()
 ## How much music-driven light and motion is shown: reduce_flashing's share, times a Chroma map's or
 ## a platform's stilling of the music reaction.
 var react: float = 1.0
+## The lanes' turn about the player in radians while a map turns them (positive to the left, seen
+## from above; game/play_frame.gd `lane_yaw`), 0 otherwise.
+var lane_turn: float = 0.0
 ## The player's reduce_flashing setting as this song plays.
 var soft: bool = false
 ## The map's ring and laser motion, null between songs.

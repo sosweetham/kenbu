@@ -35,6 +35,9 @@ const MOST_NODES: int = 2000
 const MOST_TRIANGLES: int = 200000
 const MOST_DRAWS: int = 48
 const MOST_ELEMENTS: int = 4096
+## How deep a player's preset folder is looked into, and how many files and folders it may hold.
+const MOST_FOLDER_DEPTH: int = 8
+const MOST_FOLDER_FILES: int = 4096
 ## Most triangle tests the sight-line check of a player's preset makes before it judges the rest
 ## of its parts by their bounds alone (game/env/presets/sight_line.gd `audit`).
 const MOST_SIGHT_TESTS: int = 600000
@@ -54,7 +57,7 @@ const CUSTOM_AT: int = 16
 ## PORTAL_LEAST (lights off) and 1, at most PORTAL_LEVEL_RATE a second; the bass swells it by up to
 ## PORTAL_BREATH (PORTAL_BREATH_SOFT with reduce_flashing), quickly outside the view and at most
 ## PORTAL_BREATH_RATE a second inside it; its colours follow its lights' over PORTAL_COLOR_TIME
-## seconds (twice that with reduce_flashing), 30% greyed in its heart; a band of light leaves its
+## seconds (twice that with reduce_flashing); a band of light leaves its
 ## lip each bar or beat in a song, locked to the beat but never more than PORTAL_MOST_FLOW a second
 ## (the period doubles), and PORTAL_IDLE_FLOW a second in the menus. With these and the shader's own
 ## limits (sight_line.gd) its light in the view changes by at most sight_line.gd RATE a second.
@@ -67,7 +70,6 @@ const PORTAL_BREATH_RATE: float = 0.3
 const PORTAL_ATTACK: float = 0.15
 const PORTAL_RELEASE: float = 0.5
 const PORTAL_COLOR_TIME: float = 0.6
-const PORTAL_CORE_GREY: float = 0.3
 const PORTAL_IDLE_FLOW: float = 0.25
 const PORTAL_MOST_FLOW: float = 1.0
 const PORTAL_IDLE_SWIRL: float = 0.5
@@ -137,6 +139,9 @@ var _additive: int = 0
 var _portal_materials: Array[ShaderMaterial] = []
 var _flow_materials: Array[ShaderMaterial] = []
 var _glow_materials: Array[ShaderMaterial] = []
+## Every material its draws use, and the lanes' turn last written on them (`_turn_lanes`).
+var _all_materials: Array[ShaderMaterial] = []
+var _lane_turn: float = 0.0
 var _glow_weights: PackedFloat32Array = PackedFloat32Array()
 ## The sidecar's portal block (sidecar.gd `_portal`) and what the feed last gave its shader.
 var _portal: Dictionary = {}
@@ -173,6 +178,11 @@ static func prepare(dir: String, user: bool, audit: bool = user) -> Dictionary:
 	if not sidecar.ok:
 		out.problem = sidecar.problem
 		return out
+	if user and _linked(dir, String(sidecar.scene).trim_prefix(dir).trim_prefix("/")):
+		out.problem = "its scene is a link, which may lead out of its folder"
+		return out
+	if user and not String(sidecar.preview).is_empty() and _linked(dir, String(sidecar.preview).trim_prefix(dir).trim_prefix("/")):
+		sidecar.preview = ""
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	var err := document.append_from_file(sidecar.scene, state, GLTF_NO_COMPRESSION)
@@ -340,15 +350,45 @@ static func _claim(nodes: Array[Dictionary], parts: Array) -> Dictionary:
 	return {"rows": rows}
 
 
-static func _folder_bytes(dir: String) -> int:
-	var total := 0
-	for file in DirAccess.get_files_at(dir):
+## The bytes in a player's preset folder, counted no further than past Sidecar.MOST_BYTES: links are
+## not followed (one to the disk's root or back up to its own folder would have the count walk the
+## disk or never end), nor folders deeper than MOST_FOLDER_DEPTH, and a folder of more than
+## MOST_FOLDER_FILES entries counts as too big.
+static func _folder_bytes(dir: String, depth: int = 0, total: int = 0, seen: Array[int] = [0]) -> int:
+	var access := DirAccess.open(dir)
+	if access == null or depth > MOST_FOLDER_DEPTH:
+		return total
+	for file in access.get_files():
+		seen[0] += 1
+		if seen[0] > MOST_FOLDER_FILES:
+			return Sidecar.MOST_BYTES + 1
+		if access.is_link(file):
+			continue
 		var handle := FileAccess.open(dir.path_join(file), FileAccess.READ)
 		if handle != null:
 			total += handle.get_length()
-	for sub in DirAccess.get_directories_at(dir):
-		total += _folder_bytes(dir.path_join(sub))
+		if total > Sidecar.MOST_BYTES:
+			return total
+	for sub in access.get_directories():
+		seen[0] += 1
+		if seen[0] > MOST_FOLDER_FILES:
+			return Sidecar.MOST_BYTES + 1
+		if not access.is_link(sub):
+			total = _folder_bytes(dir.path_join(sub), depth + 1, total, seen)
+		if total > Sidecar.MOST_BYTES:
+			return total
 	return total
+
+
+## Whether `path` (inside `dir`) is a link or lies under one, so may lead out of the folder.
+static func _linked(dir: String, path: String) -> bool:
+	var at := dir
+	for step in path.simplify_path().split("/", false):
+		var access := DirAccess.open(at)
+		if access == null or access.is_link(step):
+			return true
+		at = at.path_join(step)
+	return false
 
 
 ## Builds the preset `prepare` read (it must be ok): its holders, elements and draws.
@@ -526,6 +566,8 @@ func _add_draw(holder: String, mesh: Mesh, elements: PackedInt32Array, offsets: 
 			continue
 		if material.shader in [KIND_SHADERS["glow"], KIND_SHADERS["beam"]]:
 			_additive += 1
+		if not _all_materials.has(material):
+			_all_materials.append(material)
 		if material.shader == KIND_SHADERS["portal"] and not _portal_materials.has(material):
 			_portal_materials.append(material)
 		var flow: Variant = material.get_shader_parameter(&"flow")
@@ -539,32 +581,39 @@ func _add_draw(holder: String, mesh: Mesh, elements: PackedInt32Array, offsets: 
 
 
 ## Writes sight_line.gd's limits on every portal material, whatever its sidecar said, and the
-## portal's place (the middle and half the width of what its Portal holder draws) on it and on
-## the bodies its light falls on.
+## portal's place (the pivot of what its Portal holder draws, and how far that reaches from it each
+## way: its hole's size) on it and on the bodies its light falls on.
 func _place_portal() -> void:
 	if _portal_materials.is_empty():
 		return
 	var bounds := AABB()
+	var pivot := Vector3.ZERO
 	var first := true
 	for k in _draw_rid.size():
 		if _draw_holders[k] != &"Portal":
 			continue
 		for j in _draw_elements[k].size():
-			var box := draw_place(k, j) * _draw_meshes[k].get_aabb()
+			var place := draw_place(k, j)
+			var box := place * _draw_meshes[k].get_aabb()
+			if first:
+				pivot = place.origin
 			bounds = box if first else bounds.merge(box)
 			first = false
-	var centre := bounds.get_center()
-	var lip := maxf(bounds.size.x, bounds.size.y) * 0.5
+	var centre := Vector3(pivot.x, pivot.y, bounds.get_center().z)
+	var aperture := Vector4(maxf(absf(bounds.position.x - centre.x), absf(bounds.end.x - centre.x)),
+		bounds.end.y - centre.y, centre.y - bounds.position.y, float(_portal.get("corner", 0.0)))
 	for material in _portal_materials:
 		portal_limits(material)
 		material.set_shader_parameter(&"style", int(_portal.get("style", 0)))
+		material.set_shader_parameter(&"shape", int(_portal.get("shape", 0)))
 		material.set_shader_parameter(&"twist", float(_portal.get("twist", 0.0)))
 		material.set_shader_parameter(&"centre", centre)
-		material.set_shader_parameter(&"lip", lip)
+		material.set_shader_parameter(&"aperture", aperture)
 		material.set_shader_parameter(&"haze", (atmosphere.get("haze", Color(0.08, 0.09, 0.16)) as Color).srgb_to_linear())
+	var reach := maxf(aperture.x, maxf(aperture.y, aperture.z))
 	for material in _glow_materials:
 		material.set_shader_parameter(&"glow_centre", centre)
-		material.set_shader_parameter(&"glow_reach", lip * PORTAL_REACH)
+		material.set_shader_parameter(&"glow_reach", reach * PORTAL_REACH)
 
 
 ## Sets the limits the portal shader holds its light in the view to (sight_line.gd) on `material`.
@@ -574,7 +623,6 @@ static func portal_limits(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"cap_n", SightLine.CAP_N)
 	material.set_shader_parameter(&"cap_g", SightLine.CAP_G)
 	material.set_shader_parameter(&"cap_out", SightLine.CAP_OUT)
-	material.set_shader_parameter(&"spawn_saturation", SightLine.SPAWN_SATURATION)
 	material.set_shader_parameter(&"feather", SightLine.FEATHER)
 	material.set_shader_parameter(&"wavelength", SightLine.WAVELENGTH)
 	material.set_shader_parameter(&"speed", SightLine.SPEED)
@@ -795,6 +843,8 @@ func advance(signals: Signals, step: float) -> void:
 			_glow[e] = Color(linear.r * amount, linear.g * amount, linear.b * amount, 1.0)
 	for k in _live_draws:
 		_write_draw(k)
+	if not is_equal_approx(signals.lane_turn, _lane_turn):
+		_turn_lanes(signals.lane_turn)
 	if not _portal_materials.is_empty():
 		_feed_portal(signals, step)
 	if not _flow_materials.is_empty():
@@ -802,6 +852,18 @@ func advance(signals: Signals, step: float) -> void:
 			else signals.clock * FLOW_IDLE
 		for material in _flow_materials:
 			material.set_shader_parameter(&"flow_phase", phase)
+
+
+## Turns the view down the lanes the preset keeps clear with the lanes, `turn` radians: what stands
+## in the turned view fades into the haze (kinds/kind.gdshaderinc `kind_lane`) and the portal holds
+## its caps there. Kenbu's presets keep the straight view by their build, so 0 changes nothing.
+func _turn_lanes(turn: float) -> void:
+	_lane_turn = turn
+	var haze := (atmosphere.get("haze", Color(0.08, 0.09, 0.16)) as Color).srgb_to_linear()
+	for material in _all_materials:
+		material.set_shader_parameter(&"lane_turn", turn)
+		material.set_shader_parameter(&"lane_mask", 0.0 if turn == 0.0 else 1.0)
+		material.set_shader_parameter(&"lane_haze", Vector3(haze.r, haze.g, haze.b))
 
 
 ## Eases every value the portal shader reads towards what the lights and the music ask of it, within
@@ -812,8 +874,6 @@ func _feed_portal(signals: Signals, step: float) -> void:
 	var core_light := signals.light(int(_portal.get("core", 4)), 0, 0)
 	var rim_light := signals.light(int(_portal.get("rim", 1)), 0, 0)
 	var core_target := _hue(core_light, _portal_core)
-	var grey := core_target.r * 0.2126 + core_target.g * 0.7152 + core_target.b * 0.0722
-	core_target = core_target.lerp(Color(grey, grey, grey), PORTAL_CORE_GREY)
 	var rim_target := _hue(rim_light, _portal_rim)
 	var level := lerpf(PORTAL_IDLE, lerpf(PORTAL_LEAST, 1.0, clampf(core_light.a, 0.0, 1.0)), cross)
 	var depth := (PORTAL_BREATH_SOFT if soft else PORTAL_BREATH) * cross

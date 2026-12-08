@@ -12,9 +12,11 @@ uniform float gain = 1.0;
 uniform vec3 rest : source_color = vec3(0.025, 0.028, 0.045);
 
 varying vec3 light_in;
+varying vec3 world_vertex;
 
 void vertex() {
 	light_in = INSTANCE_CUSTOM.rgb;
+	world_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	POSITION = kind_position(PROJECTION_MATRIX, MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
 }
 
@@ -22,5 +24,5 @@ void fragment() {
 	float edge = 1.0 - abs(dot(NORMAL, VIEW));
 	vec3 back = COLOR.rgb * tone + rim_color * rim * edge * edge * edge;
 	vec3 front = rest + COLOR.rgb * light_in * gain;
-	ALBEDO = FRONT_FACING ? front : back;
+	ALBEDO = mix(lane_haze, FRONT_FACING ? front : back, kind_lane(world_vertex));
 }

@@ -11,6 +11,7 @@ uniform float fog_end = 260.0;
 
 varying vec3 light_in;
 varying float fade;
+varying vec3 world_vertex;
 
 void vertex() {
 	light_in = INSTANCE_CUSTOM.rgb;
@@ -21,11 +22,12 @@ void vertex() {
 		view_vertex = vec4(centre + vec3(VERTEX.xy * size, 0.0), 1.0);
 	}
 	fade = kind_fog(length(view_vertex.xyz), fog_end);
+	world_vertex = (INV_VIEW_MATRIX * view_vertex).xyz;
 	POSITION = kind_position(PROJECTION_MATRIX, view_vertex);
 }
 
 void fragment() {
 	float r = length(UV * 2.0 - 1.0);
 	float soft = max(1.0 - r, 0.0);
-	ALBEDO = light_in * gain * soft * soft * fade * COLOR.rgb;
+	ALBEDO = kind_bloom(world_vertex, light_in * gain * soft * soft * fade * COLOR.rgb) * kind_lane(world_vertex);
 }
