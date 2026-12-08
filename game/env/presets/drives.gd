@@ -87,6 +87,8 @@ var state_first: PackedInt32Array = PackedInt32Array()
 var _shown: PackedFloat32Array = PackedFloat32Array()
 var _integral: PackedFloat32Array = PackedFloat32Array()
 var _primed: PackedByteArray = PackedByteArray()
+## Tools only (`force`): -1, or where in its range every drive is held.
+var _forced: float = -1.0
 
 
 func count() -> int:
@@ -186,6 +188,9 @@ func rewind() -> void:
 ## Drive `d`'s value for element `i` of the row's `n` (`side` -1 left of the runway, else 1; `level`
 ## its light's brightness; `ring` its ring), `step` seconds after the last.
 func value(d: int, i: int, n: int, side: float, level: float, ring: int, signals: Signals, step: float) -> float:
+	if _forced >= 0.0:
+		var span := extent(d, i, n, side)
+		return _forced * 360.0 if span.z > 0.0 else lerpf(span.x, span.y, _forced)
 	var idle := idle_of[d]
 	var cross := signals.cross
 	var rest := 1.0 if channel[d] >= Channel.SCALE else 0.0
@@ -339,3 +344,104 @@ static func _spacing(motion: ChromaMotion) -> float:
 		return 0.0
 	var last := motion.ring_count() - 1
 	return motion.ring_positions[last] / (float(last) * ChromaMotion.REST_STEP) - 1.0
+
+
+## Holds every drive at `t` of its range (0 its least value, 1 its most; an endless turn at `t` of a
+## full turn), or lets them follow their sources again for -1: tools/env_shot.gd shows a preset's
+## machinery at both ends of its travel with it.
+func force(t: float) -> void:
+	_forced = t
+
+
+## The values drive `d` can give element `i` of `n` (`side` as `value`): Vector3(least, most, 1 when
+## it has no bound, else 0), over its song and its idle drive and every look between, worked out
+## from its spec as `_shaped` works out a value. Springs ease towards a value without overshooting
+## it, so they add nothing. game/env/presets/sight_line.gd samples a part's motion over it.
+func extent(d: int, i: int, n: int, side: float) -> Vector3:
+	var own := _extent_of(d, i, n, side)
+	var idle := idle_of[d]
+	var rest := 1.0 if channel[d] >= Channel.SCALE else 0.0
+	var other := _extent_of(idle, i, n, side) if idle >= 0 else Vector3(rest, rest, 0.0)
+	return Vector3(minf(own.x, other.x), maxf(own.y, other.y), maxf(own.z, other.z))
+
+
+func _extent_of(d: int, i: int, n: int, side: float) -> Vector3:
+	var span := _source_extent(d)
+	var lo := span.x
+	var hi := span.y
+	var endless := span.z > 0.0
+	var g := gain[d]
+	if g == 0.0:
+		lo = 0.0
+		hi = 0.0
+		endless = false
+	lo = lo * g + offset[d]
+	hi = hi * g + offset[d]
+	if lo > hi:
+		var swap := lo
+		lo = hi
+		hi = swap
+	match shape[d]:
+		Shape.SIN, Shape.TRI:
+			lo = 0.0
+			hi = 1.0
+			endless = false
+		Shape.ABS:
+			if not endless:
+				var a := absf(lo)
+				var b := absf(hi)
+				lo = 0.0 if lo < 0.0 and hi > 0.0 else minf(a, b)
+				hi = maxf(a, b)
+	var mode := flags[d]
+	if mode & CLAMP:
+		lo = clampf(lo, 0.0, 1.0) if not endless else 0.0
+		hi = clampf(hi, 0.0, 1.0) if not endless else 1.0
+		endless = false
+	if endless:
+		return Vector3(-INF, INF, 1.0)
+	if has_range[d] == 1:
+		var a := lerpf(range_from[d], range_to[d], lo)
+		var b := lerpf(range_from[d], range_to[d], hi)
+		lo = minf(a, b)
+		hi = maxf(a, b)
+	if mode & FLASH:
+		var rest := 1.0 if channel[d] >= Channel.SCALE else 0.0
+		lo = minf(lo, rest)
+		hi = maxf(hi, rest)
+	var k := ratio[d]
+	if mode & ALTERNATE and i % 2 == 1:
+		k = -k
+	if mode & INDEX:
+		k *= float(i + 1)
+	if mode & CENTERED:
+		k *= float(i) - float(n - 1) * 0.5
+	if mode & MIRROR and side < 0.0:
+		k = -k
+	lo *= k
+	hi *= k
+	if lo > hi:
+		var swap := lo
+		lo = hi
+		hi = swap
+	if mode & INTEGRATE and (lo < 0.0 or hi > 0.0):
+		return Vector3(-INF, INF, 1.0)
+	return Vector3(lo, hi, 0.0)
+
+
+## The values source `d` gives before it is shaped: Vector3(least, most, 1 when it has no bound).
+## Laser rates and ring spacing have a practical top in the plain format (speed 8, Kenbu's zoom
+## steps) that Chroma's precise values pass, so they count as endless unless the drive clamps them.
+func _source_extent(d: int) -> Vector3:
+	match source[d]:
+		Source.CONST:
+			return Vector3(1.0, 1.0, 0.0)
+		Source.BEAT_SLAM:
+			return Vector3(-SLAM_BOUNCE, maxf(1.0, accent[d]), 0.0)
+		Source.KICK:
+			return Vector3(-4.0, 4.0, 0.0)
+		Source.LIGHT:
+			return Vector3(0.0, 2.0, 0.0)
+		Source.PULSE, Source.BASS, Source.MIDS, Source.TREBLE, Source.BAND, Source.BAND_SPREAD, \
+				Source.ZOOM_STATE, Source.BEAT_PHASE, Source.BAR_PHASE:
+			return Vector3(0.0, 1.0, 0.0)
+	return Vector3(-INF, INF, 1.0)

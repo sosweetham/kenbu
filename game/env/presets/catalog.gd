@@ -12,7 +12,7 @@ const ECLIPSE: String = "kenbu/eclipse"
 const BUILT_IN_DIR: String = "res://assets/environments"
 const USER_ROOT: String = "user://environments"
 ## Kenbu's own presets in the order they are offered, after Eclipse.
-const BUILT_IN: PackedStringArray = ["orrery", "foundry", "shutterfield", "semaphore"]
+const BUILT_IN: PackedStringArray = ["foundry", "loom", "orrery", "berth"]
 const ECLIPSE_INFO: Dictionary = {
 	"id": ECLIPSE, "name": "Eclipse", "author": "Kenbu", "preview": "",
 	"about": "A still night under an eclipsed moon: fans of light, halo arcs and blades of light.",
@@ -22,6 +22,8 @@ const ECLIPSE_INFO: Dictionary = {
 static var user_dir: String = USER_ROOT
 ## id -> why the preset could not be shown when it was last loaded.
 static var _problems: Dictionary = {}
+## id -> what was left out of it when it was last built (parts hidden from the view down the lanes).
+static var _notes: Dictionary = {}
 
 
 static func dir_of(id: String) -> String:
@@ -56,17 +58,19 @@ static func installed() -> PackedStringArray:
 
 
 ## {id, name, author, about, preview (a picture's full path or ""), problem ("" when it can be
-## shown).
+## shown), note (what was left out of it when it last stood, or "")}.
 static func describe(id: String) -> Dictionary:
 	if id == ECLIPSE or not is_installed(id):
 		var eclipse := ECLIPSE_INFO.duplicate()
 		eclipse.preview = BUILT_IN_DIR.path_join("eclipse/preview.png")
 		eclipse.problem = "" if id == ECLIPSE else "it is not installed"
+		eclipse.note = ""
 		return eclipse
 	var sidecar := Sidecar.read(dir_of(id))
 	return {"id": id, "name": sidecar.get("name", id.get_file()), "author": sidecar.get("author", ""),
 		"about": sidecar.get("about", ""), "preview": sidecar.get("preview", ""),
-		"problem": sidecar.problem if not sidecar.ok else String(_problems.get(id, ""))}
+		"problem": sidecar.problem if not sidecar.ok else String(_problems.get(id, "")),
+		"note": String(_notes.get(id, ""))}
 
 
 ## Reads preset `id` on a worker and calls `done` on the main thread with the built preset
@@ -104,6 +108,11 @@ static func build(prepared: Dictionary, id: String) -> Node3D:
 	_problems.erase(id)
 	var preset: Node3D = GltfPreset.new()
 	preset.call(&"build", prepared, id)
+	var hidden := int(preset.get(&"hidden_parts"))
+	_notes.erase(id)
+	if hidden > 0:
+		_notes[id] = "%d %s hidden: %s the view down the lanes." % [hidden, "part" if hidden == 1 else "parts",
+			"it crosses" if hidden == 1 else "they cross"]
 	for text: String in preset.get(&"warnings"):
 		push_warning("Environment %s: %s." % [id, text])
 	return preset

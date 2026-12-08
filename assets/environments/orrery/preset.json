@@ -1,18 +1,1399 @@
 {
-  "about": "An armillary sphere whose hoops turn on the map's ring events; telescopes sweep rays with its lasers.",
+  "about": "An observatory terrace: planets circle overhead on ring events, telescopes sweep the sky with the lasers.",
   "atmosphere": {
     "background": "#070914",
+    "clear_cone": true,
     "floor_base": "#05060e",
-    "floor_line": "#1a2048",
+    "floor_line": "#161c40",
+    "floor_react": 0.0,
     "fog": [
-      45.0,
-      330.0
+      90.0,
+      460.0
     ],
-    "haze": "#151b38",
+    "haze": "#141a36",
     "zenith": "#03040b"
   },
+  "attachments": [
+    {
+      "box": [
+        0.2,
+        10.6,
+        -0.4,
+        0.8,
+        0.2,
+        0.8
+      ],
+      "in": "Reach_1",
+      "node": "Moonlet_1",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.4,
+        -0.6,
+        -0.6,
+        59.6,
+        1.2,
+        1.2
+      ],
+      "in": "Arm_1",
+      "node": "Reach_1",
+      "point": [
+        -11.7,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        63.6,
+        -0.9,
+        -0.9,
+        8.0,
+        1.8,
+        1.8
+      ],
+      "in": "Arm_1",
+      "node": "Reach_1",
+      "point": [
+        -0.2,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.4,
+        -0.6,
+        -0.6,
+        49.6,
+        1.2,
+        1.2
+      ],
+      "in": "Arm_2",
+      "node": "Reach_2",
+      "point": [
+        -11.7,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        53.6,
+        -0.9,
+        -0.9,
+        8.0,
+        1.8,
+        1.8
+      ],
+      "in": "Arm_2",
+      "node": "Reach_2",
+      "point": [
+        -0.2,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        0.2,
+        9.35,
+        -0.4,
+        0.8,
+        0.2,
+        0.8
+      ],
+      "in": "Reach_3",
+      "node": "Moonlet_3",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.4,
+        -0.6,
+        -0.6,
+        40.6,
+        1.2,
+        1.2
+      ],
+      "in": "Arm_3",
+      "node": "Reach_3",
+      "point": [
+        -11.7,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        44.6,
+        -0.9,
+        -0.9,
+        8.0,
+        1.8,
+        1.8
+      ],
+      "in": "Arm_3",
+      "node": "Reach_3",
+      "point": [
+        -0.2,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.4,
+        -0.6,
+        -0.6,
+        31.6,
+        1.2,
+        1.2
+      ],
+      "in": "Arm_4",
+      "node": "Reach_4",
+      "point": [
+        -11.7,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        35.6,
+        -0.9,
+        -0.9,
+        8.0,
+        1.8,
+        1.8
+      ],
+      "in": "Arm_4",
+      "node": "Reach_4",
+      "point": [
+        -0.2,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.4,
+        -0.6,
+        -0.6,
+        23.6,
+        1.2,
+        1.2
+      ],
+      "in": "Arm_5",
+      "node": "Reach_5",
+      "point": [
+        -11.7,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        27.6,
+        -0.9,
+        -0.9,
+        8.0,
+        1.8,
+        1.8
+      ],
+      "in": "Arm_5",
+      "node": "Reach_5",
+      "point": [
+        -0.2,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.4,
+        -0.6,
+        -0.6,
+        16.6,
+        1.2,
+        1.2
+      ],
+      "in": "Arm_6",
+      "node": "Reach_6",
+      "point": [
+        -11.7,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        20.6,
+        -0.9,
+        -0.9,
+        8.0,
+        1.8,
+        1.8
+      ],
+      "in": "Arm_6",
+      "node": "Reach_6",
+      "point": [
+        -0.2,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -1.2,
+        2.6,
+        -0.4,
+        2.4,
+        0.8,
+        0.8
+      ],
+      "in": "Mount_L",
+      "node": "Scope_L",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -1.2,
+        2.6,
+        -0.4,
+        2.4,
+        0.8,
+        0.8
+      ],
+      "in": "Mount_R",
+      "node": "Scope_R",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        16.935,
+        -40.0,
+        -36.552,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_00",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        19.935,
+        -40.0,
+        -34.927,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_01",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        22.786,
+        -40.0,
+        -33.052,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_02",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        25.466,
+        -40.0,
+        -30.941,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_03",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        27.957,
+        -40.0,
+        -28.609,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_04",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        30.24,
+        -40.0,
+        -26.073,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_05",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        32.299,
+        -40.0,
+        -23.352,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_06",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        34.118,
+        -40.0,
+        -20.465,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_07",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        35.685,
+        -40.0,
+        -17.434,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_08",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        36.988,
+        -40.0,
+        -14.281,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_09",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        38.017,
+        -40.0,
+        -11.028,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_10",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        38.765,
+        -40.0,
+        -7.699,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_11",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        39.227,
+        -40.0,
+        -4.318,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_12",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        39.399,
+        -40.0,
+        -0.91,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_13",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        39.28,
+        -40.0,
+        2.5,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_14",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        38.87,
+        -40.0,
+        5.887,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_15",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        38.174,
+        -40.0,
+        9.227,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_16",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        37.195,
+        -40.0,
+        12.496,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_17",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        35.942,
+        -40.0,
+        15.669,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_18",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        34.422,
+        -40.0,
+        18.725,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_19",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        32.648,
+        -40.0,
+        21.639,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_20",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        30.632,
+        -40.0,
+        24.392,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_21",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        28.388,
+        -40.0,
+        26.962,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_22",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        25.934,
+        -40.0,
+        29.333,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_23",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        23.286,
+        -40.0,
+        31.485,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_24",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        20.465,
+        -40.0,
+        33.404,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_25",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        17.49,
+        -40.0,
+        35.075,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_26",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        14.384,
+        -40.0,
+        36.487,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_27",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        11.169,
+        -40.0,
+        37.629,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_28",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        7.868,
+        -40.0,
+        38.493,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_29",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        4.506,
+        -40.0,
+        39.073,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_30",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        1.106,
+        -40.0,
+        39.364,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_31",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -2.306,
+        -40.0,
+        39.364,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_32",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -5.706,
+        -40.0,
+        39.073,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_33",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -9.068,
+        -40.0,
+        38.493,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_34",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -12.369,
+        -40.0,
+        37.629,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_35",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -15.584,
+        -40.0,
+        36.487,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_36",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -18.69,
+        -40.0,
+        35.075,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_37",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -21.665,
+        -40.0,
+        33.404,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_38",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -24.486,
+        -40.0,
+        31.485,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_39",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -27.134,
+        -40.0,
+        29.333,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_40",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -29.588,
+        -40.0,
+        26.962,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_41",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -31.832,
+        -40.0,
+        24.392,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_42",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -33.848,
+        -40.0,
+        21.639,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_43",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -35.622,
+        -40.0,
+        18.725,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_44",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -37.142,
+        -40.0,
+        15.669,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_45",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -38.395,
+        -40.0,
+        12.496,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_46",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -39.374,
+        -40.0,
+        9.227,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_47",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -40.07,
+        -40.0,
+        5.887,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_48",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -40.48,
+        -40.0,
+        2.5,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_49",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -40.599,
+        -40.0,
+        -0.91,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_50",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -40.427,
+        -40.0,
+        -4.318,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_51",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -39.965,
+        -40.0,
+        -7.699,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_52",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -39.217,
+        -40.0,
+        -11.028,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_53",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -38.188,
+        -40.0,
+        -14.281,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_54",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -36.885,
+        -40.0,
+        -17.434,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_55",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -35.318,
+        -40.0,
+        -20.465,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_56",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -33.499,
+        -40.0,
+        -23.352,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_57",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -31.44,
+        -40.0,
+        -26.073,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_58",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -29.157,
+        -40.0,
+        -28.609,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_59",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -26.666,
+        -40.0,
+        -30.941,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_60",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -23.986,
+        -40.0,
+        -33.052,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_61",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -21.135,
+        -40.0,
+        -34.927,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_62",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -18.135,
+        -40.0,
+        -36.552,
+        1.2,
+        32.1,
+        1.2
+      ],
+      "in": "Sleeves",
+      "node": "Rod_63",
+      "point": [
+        0.0,
+        -6.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -103.0,
+        -103.0,
+        -1.2,
+        206.0,
+        206.0,
+        2.4
+      ],
+      "in": "Vernier",
+      "node": "Transit",
+      "point": [
+        0.0,
+        102.0,
+        0.0
+      ]
+    }
+  ],
   "author": "Kenbu",
-  "focal_size": 140.0,
+  "focal_size": 24.0,
   "format": 1,
   "keep": [
     "aurora",
@@ -20,27 +1401,48 @@
   ],
   "materials": {
     "Bloom": {
-      "gain": 0.2,
+      "gain": 0.28,
       "kind": "glow"
     },
-    "Frame": {
+    "Brass": {
       "kind": "body",
       "rim": 0.55,
-      "rim_color": "#3a4890",
-      "spill": 0.05,
-      "tone": "#191c2c"
+      "rim_color": "#a88a50",
+      "spill": 0.06,
+      "tone": "#3a3022"
     },
     "Lamp": {
-      "gain": 1.7,
-      "kind": "light"
+      "gain": 1.6,
+      "kind": "light",
+      "rest": "#0c0d18"
+    },
+    "Orb": {
+      "kind": "body",
+      "rim": 0.5,
+      "rim_color": "#c8d0ff",
+      "spill": 0.55,
+      "tone": "#1a1c2a"
     },
     "Ray": {
-      "gain": 0.5,
-      "kind": "beam"
+      "fog_end": 500.0,
+      "gain": 0.3,
+      "kind": "beam",
+      "taper": 1.1
+    },
+    "Stone": {
+      "kind": "body",
+      "rim": 0.3,
+      "rim_color": "#2c3670",
+      "spill": 0.02,
+      "tone": "#12131c"
     }
   },
   "name": "Orrery",
   "parts": [
+    {
+      "nodes": "Terrace",
+      "part": "Decor"
+    },
     {
       "drives": [
         {
@@ -48,7 +1450,7 @@
           "flash": true,
           "range": [
             1.0,
-            1.1
+            1.12
           ],
           "source": "bass",
           "spring": 0.08
@@ -58,7 +1460,7 @@
         "ids": "group",
         "type": 1
       },
-      "nodes": "Core",
+      "nodes": "Sun",
       "part": "Moon"
     },
     {
@@ -70,182 +1472,69 @@
             0
           ],
           "channel": "rotate",
+          "gain": 0.45,
           "idle": {
-            "gain": 3.0,
-            "ratio": "alternate",
+            "gain": 0.3,
+            "ratio": "index",
             "source": "clock"
           },
-          "max_rate": 45.0,
-          "ratio": "alternate",
-          "source": "ring:spin",
-          "spring": 0.25
+          "ratio": "index",
+          "source": "clock"
         },
         {
-          "channel": "scale",
-          "gain": 0.45,
-          "offset": 1.0,
-          "source": "ring:zoom",
-          "spring": 0.5
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 0.25,
+          "max_rate": 6.0,
+          "source": "ring:spin",
+          "spring": 0.6
         }
       ],
-      "light": {
-        "type": 1
-      },
-      "nodes": "Hoop_*",
-      "part": "Halo",
+      "nodes": "Arm_*",
+      "part": "SmallRings",
       "rings": true
     },
     {
       "drives": [
         {
           "axis": [
-            0,
-            0,
-            1
-          ],
-          "channel": "scale",
-          "idle": {
-            "gain": 0.05,
-            "range": [
-              0.5,
-              0.8
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.125
-          },
-          "range": [
-            0.55,
-            1.25
-          ],
-          "source": "mids",
-          "spring": 0.1
-        }
-      ],
-      "light": {
-        "type": 0
-      },
-      "nodes": "Spoke_*",
-      "part": "Fans"
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
             1,
+            0,
             0
           ],
-          "channel": "scale",
+          "channel": "translate",
+          "clamp": true,
+          "gain": 2.0,
           "idle": {
-            "gain": 0.12,
+            "gain": 0.015,
             "range": [
-              0.25,
-              0.7
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.03125
-          },
-          "range": [
-            0.25,
-            2.6
-          ],
-          "source": "band:spread",
-          "spring": 0.06
-        }
-      ],
-      "light": {
-        "ids": "group",
-        "type": 1
-      },
-      "nodes": "Tick_*",
-      "part": "Spectrum"
-    },
-    {
-      "nodes": "Mount_*",
-      "part": "BladesLeft|BladesRight"
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
-            1,
-            0
-          ],
-          "channel": "rotate",
-          "gain": 0.002778,
-          "idle": {
-            "gain": 0.04,
-            "range": [
-              -14.0,
-              14.0
+              0.0,
+              2.0
             ],
             "shape": "sin",
             "source": "clock",
             "spread": 0.17
           },
-          "max_rate": 120.0,
-          "mirror": "x",
-          "range": [
-            -28.0,
-            28.0
-          ],
-          "shape": "sin",
-          "source": "laser",
-          "spring": 0.15
-        }
-      ],
-      "nodes": "Scope_*",
-      "part": "BladesLeft|BladesRight"
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            1,
-            0,
-            0
-          ],
-          "channel": "rotate",
-          "flash": true,
           "range": [
             0.0,
-            5.0
+            6.0
           ],
-          "source": "pulse",
-          "spring": 0.12
+          "source": "ring:zoom",
+          "spring": 0.7
         }
       ],
       "light": {
-        "order": "near",
         "type": [
-          2,
-          3
+          6,
+          7
         ]
       },
-      "nodes": "Tube_*",
-      "part": "BladesLeft|BladesRight"
-    },
-    {
-      "drives": [
-        {
-          "channel": "light",
-          "range": [
-            0.3,
-            1.5
-          ],
-          "shape": "sin",
-          "source": "bar_phase",
-          "spread": 0.0416667
-        }
-      ],
-      "light": {
-        "type": 4
-      },
-      "nodes": "Tooth_*",
-      "part": "Strips"
+      "nodes": "Reach_*",
+      "part": "SmallRings"
     },
     {
       "drives": [
@@ -257,9 +1546,18 @@
           ],
           "channel": "rotate",
           "gain": 9.0,
-          "mirror": "x",
+          "idle": {
+            "gain": 4.0,
+            "source": "clock"
+          },
           "source": "clock"
-        },
+        }
+      ],
+      "nodes": "Moonlet_*",
+      "part": "SmallRings"
+    },
+    {
+      "drives": [
         {
           "axis": [
             0,
@@ -267,32 +1565,289 @@
             0
           ],
           "channel": "rotate",
-          "gain": 40.0,
-          "integrate": true,
-          "mirror": "x",
-          "source": "mids"
+          "gain": 2.5,
+          "idle": {
+            "gain": 1.0,
+            "source": "clock"
+          },
+          "source": "clock"
+        }
+      ],
+      "nodes": "Hub",
+      "part": "SmallRings"
+    },
+    {
+      "nodes": "Pier_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 0.0028,
+          "idle": {
+            "gain": 0.02,
+            "range": [
+              -10.0,
+              10.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.25
+          },
+          "max_rate": 45.0,
+          "range": [
+            -28.0,
+            28.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.25
+        }
+      ],
+      "nodes": "Mount_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "channel": "rotate",
+          "idle": {
+            "gain": 0.05,
+            "range": [
+              -4.0,
+              4.0
+            ],
+            "shape": "sin",
+            "source": "clock"
+          },
+          "range": [
+            -6.0,
+            6.0
+          ],
+          "shape": "sin",
+          "source": "beat_phase",
+          "spring": 0.15
         }
       ],
       "light": {
         "type": [
-          6,
-          7
+          2,
+          3
         ]
       },
-      "nodes": "Orbit_*",
-      "part": "ShardsLeft|ShardsRight"
+      "nodes": "Scope_*",
+      "part": "BladesLeft|BladesRight"
     },
     {
-      "nodes": "Pillar_*",
-      "part": "ShardsLeft|ShardsRight"
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "translate",
+          "idle": {
+            "gain": 0.1,
+            "range": [
+              0.2,
+              2.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.031
+          },
+          "range": [
+            0.0,
+            6.0
+          ],
+          "source": "band:spread",
+          "spring": 0.07
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": [
+          10,
+          11
+        ]
+      },
+      "nodes": "Rod_*",
+      "part": "Spectrum"
     },
     {
-      "nodes": "Plinth",
-      "part": "Decor"
-    },
-    {
-      "nodes": "Groove",
+      "drives": [
+        {
+          "channel": "light",
+          "range": [
+            0.45,
+            1.2
+          ],
+          "shape": "sin",
+          "source": "bar_phase",
+          "spread": 0.0417
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 4
+      },
+      "nodes": "Bollard_*",
       "part": "Strips"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 90.0,
+          "idle": {
+            "gain": 12.0,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "integrate": true,
+          "ratio": "alternate",
+          "source": "mids"
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 0
+      },
+      "nodes": "Lantern_*",
+      "part": "Fans"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.08,
+          "max_rate": 5.0,
+          "source": "ring:spin",
+          "spring": 0.5
+        },
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "translate",
+          "clamp": true,
+          "gain": 2.0,
+          "range": [
+            0.0,
+            30.0
+          ],
+          "source": "ring:zoom",
+          "spring": 1.0
+        }
+      ],
+      "light": {
+        "type": 1
+      },
+      "nodes": "Meridian",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": -0.25,
+          "idle": {
+            "gain": -1.0,
+            "source": "clock"
+          },
+          "max_rate": 15.0,
+          "source": "ring:spin",
+          "spring": 0.4
+        },
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "translate",
+          "clamp": true,
+          "gain": 2.0,
+          "range": [
+            0.0,
+            30.0
+          ],
+          "source": "ring:zoom",
+          "spring": 1.0
+        }
+      ],
+      "light": {
+        "type": 1
+      },
+      "nodes": "Vernier",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.0028,
+          "idle": {
+            "gain": 0.01,
+            "range": [
+              -25.0,
+              25.0
+            ],
+            "shape": "sin",
+            "source": "clock"
+          },
+          "max_rate": 15.0,
+          "range": [
+            -40.0,
+            40.0
+          ],
+          "shape": "sin",
+          "source": "laser:left",
+          "spring": 0.3
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Transit",
+      "part": "Halo"
     }
   ],
   "preview": "preview.png",

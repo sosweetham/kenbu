@@ -97,7 +97,9 @@ to run wherever Godot and OpenXR run.
 
 - Five worlds to play in, picked under Settings, World: Eclipse, Kenbu's still night, and four
   with moving machinery that follows the map's lights, ring and laser events and the music:
-  Orrery, Foundry, Shutterfield and Semaphore. Custom platforms stand in any of them.
+  Foundry (an iron hall of presses and cranes), Loom (a weaving shed), Orrery (an observatory
+  terrace under the stars) and Berth (a station pier in orbit). Each keeps the view down the lanes
+  clear. Custom platforms stand in any of them.
 - Make your own as a glTF scene with a `preset.json` beside it, in the `environments` folder of
   Kenbu's data (the settings' folder button opens it). The format is in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#environment-presets-gameenvpresets).

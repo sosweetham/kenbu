@@ -1070,8 +1070,9 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
 - Roles. Everything that hides or moves scenery by its role goes through `world.part(name)`: a
   Chroma map's environment commands (removal hides, the moon moves), a platform's hide flags, a
   video screen. While a preset stands, its holders answer for Moon, Fans, Halo, BladesLeft,
-  BladesRight, Strips, ShardsLeft, ShardsRight and the preset-only Aurora, Spectrum, SmallRings and
-  Decor; `scenery_parts()` lists them for a clearing map. Eclipse's own parts are hidden while it
+  BladesRight, Strips, ShardsLeft, ShardsRight and the preset-only Aurora, Spectrum, SmallRings,
+  Decor and Shell (a hall's walls, roof and floor: static and dark, the one part allowed to stand
+  in the view ahead); `scenery_parts()` lists them for a clearing map. Eclipse's own parts are hidden while it
   stands, except those it keeps (`keep`: `moon`, `aurora`, `motes`). The stand, runway, mirror,
   cinema screen, platforms, Vivify and spectator layers are untouched; a Chroma map's moon scale is
   measured against the preset's `focal_size`.
@@ -1099,23 +1100,57 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   `laser_rate` (its side's speed). Rotation is capped at 90°/s and 30°/s under reduce_flashing,
   flashes are dropped there, and `idle` is a calmer drive the menus cross into.
 - Sidecar (`sidecar.gd`, format 1): `name`, `author`, `about`, `scene`, `preview`, `keep`,
-  `focal_size`, `atmosphere` (`background`, `zenith`, `haze`, `fog` [begin, end], `floor_line`,
-  `floor_base`), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
+  `focal_size`, `far_wall` (metres ahead of a hall's far wall: a video screen standing at or past
+  it hides the Shell nodes named `FarWall*`), `atmosphere` (`background`, `zenith`, `haze`, `fog`
+  [begin, end], `floor_line`, `floor_base`, `floor` (false takes Kenbu's floor away, for space),
+  `floor_react` (0 to 1, how much the floor ripples and pulses with the show; Eclipse's is 1),
+  `clear_cone` (default true: the sky's veil and pulse and the motes leave the view ahead clear)),
+  `attachments` (fixings for tools and tests, below), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
   ...}`) and `parts`: rows of `{nodes` (a name pattern, or a path pattern with `/`), `part`
   (`"A"` or `"Left|Right"`, split by side), `rings`, `per_ring`, `light: {type` (one type or
   `[left, right]`), `ids` (`element` or `group`), `order` (`name` or `near`)`}`, `drives}`. Types 0
   to 4, 6 and 7 must each be shown somewhere.
 - Coordinates: glTF metres, -Z ahead, the player's feet at the origin, the ground 10 m below.
-  Nothing may reach into the space kept clear (`gltf_preset.gd` KEEP_OUT: the runway corridor
-  |x| < 3.5 m, -1 to 4 m up, out to 45 m; the stand; the platform room). Limits: 32 MiB a folder,
-  2000 nodes, 200 000 triangles, 48 draws, 4096 elements, 64 parts and materials. A preset over
-  them, or with an unknown format, is refused with the reason.
+  Limits: 32 MiB a folder, 2000 nodes, 200 000 triangles, 48 draws, 4096 elements, 64 parts and
+  materials. A preset over them, or with an unknown format, is refused with the reason.
+- Sight line (`sight_line.gd`). The view down the lanes stays clear: nothing but the floor, the
+  runway and stand, the sky and a preset's dark static Shell may stand within 18° either side of
+  straight ahead, 14° up and 12° down from the eye (1.7 m up), out to the far plane. A frame may
+  surround it (a ring whose hole holds the whole view). The check is data, not pictures: a guard
+  pyramid a little wider than that promise, its apex just behind the eye, cut by the ground, and
+  the spaces kept clear around the player and the notes (KEEP_OUT: the runway corridor |x| < 3.5 m,
+  -1 to 4 m up, out to 45 m; the stand; the platform room). Every drawn node is placed over its
+  motion: each drive's `extent` (`drives.gd`: the values its source, shape, range, clamp, ratio and
+  idle drive can give) is sampled, endless turns all the way round, combined with the drives of
+  the elements it rides on (every pose, or the extremes and a spread of others past 512 for a
+  player's, 4096 for the generator); its triangles are clipped against the guard. A Shell surface
+  counts as dark when its tone and rim are no brighter than 1.25 times the haze (at least 0.035
+  linear luminance). A part that slides or grows without end cannot be placed and fails too. On a
+  player's preset whatever reaches in is hidden with what rides on it, the load warns naming it,
+  and the settings say how many parts were hidden (a preset with nothing left is refused); past
+  600 000 triangle tests the rest are judged by their bounds. Kenbu's own are checked exactly by
+  their generator, which writes nothing while anything reaches in, and in play by the tests.
+- Mechanisms. Nothing just ends: a piston slides in a sleeve and drives something, an arm ends in a
+  joint, a cap or a tool. `attachments` declares it: `[{node, point [x, y, z] in node's space, in
+  (another node), box [x, y, z, width, height, depth] in that one's space}]`; the generator and the
+  tests force every drive to 0, ¼, ½, ¾ and 1 of its travel (`drives.gd` `force`) and require each
+  point to stay in its box. The game does not read them.
 - Kenbu's four are original designs, authored reproducibly by `tools/env_presets.gd` (meshes from
-  `tools/env_builder.gd`): Orrery (a gimbal sphere of turning hoops, telescopes sweeping rays,
-  planets), Foundry (presses slamming on the beat, meshing flywheels, gantry lamps, furnace slats
-  rising with the bands), Shutterfield (walls of flip panels turning in waves, hexagonal frames, a
-  fan of rays) and Semaphore (signal masts snapping their arms down the row, beacon drums on
-  risers, floodlights). `tools/env_shot.gd` renders them and writes their previews;
+  `tools/env_builder.gd`; it checks each one's sight line and fixings and writes nothing on a
+  problem): Foundry (an enclosed iron hall: presses on the walls slamming their rams on the beat,
+  flywheels turning on ring spins, crane bridges running on zooms with trolleys and work lights on
+  the lasers, furnace doors rising with the light, a steam engine and governor, gauges with the
+  bands; the dark far wall and its door ahead), Loom (a weaving shed under a sawtooth roof: rows of
+  looms with heddles, battens and shuttles on the beat, glazing louvres flipping with the lights and
+  shafts of light through them on the lasers, line-shaft pulleys on ring spins, creel bobbins with
+  the bands), Orrery (an open observatory terrace: planets on telescoping arms circling a column
+  behind the player on ring events, telescopes slewing with the lasers and beaming into the sky, a
+  dial of rods rising with the bands, a graduated meridian circle framing the view far ahead) and
+  Berth (a station pier in orbit: robot arms welding a freighter alongside with the left lasers, a
+  solar wing tilting its panels with the bands, a docking collar framing the view that turns on
+  ring spins with clamps reaching out on zooms, the spine and a habitat wheel overhead, a planet
+  below). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
+  promised view on the eye shots, `--extremes` forces every drive to both ends);
   `SHOT_ENVIRONMENT` picks one in `game_shot`, `vr_shot`, `platforms_shot` and `chroma_shot`.
 
 ## Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`)

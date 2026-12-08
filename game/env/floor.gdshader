@@ -20,6 +20,9 @@ uniform float pulse = 0.0;
 uniform float ripple = 0.0;
 uniform float ripple_radius = 0.0;
 uniform float bass = 0.0;
+// How much the beat's ripple and the horizon's pulse show: an environment preset keeps the floor
+// under the lanes still (game/env/presets/sidecar.gd `floor_react`).
+uniform float react = 1.0;
 
 varying vec2 p;
 
@@ -47,7 +50,7 @@ void fragment() {
 
 	float to_ring = (dist - ripple_radius) / (0.5 + ripple_radius * 0.025);
 	float ring = exp(-to_ring * to_ring);
-	col += (glow + line * 2.0) * ring * ripple;
+	col += (glow + line * 2.0) * ring * ripple * react;
 
 	float far = smoothstep(14.0, 90.0, -p.y);
 	float off_path = p.x / (1.0 + dist * 0.03);
@@ -56,6 +59,6 @@ void fragment() {
 	col += moon.rgb * moon.a * streak * shimmer * far * (0.2 + 0.4 * bass);
 
 	// Meets the sky's horizon colour (sky.gdshader at up = 0).
-	col = mix(col, haze + glow * (0.3 + 0.45 * pulse), smoothstep(110.0, 420.0, dist));
+	col = mix(col, haze + glow * (0.3 + 0.45 * pulse * react), smoothstep(110.0, 420.0, dist));
 	ALBEDO = col;
 }

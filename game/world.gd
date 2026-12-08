@@ -75,7 +75,10 @@ const MOTION_TYPES: PackedInt32Array = [
 ## Lasers a side an environment preset's motion keeps start angles for (ChromaMotion.MOST_LASERS).
 const PRESET_LASERS: PackedInt32Array = [ChromaMotion.MOST_LASERS, ChromaMotion.MOST_LASERS]
 ## Parts only an environment preset has (`part`).
-const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor"]
+const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor", &"Shell"]
+## A video screen standing this many metres short of a preset hall's far wall, or past it, takes
+## the wall away so the screen is not behind it (game/env/presets/gltf_preset.gd `hide_far_wall`).
+const FAR_WALL_GAP: float = 2.0
 
 const BACKGROUND := Color("#0b0e1a")
 const ZENITH := Color("#05060f")
@@ -523,6 +526,13 @@ func _apply_atmosphere() -> void:
 	if not _eclipse_shows(&"Aurora"):
 		_sky.set_shader_parameter(&"panels_left", 0)
 		_sky.set_shader_parameter(&"panels_right", 0)
+	# Eclipse's own floor follows the music and its sky's veils cross the whole sky; a preset keeps
+	# the view down the lanes still unless its sidecar says otherwise.
+	var clear := preset != null and bool(air.get("clear_cone", true))
+	_floor.set_shader_parameter(&"react", float(air.get("floor_react", 0.0)) if preset != null else 1.0)
+	_sky.set_shader_parameter(&"clear_cone", 1.0 if clear else 0.0)
+	_motes.set_shader_parameter(&"clear_cone", 1.0 if clear else 0.0)
+	_floor_part.visible = preset == null or bool(air.get("floor", true))
 
 
 ## The song's ring and laser motion for the environment preset, unless Chroma's lighting brings its
@@ -612,6 +622,9 @@ func _apply_platform_hides() -> void:
 		if node != null:
 			node.visible = false
 	_platform_hidden = hidden
+	if preset != null and float(preset.get(&"far_wall")) > 0.0:
+		var past := _screen != null and -_screen.cinema.position.z >= float(preset.get(&"far_wall")) - FAR_WALL_GAP
+		preset.call(&"hide_far_wall", past)
 	var chroma := _lights != null and _lights.plays_lights()
 	_moon.set_shader_parameter(&"arcs", 0.0 if chroma or hidden.has(&"Halo") else 1.0)
 	for node in _highway_hidden:

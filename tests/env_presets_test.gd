@@ -1,9 +1,11 @@
 ## Environment presets (game/env/presets/): Kenbu's built ones load within their budgets and their
-## kind shaders read no depth or screen; a preset stands in for Eclipse's parts by role and gives
-## them back; a platform's hide flags reach its holders; its machinery follows the map's ring spins
-## and zooms, laser speeds, light sides, the beat and the music's bands, slower with reduce_flashing
-## and calm in the menus; a frame of it allocates nothing; a player's preset is found, refused with
-## a reason when broken, and remembered by the settings.
+## kind shaders read no depth or screen; nothing of theirs enters the view down the lanes through a
+## busy show and their fixings hold at every end of their travel; a preset stands in for Eclipse's
+## parts by role and gives them back, leaving Eclipse as it was; a platform's hide flags reach its
+## holders; its machinery follows the map's ring spins and zooms, laser speeds, light sides, the
+## beat and the music's bands, slower with reduce_flashing and calm in the menus; a frame of it
+## allocates nothing; a player's preset is found, has what crosses the view hidden with a note,
+## is refused with a reason when broken, and is remembered by the settings.
 ## Run: godot --headless --xr-mode off --path . --script res://tests/env_presets_test.gd
 extends SceneTree
 
@@ -14,13 +16,20 @@ const Beatmap = preload("res://maps/beatmap.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
 const Tempo = preload("res://maps/tempo.gd")
 const Settings = preload("res://ui/settings.gd")
+const Signals = preload("res://game/env/signals.gd")
 const Builder = preload("res://tools/env_builder.gd")
 const Generator = preload("res://tools/env_presets.gd")
+const GltfPreset = preload("res://game/env/presets/gltf_preset.gd")
+const SightLine = preload("res://game/env/presets/sight_line.gd")
+const Drives = preload("res://game/env/presets/drives.gd")
 
 const SCRATCH: String = "user://env_presets_test"
 const STEP: float = 1.0 / 90.0
 const KINDS_DIR: String = "res://game/env/presets/kinds"
 const MOST_DRAWS: int = 40
+## The busy show the sight line is held to: how long, and how often its draws are looked at.
+const SHOW_SECONDS: float = 24.0
+const SHOW_LOOK: float = 0.5
 const SCREEN_READS: PackedStringArray = [
 	"hint_depth_texture", "hint_screen_texture", "hint_normal_roughness_texture", "DEPTH_TEXTURE",
 	"SCREEN_TEXTURE",
@@ -66,6 +75,9 @@ func _process(_delta: float) -> bool:
 	Catalog.user_dir = SCRATCH.path_join("environments")
 	_check_built_in()
 	_check_shaders()
+	_check_extents()
+	_check_attachments()
+	_check_sight_in_play()
 	_check_swap()
 	_check_platform_hides()
 	_check_rings()
@@ -129,11 +141,123 @@ func _check_shaders() -> void:
 			_expect(not read in source, "%s reads no %s (the headset's passes keep no such texture)" % [file, read])
 
 
+## What drives.gd `extent` promises the sight-line check: bounded sources map through their range,
+## an idle drive's range joins its song's, clocks and integrals run without end unless clamped.
+func _check_extents() -> void:
+	var drives := Drives.new()
+	var slam := drives.add({"channel": "translate", "source": "beat_slam", "range": [-7.0, 0.0]}, 2)
+	var swing := drives.add({"channel": "rotate", "source": "laser", "gain": 0.003, "shape": "sin", "range": [-20.0, 30.0],
+		"idle": {"source": "clock", "shape": "sin", "range": [-25.0, 5.0]}}, 2)
+	var spin := drives.add({"channel": "rotate", "source": "clock", "gain": 2.0}, 2)
+	var zoom := drives.add({"channel": "translate", "source": "ring:zoom", "clamp": true, "range": [0.0, 12.0]}, 2)
+	var turned := drives.add({"channel": "rotate", "source": "mids", "gain": 90.0, "integrate": true}, 2)
+	var alternate := drives.add({"channel": "rotate", "source": "bass", "range": [0.0, 10.0], "ratio": "alternate"}, 2)
+	var slam_span := drives.extent(slam, 0, 2, 1.0)
+	_expect(slam_span.z == 0.0 and slam_span.x <= -7.0 and slam_span.x > -8.0 and slam_span.y >= 0.0 and slam_span.y < 1.0,
+		"a slam covers its range and its bounce: %s" % slam_span)
+	_expect(drives.extent(swing, 0, 2, 1.0) == Vector3(-25.0, 30.0, 0.0), "a swing covers its range and its idle's: %s"
+		% drives.extent(swing, 0, 2, 1.0))
+	_expect(drives.extent(spin, 0, 2, 1.0).z == 1.0, "a clock turns without end")
+	_expect(drives.extent(zoom, 0, 2, 1.0) == Vector3(0.0, 12.0, 0.0), "a clamped zoom stays in its range: %s"
+		% drives.extent(zoom, 0, 2, 1.0))
+	_expect(drives.extent(turned, 0, 2, 1.0).z == 1.0, "an integral turns without end")
+	_expect(drives.extent(alternate, 1, 2, 1.0) == Vector3(-10.0, 0.0, 0.0),
+		"the second of an alternating pair turns the other way: %s" % drives.extent(alternate, 1, 2, 1.0))
+	var signals := Signals.new()
+	drives.force(1.0)
+	_expect(is_equal_approx(drives.value(zoom, 0, 2, 1.0, 0.0, 0, signals, 0.0), 12.0), "forced to its end, a drive gives it")
+	_expect(is_equal_approx(drives.value(spin, 0, 2, 1.0, 0.0, 0, signals, 0.0), 360.0),
+		"an endless turn forced to its end goes all the way round")
+	drives.force(-1.0)
+
+
+## The fixings each preset's maker declared hold with every drive at every end of its travel.
+func _check_attachments() -> void:
+	for folder in Catalog.BUILT_IN:
+		var prepared := GltfPreset.prepare(Catalog.dir_of("kenbu/" + folder), false, false)
+		var declared := (prepared.sidecar.get("attachments", []) as Array).size()
+		var problems := Generator.attachment_problems(prepared)
+		_expect(declared > 0 and problems.is_empty(), "%s's %d fixings hold: %s" % [folder, declared, problems])
+
+
+## Through a busy show (ring spins and zooms, lasers at speed, every light flashing, the beat and
+## swelling bands) no draw of a built preset enters the view down the lanes, but for its dark shell.
+func _check_sight_in_play() -> void:
+	var events: Array = []
+	var t := 0.1
+	var k := 0
+	while t < SHOW_SECONDS:
+		events.append([t, 8, 0])
+		if k % 6 == 0:
+			events.append([t + 0.05, 9, 0])
+		for type: int in [1, 2, 3, 6, 7, 10, 11]:
+			events.append([t + 0.02 * type, type, [2, 6, 1, 5][(k + type) % 4]])
+		t += 0.5
+		k += 1
+	events.append([0.0, 12, 8])
+	events.append([0.0, 13, 8])
+	events.append([12.0, 12, 3])
+	events.append([12.0, 13, 5])
+	var map := _map(events)
+	for folder in Catalog.BUILT_IN:
+		var id := "kenbu/" + folder
+		var sidecar := Sidecar.read(Catalog.dir_of(id))
+		var air: Dictionary = sidecar.atmosphere
+		var regions: Array = [[SightLine.LANE_VIEW, SightLine.guard_planes(bool(air.get("floor", true)))]]
+		var haze: Color = air.get("haze", Color.BLACK)
+		var cap := maxf(SightLine.SHELL_HAZE_SHARE * SightLine._luminance(haze.srgb_to_linear()), SightLine.SHELL_LEAST_CAP)
+		var world := _world()
+		var preset := Catalog.load_now(id)
+		world.set_preset(preset)
+		var clock := _begin(world, map, false)
+		var bands := world.spectrum.bands
+		var surfaces := {}
+		var seen := {}
+		var found: Array = []
+		var looks := 0
+		var tally := {"tests": 0, "coarse": false}
+		while clock[0] < SHOW_SECONDS - 0.0001 and found.is_empty():
+			var next := clock[0] + SHOW_LOOK
+			while clock[0] < next - 0.0001:
+				bands.fill(0.5 + 0.5 * sin(clock[0] * 7.0))
+				world.spectrum.bands = bands
+				clock[0] += STEP
+				world._process(STEP)
+			looks += 1
+			for d in int(preset.call(&"draw_count")):
+				var mesh: Mesh = preset.call(&"draw_mesh", d)
+				if not surfaces.has(mesh):
+					surfaces[mesh] = SightLine._surfaces(mesh, sidecar.materials, cap)
+				var shell: bool = preset.call(&"draw_holder", d) == &"Shell"
+				for j in int(preset.call(&"draw_size", d)):
+					var place: Transform3D = preset.call(&"draw_place", d, j)
+					var key := Vector2i(d, j)
+					if seen.has(key) and (seen[key] as Transform3D).is_equal_approx(place):
+						continue
+					seen[key] = place
+					var hit := SightLine._test(mesh, surfaces[mesh], place, regions, shell, tally, 0)
+					if not hit.is_empty():
+						found.append("draw %d (%s) at %.1f s: %.0f m out, %.1f° inside" % [d,
+							preset.call(&"draw_holder", d), clock[0], float(hit.depth), float(hit.degrees)])
+						break
+		_expect(found.is_empty() and looks >= int(SHOW_SECONDS / SHOW_LOOK) - 1 and int(tally.tests) > 0,
+			"%s keeps the view down the lanes clear through %d looks at a busy show (%d triangles tested): %s"
+			% [folder, looks, int(tally.tests), found])
+		world.end_song()
+		world.free()
+
+
 # --- Standing in the world ------------------------------------------------------------------------
 
 func _check_swap() -> void:
 	var world := _world()
 	var background := (world.part(&"Environment") as WorldEnvironment).environment.background_color
+	var eclipse := _eclipse_look(world)
+	_expect(eclipse == [1.0, 0.0, 0.0, true], "Eclipse's floor ripples and its sky and motes keep no clear cone: %s"
+		% [eclipse])
+	world.set_preset(Catalog.load_now("kenbu/berth"))
+	_expect(_eclipse_look(world) == [0.0, 1.0, 1.0, false], "a preset in space sets its own floor and clear cone: %s"
+		% [_eclipse_look(world)])
 	var preset := Catalog.load_now("kenbu/orrery")
 	world.set_preset(preset)
 	_expect(world.preset_id() == "kenbu/orrery", "the world names the preset standing")
@@ -153,7 +277,25 @@ func _check_swap() -> void:
 		"and its parts show again")
 	_expect((world.part(&"Environment") as WorldEnvironment).environment.background_color == background,
 		"with its own air")
+	_expect(_eclipse_look(world) == eclipse, "and Eclipse's floor, sky and motes are as they were: %s against %s"
+		% [_eclipse_look(world), eclipse])
 	world.free()
+
+
+## The floor's ripple, the sky's and the motes' clear cone, and whether the floor shows.
+func _eclipse_look(world: World) -> Array:
+	return [_uniform(world.get(&"_floor"), &"react"), _uniform(world.get(&"_sky"), &"clear_cone"),
+		_uniform(world.get(&"_motes"), &"clear_cone"), (world.get(&"_floor_part") as Node3D).visible]
+
+
+## A float uniform's value on `material`, or while it has never been set the default its shader
+## source gives it (the headless renderer keeps no shader defaults to ask).
+func _uniform(material: ShaderMaterial, uniform: StringName) -> float:
+	var value: Variant = material.get_shader_parameter(uniform)
+	if value != null:
+		return float(value)
+	var found := RegEx.create_from_string("uniform float %s\\s*=\\s*([-0-9.]+)" % uniform).search(material.shader.code)
+	return float(found.get_string(1)) if found != null else NAN
 
 
 func _check_platform_hides() -> void:
@@ -183,10 +325,10 @@ func _check_rings() -> void:
 	var spins: Array = []
 	for k in 4:
 		spins.append([0.5 + 0.5 * k, 8, 0])
-	var turned := _turn("kenbu/orrery", "Hoop_*", _map(spins), 2.5, false)
+	var turned := _turn("kenbu/foundry", "Wheel_*", _map(spins), 2.5, false)
 	# A ring event long after keeps the map's own motion rather than Kenbu's automatic one.
-	var still := _turn("kenbu/orrery", "Hoop_*", _map([[100.0, 8, 0]]), 2.5, false)
-	var soft := _turn("kenbu/orrery", "Hoop_*", _map(spins), 2.5, true)
+	var still := _turn("kenbu/foundry", "Wheel_*", _map([[100.0, 8, 0]]), 2.5, false)
+	var soft := _turn("kenbu/foundry", "Wheel_*", _map(spins), 2.5, true)
 	_expect(turned > still + 20.0, "ring spins turn the rings: %.1f° against %.1f° without" % [turned, still])
 	_expect(soft < turned * 0.8 and soft > still, "reduce_flashing turns them slower: %.1f° against %.1f°" % [soft, turned])
 
@@ -196,40 +338,40 @@ func _check_zoom() -> void:
 	var world := _world()
 	var preset := Catalog.load_now("kenbu/foundry")
 	world.set_preset(preset)
-	var wheels := _elements(preset, dir, "Wheel_*")
+	var bridges := _elements(preset, dir, "Bridge_*")
 	var clock := _begin(world, _map([[0.5, 9, 0]]), false)
 	_play(world, clock, 0.4)
-	var before := (preset.call(&"element_pose", wheels[0]) as Transform3D).origin
+	var before := (preset.call(&"element_pose", bridges[0]) as Transform3D).origin
 	_play(world, clock, 2.0)
-	var after := (preset.call(&"element_pose", wheels[0]) as Transform3D).origin
-	_expect(absf(after.z - before.z) > 1.0, "a ring zoom moves the wheels: %s -> %s" % [before, after])
+	var after := (preset.call(&"element_pose", bridges[0]) as Transform3D).origin
+	_expect(absf(after.z - before.z) > 1.0, "a ring zoom runs the crane bridges along: %s -> %s" % [before, after])
 	world.end_song()
 	world.free()
 
 
 func _check_lasers() -> void:
-	var fast := _turn("kenbu/semaphore", "Elbow_*", _map([[0.0, 12, 8], [0.0, 13, 8]]), 1.5, false, 0.3)
-	var slow := _turn("kenbu/semaphore", "Elbow_*", _map([[0.0, 12, 0], [0.0, 13, 0]]), 1.5, false, 0.3)
-	_expect(fast > slow + 5.0, "laser speed swings the arms: %.1f° at speed 8, %.1f° at 0" % [fast, slow])
+	var fast := _turn("kenbu/orrery", "Mount_*", _map([[0.0, 12, 8], [0.0, 13, 8]]), 1.5, false, 0.3)
+	var slow := _turn("kenbu/orrery", "Mount_*", _map([[0.0, 12, 0], [0.0, 13, 0]]), 1.5, false, 0.3)
+	_expect(fast > slow + 5.0, "laser speed slews the telescopes: %.1f° at speed 8, %.1f° at 0" % [fast, slow])
 
 
 func _check_light_sides() -> void:
-	var dir := Catalog.dir_of("kenbu/foundry")
+	var dir := Catalog.dir_of("kenbu/orrery")
 	var world := _world()
-	var preset := Catalog.load_now("kenbu/foundry")
+	var preset := Catalog.load_now("kenbu/orrery")
 	world.set_preset(preset)
 	var clock := _begin(world, _map([[0.1, 2, 1]]), false)
 	_play(world, clock, 1.5)
 	var left := 0.0
 	var right := 0.0
-	for e in _elements(preset, dir, "Lamp_*"):
+	for e in _elements(preset, dir, "Scope_*"):
 		var glow: Color = preset.call(&"element_light", e)
 		var amount := glow.r + glow.g + glow.b
 		if int(preset.call(&"element_light_type", e)) == 2:
 			left = maxf(left, amount)
 		else:
 			right = maxf(right, amount)
-	_expect(left > 0.2 and right < 0.02, "the left lasers light the left lamps only: %.2f, %.2f" % [left, right])
+	_expect(left > 0.2 and right < 0.02, "the left lasers light the left telescope only: %.2f, %.2f" % [left, right])
 	world.end_song()
 	world.free()
 
@@ -255,17 +397,22 @@ func _check_beat() -> void:
 
 
 func _check_bands() -> void:
-	var tall := _slat_height(1.0)
-	var short := _slat_height(0.05)
-	_expect(tall > short * 2.0, "loud bands raise the furnace slats: %.2f against %.2f" % [tall, short])
+	var tall := _rod_height(1.0)
+	var short := _rod_height(0.05)
+	_expect(tall > short + 2.0, "loud bands raise the dial's rods: %.2f m against %.2f m" % [tall, short])
 
 
-func _slat_height(level: float) -> float:
-	var dir := Catalog.dir_of("kenbu/foundry")
+## How high, on average, the orrery's dial rods stand above their rest after three seconds of every
+## band at `level`.
+func _rod_height(level: float) -> float:
+	var dir := Catalog.dir_of("kenbu/orrery")
 	var world := _world()
-	var preset := Catalog.load_now("kenbu/foundry")
+	var preset := Catalog.load_now("kenbu/orrery")
 	world.set_preset(preset)
-	var slats := _elements(preset, dir, "Slat_*")
+	var rods := _elements(preset, dir, "Rod_*")
+	var rest: Array[float] = []
+	for e in rods:
+		rest.append((preset.call(&"element_pose", e) as Transform3D).origin.y)
 	var clock := _begin(world, _map([]), false)
 	var bands := world.spectrum.bands
 	for k in 180:
@@ -274,11 +421,11 @@ func _slat_height(level: float) -> float:
 		clock[0] += STEP
 		world._process(STEP)
 	var height := 0.0
-	for e in slats:
-		height += (preset.call(&"element_pose", e) as Transform3D).basis.y.length()
+	for k in rods.size():
+		height += (preset.call(&"element_pose", rods[k]) as Transform3D).origin.y - rest[k]
 	world.end_song()
 	world.free()
-	return height / float(slats.size())
+	return height / float(rods.size())
 
 
 ## The menus' look: every preset moves, slowly.
@@ -309,7 +456,7 @@ func _check_idle() -> void:
 
 func _check_allocation() -> void:
 	var world := _world()
-	world.set_preset(Catalog.load_now("kenbu/semaphore"))
+	world.set_preset(Catalog.load_now("kenbu/loom"))
 	var events: Array = []
 	for k in 20:
 		events.append([0.25 * k, 8, 0])
@@ -338,13 +485,32 @@ func _check_user_presets() -> void:
 	var preset := Catalog.load_now("user/tiny")
 	_expect(preset != null and String(Catalog.describe("user/tiny").problem).is_empty(), "and stands")
 	if preset != null:
+		_expect(int(preset.get(&"hidden_parts")) == 0 and String(Catalog.describe("user/tiny").note).is_empty(),
+			"with nothing hidden from it")
 		preset.free()
 
-	var crowded := Catalog.user_dir.path_join("crowded")
-	_write_tiny(crowded, Vector3(0.0, 1.0, -6.0), {})
-	_expect(Catalog.load_now("user/crowded") == null, "scenery where the notes fly is refused")
-	_expect(not String(Catalog.describe("user/crowded").problem).is_empty(),
-		"with a reason: %s" % Catalog.describe("user/crowded").problem)
+	var crossing := Catalog.user_dir.path_join("crossing")
+	_write_tiny(crossing, Vector3(0.0, 2.0, -30.0), {"frame": true, "ray": true})
+	preset = Catalog.load_now("user/crossing")
+	_expect(preset != null, "one with scenery across the view still stands: %s" % Catalog.describe("user/crossing").problem)
+	if preset != null:
+		var drawn := 0
+		for k in int(preset.call(&"draw_count")):
+			drawn += int(preset.call(&"draw_size", k))
+		_expect(int(preset.get(&"hidden_parts")) == 2 and drawn == 8,
+			"its block and the ray across the lanes are hidden, its lamps and the ring framing them kept: "
+			+ "%d hidden, %d drawn" % [int(preset.get(&"hidden_parts")), drawn])
+		_expect("hidden" in String(Catalog.describe("user/crossing").note),
+			"the settings are told why: %s" % Catalog.describe("user/crossing").note)
+		var warned := false
+		for text: String in preset.get(&"warnings"):
+			warned = warned or ("Block" in text and "view down the lanes" in text)
+		_expect(warned, "and the warning names the part: %s" % [preset.get(&"warnings")])
+		preset.free()
+	var blocked := Catalog.user_dir.path_join("blocked")
+	_write_tiny(blocked, Vector3(0.0, 2.0, -30.0), {"lamps_at": Vector3(-3.0, 4.0, -60.0)})
+	_expect(Catalog.load_now("user/blocked") == null and "view" in String(Catalog.describe("user/blocked").problem),
+		"one whose every part stands in the view is refused: %s" % Catalog.describe("user/blocked").problem)
 
 	var future := Catalog.user_dir.path_join("future")
 	_write_tiny(future, Vector3(30.0, 2.0, -60.0), {"format": 2})
@@ -372,8 +538,9 @@ func _check_user_presets() -> void:
 	_expect(read.environment == Catalog.ECLIPSE, "one no longer installed reads as Eclipse: %s" % read.environment)
 
 
-## A preset of one lamp per required light type, far off, and a block at `block`; `change` alters
-## the sidecar ("format", or "drop_type" to leave a type out).
+## A preset of one lamp per required light type, off to the right (or along `lamps_at`), and a
+## block at `block`; `change` alters it: "format", "drop_type" to leave a type out, "frame" adds a
+## ring far ahead whose hole holds the view, "ray" a beam across the lanes.
 func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 	var root := Node3D.new()
 	root.name = "Root"
@@ -388,7 +555,7 @@ func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 		var node := MeshInstance3D.new()
 		node.name = "Lamp_%d" % type
 		node.mesh = lamp
-		node.position = Vector3(-40.0 + 12.0 * placed, 6.0, -120.0)
+		node.position = change.get("lamps_at", Vector3(40.0, 6.0, -40.0)) + Vector3(0.0, 0.0, -4.0 * placed)
 		root.add_child(node)
 		node.owner = root
 		parts.append({"nodes": node.name, "part": "Decor", "light": {"type": type},
@@ -401,6 +568,26 @@ func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 	root.add_child(blockade)
 	blockade.owner = root
 	parts.append({"nodes": "Block", "part": "Decor"})
+	if change.has("frame"):
+		var ring := Builder.new()
+		ring.thick_ring("Lamp", Transform3D.IDENTITY, 80.0, 84.0, 2.0, 96)
+		var frame := MeshInstance3D.new()
+		frame.name = "Frame"
+		frame.mesh = ring.commit("Frame")
+		frame.position = Vector3(0.0, 10.0, -150.0)
+		root.add_child(frame)
+		frame.owner = root
+		parts.append({"nodes": "Frame", "part": "Halo"})
+	if change.has("ray"):
+		var beam := Builder.new()
+		beam.beam("Lamp", Transform3D.IDENTITY, 40.0, 1.0)
+		var ray := MeshInstance3D.new()
+		ray.name = "Ray"
+		ray.mesh = beam.commit("Ray")
+		ray.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(20.0, 8.0, -40.0))
+		root.add_child(ray)
+		ray.owner = root
+		parts.append({"nodes": "Ray", "part": "BladesLeft"})
 	var sidecar := {"format": int(change.get("format", 1)), "name": dir.get_file().capitalize(), "author": "Test",
 		"scene": "scene.glb", "materials": {"Lamp": {"kind": "light"}}, "parts": parts}
 	var err := Generator.write(dir, root, sidecar)

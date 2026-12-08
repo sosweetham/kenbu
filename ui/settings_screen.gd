@@ -931,6 +931,8 @@ func _show_environment() -> void:
 	if not String(info.problem).is_empty():
 		_environment_about.text = "%s cannot be shown: %s. Eclipse is in its place." % [text, info.problem]
 		_environment_about.add_theme_color_override("font_color", Style.CORE)
+	elif not String(info.get("note", "")).is_empty():
+		_environment_about.text += " " + String(info.note)
 	var picture := String(info.preview)
 	if picture == _environment_picture:
 		return

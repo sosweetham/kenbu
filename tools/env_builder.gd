@@ -35,8 +35,7 @@ func tri(material: String, a: Vector3, b: Vector3, c: Vector3, out: Vector3, col
 	for k: int in order:
 		st.set_normal(-normal.normalized())
 		st.set_color(colors[k] if colors.size() == 3 else (colors[0] if not colors.is_empty() else Color.WHITE))
-		if uvs.size() == 3:
-			st.set_uv(uvs[k])
+		st.set_uv(uvs[k] if uvs.size() == 3 else Vector2.ZERO)
 		st.add_vertex(points[k])
 
 
@@ -241,6 +240,78 @@ func ball(material: String, xf: Transform3D, radius: float, shade: float = 1.0) 
 		var mid := (a + b + c) / 3.0
 		var v := shade * (0.55 + 0.45 * clampf(mid.y / radius * 0.5 + 0.5, 0.0, 1.0))
 		tri(material, xf * a, xf * b, xf * c, xf.basis * mid, PackedColorArray([Color(v, v, v)]))
+
+
+## A round bar from `a` to `b`, `radius` round (`radius_b` at `b` when given), capped at both ends.
+func tube(material: String, a: Vector3, b: Vector3, radius: float, sides: int = 10, radius_b: float = -1.0,
+		top: float = 0.95, foot: float = 0.7) -> void:
+	var along := b - a
+	var length := along.length()
+	if length < 0.0001:
+		return
+	var y := along / length
+	var x := y.cross(Vector3.UP if absf(y.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	cylinder(material, Transform3D(Basis(x, y, z), a), radius, length, sides, top, foot, radius_b)
+
+
+## A ring `depth` deep along `xf`'s Z, centred on it, from `inner` to `outer` radius: both faces and
+## its inner and outer walls; an arc from `from` to `to` radians when not whole, its ends closed.
+func thick_ring(material: String, xf: Transform3D, inner: float, outer: float, depth: float, segments: int,
+		from: float = 0.0, to: float = TAU, face: float = 1.0, wall: float = 0.7) -> void:
+	var h := depth * 0.5
+	for s in segments:
+		var a0 := lerpf(from, to, float(s) / float(segments))
+		var a1 := lerpf(from, to, float(s + 1) / float(segments))
+		var d0 := Vector3(cos(a0), sin(a0), 0.0)
+		var d1 := Vector3(cos(a1), sin(a1), 0.0)
+		var fc := PackedColorArray([Color(face, face, face)])
+		var wc := PackedColorArray([Color(wall, wall, wall)])
+		for zz: float in [-h, h]:
+			var off := Vector3(0, 0, zz)
+			quad(material, xf * (d0 * inner + off), xf * (d1 * inner + off), xf * (d1 * outer + off),
+				xf * (d0 * outer + off), xf.basis.z * signf(zz), fc)
+		var mid := (d0 + d1).normalized()
+		quad(material, xf * (d0 * outer + Vector3(0, 0, -h)), xf * (d1 * outer + Vector3(0, 0, -h)),
+			xf * (d1 * outer + Vector3(0, 0, h)), xf * (d0 * outer + Vector3(0, 0, h)), xf.basis * mid, wc)
+		quad(material, xf * (d0 * inner + Vector3(0, 0, -h)), xf * (d1 * inner + Vector3(0, 0, -h)),
+			xf * (d1 * inner + Vector3(0, 0, h)), xf * (d0 * inner + Vector3(0, 0, h)), -(xf.basis * mid), wc)
+	if to - from < TAU - 0.001:
+		for end: float in [from, to]:
+			var d := Vector3(cos(end), sin(end), 0.0)
+			var tangent := Vector3(-sin(end), cos(end), 0.0) * (-1.0 if end == from else 1.0)
+			quad(material, xf * (d * inner + Vector3(0, 0, -h)), xf * (d * outer + Vector3(0, 0, -h)),
+				xf * (d * outer + Vector3(0, 0, h)), xf * (d * inner + Vector3(0, 0, h)), xf.basis * tangent,
+				PackedColorArray([Color(wall, wall, wall)]))
+
+
+## A sphere of `radius` around `xf`'s origin, `segments` round and `rings` from pole to pole, shaded
+## lighter towards its top; smooth enough to stand large in the sky.
+func sphere(material: String, xf: Transform3D, radius: float, segments: int, rings: int, shade: float = 1.0) -> void:
+	for r in rings:
+		var t0 := PI * float(r) / float(rings)
+		var t1 := PI * float(r + 1) / float(rings)
+		for s in segments:
+			var p0 := TAU * float(s) / float(segments)
+			var p1 := TAU * float(s + 1) / float(segments)
+			var at := func(t: float, p: float) -> Vector3:
+				return Vector3(sin(t) * cos(p), cos(t), sin(t) * sin(p))
+			var a: Vector3 = at.call(t0, p0)
+			var b: Vector3 = at.call(t0, p1)
+			var c: Vector3 = at.call(t1, p1)
+			var d: Vector3 = at.call(t1, p0)
+			var v0 := shade * (0.55 + 0.45 * (cos(t0) * 0.5 + 0.5))
+			var v1 := shade * (0.55 + 0.45 * (cos(t1) * 0.5 + 0.5))
+			var colors := PackedColorArray([Color(v0, v0, v0), Color(v0, v0, v0), Color(v1, v1, v1), Color(v1, v1, v1)])
+			var out := xf.basis * (a + b + c + d)
+			if r == 0:
+				tri(material, xf * (a * radius), xf * (c * radius), xf * (d * radius), out,
+					PackedColorArray([colors[0], colors[2], colors[3]]), PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]))
+			elif r == rings - 1:
+				tri(material, xf * (a * radius), xf * (b * radius), xf * (c * radius), out,
+					PackedColorArray([colors[0], colors[1], colors[2]]), PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]))
+			else:
+				quad(material, xf * (a * radius), xf * (b * radius), xf * (c * radius), xf * (d * radius), out, colors)
 
 
 ## Materials by name, shared by every mesh built, so the scene names each material once.

@@ -5,9 +5,13 @@
 ## built preset's 512x288 picture for the settings page (preview.png beside its preset.json) instead.
 ## Needs a window:
 ##   godot --xr-mode off --resolution 1600x900 --path . --script res://tools/env_shot.gd -- \
-##     <out dir> [id ...] [--previews] [--quick]
+##     <out dir> [id ...] [--previews] [--quick] [--keepout] [--extremes]
 ## Ids as game/env/presets/catalog.gd's ("kenbu/orrery"; "kenbu/eclipse" for Eclipse); none takes
-## every installed one. `--quick` takes the menu look and two show moments only.
+## every installed one. `--quick` takes the menu look and two show moments only. `--keepout` also
+## saves each capture from the eyes with the view down the lanes the presets keep clear drawn on it
+## (game/env/presets/sight_line.gd). `--extremes` instead holds every drive at the least and then
+## the most of its range (drives.gd `force`) and captures each from the eyes and from three sides,
+## to see every rod in its sleeve and every arm on its joint.
 extends SceneTree
 
 const World = preload("res://game/world.gd")
@@ -16,17 +20,25 @@ const Difficulty = preload("res://maps/difficulty.gd")
 const Tempo = preload("res://maps/tempo.gd")
 const Catalog = preload("res://game/env/presets/catalog.gd")
 const Spectrum = preload("res://game/env/spectrum.gd")
+const SightLine = preload("res://game/env/presets/sight_line.gd")
 
 const EYE := Vector3(0.0, 1.65, 0.0)
 const PREVIEW_SIZE := Vector2i(512, 288)
 const MOMENTS: PackedFloat32Array = [1.1, 2.55, 4.4, 6.3, 8.9, 10.6]
 const QUICK_MOMENTS: PackedFloat32Array = [2.55, 6.3]
+## Where `--extremes` looks from besides the eyes: [position, euler degrees].
+const ORBITS: Array = [
+	[Vector3(-26.0, 22.0, 18.0), Vector3(-22.0, -40.0, 0.0)],
+	[Vector3(26.0, 22.0, 18.0), Vector3(-22.0, 40.0, 0.0)],
+	[Vector3(0.0, 34.0, 40.0), Vector3(-28.0, 0.0, 0.0)],
+]
 
 var _out: String = ""
 var _world: World = null
 var _camera: Camera3D = null
 var _time: float = 0.0
 var _clock: float = 0.0
+var _keepout: bool = false
 
 
 func _initialize() -> void:
@@ -39,12 +51,17 @@ func _initialize() -> void:
 	var ids := PackedStringArray()
 	var previews := false
 	var quick := false
+	var extremes := false
 	for k in range(1, args.size()):
 		match args[k]:
 			"--previews":
 				previews = true
 			"--quick":
 				quick = true
+			"--keepout":
+				_keepout = true
+			"--extremes":
+				extremes = true
 			_:
 				ids.append(args[k])
 	if ids.is_empty():
@@ -57,14 +74,17 @@ func _initialize() -> void:
 	root.add_child(_camera)
 	_camera.current = true
 	process_frame.connect(_fake_music)
-	_run.call_deferred(ids, previews, quick)
+	_run.call_deferred(ids, previews, quick, extremes)
 
 
-func _run(ids: PackedStringArray, previews: bool, quick: bool) -> void:
+func _run(ids: PackedStringArray, previews: bool, quick: bool, extremes: bool) -> void:
 	for id in ids:
 		await _stand(id)
 		if previews:
 			await _preview(id)
+			continue
+		if extremes:
+			await _extremes(id)
 			continue
 		var tag := id.get_file()
 		_look_from_eyes()
@@ -81,6 +101,11 @@ func _run(ids: PackedStringArray, previews: bool, quick: bool) -> void:
 			for moment: float in QUICK_MOMENTS if quick else MOMENTS:
 				await _play_to(moment)
 				await _capture("%s_%s_%.2fs" % [tag, "soft" if soft == 1 else "show", moment])
+				if soft == 0 and moment == (QUICK_MOMENTS if quick else MOMENTS)[0]:
+					for look: Vector3 in [Vector3(38.0, 0.0, 0.0), Vector3(8.0, 62.0, 0.0), Vector3(8.0, -62.0, 0.0)]:
+						_camera.rotation_degrees = look
+						await _capture("%s_show_look_%d_%d" % [tag, int(look.x), int(look.y)])
+					_look_from_eyes()
 				if soft == 0 and moment == 4.4:
 					_look_from_behind()
 					await _capture("%s_show_spectator" % tag)
@@ -88,6 +113,25 @@ func _run(ids: PackedStringArray, previews: bool, quick: bool) -> void:
 			_world.end_song()
 			await _wait(0.6)
 	quit(0)
+
+
+func _extremes(id: String) -> void:
+	var preset := _world.preset
+	if preset == null:
+		return
+	var tag := id.get_file()
+	for t: float in [0.0, 1.0]:
+		preset.call(&"force", t)
+		_look_from_eyes()
+		await _wait(0.5)
+		await _capture("%s_extreme%d_eyes" % [tag, int(t)])
+		for k in ORBITS.size():
+			_camera.position = ORBITS[k][0]
+			_camera.rotation_degrees = ORBITS[k][1]
+			_camera.fov = 75.0
+			await _wait(0.2)
+			await _capture("%s_extreme%d_orbit%d" % [tag, int(t), k])
+	preset.call(&"force", -1.0)
 
 
 func _stand(id: String) -> void:
@@ -221,3 +265,26 @@ func _capture(capture_name: String) -> void:
 		push_error("could not save " + path)
 	else:
 		print("saved ", path)
+	if _keepout and image != null and _camera.position.is_equal_approx(EYE) and _camera.rotation.is_zero_approx():
+		_draw_keepout(image)
+		image.save_png(_out.path_join(capture_name + "_keepout.png"))
+
+
+## The view down the lanes the presets keep clear, as seen from the eyes looking level: a rectangle
+## on the picture (from EYE, a hair under the promise's eye height, which does not show).
+func _draw_keepout(image: Image) -> void:
+	var w := image.get_width()
+	var h := image.get_height()
+	var focal := (h / 2.0) / tan(deg_to_rad(_camera.fov * 0.5))
+	var x0 := int(w / 2.0 - focal * tan(deg_to_rad(SightLine.YAW)))
+	var x1 := int(w / 2.0 + focal * tan(deg_to_rad(SightLine.YAW)))
+	var y0 := int(h / 2.0 - focal * tan(deg_to_rad(SightLine.PITCH_UP)))
+	var y1 := int(h / 2.0 + focal * tan(deg_to_rad(SightLine.PITCH_DOWN)))
+	var color := Color(1.0, 0.1, 0.9)
+	for t in 2:
+		for x in range(x0, x1 + 1):
+			image.set_pixel(x, y0 + t, color)
+			image.set_pixel(x, y1 - t, color)
+		for y in range(y0, y1 + 1):
+			image.set_pixel(x0 + t, y, color)
+			image.set_pixel(x1 - t, y, color)

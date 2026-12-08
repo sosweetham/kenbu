@@ -10,10 +10,12 @@ const Drives = preload("res://game/env/presets/drives.gd")
 const FORMAT: int = 1
 const FILE: String = "preset.json"
 ## The holders a part row may put its elements in, each a role of Kenbu's scenery (game/world.gd
-## `part`): the centrepiece, the light types' rigs, the music's spectrum, small rings and still decor.
+## `part`): the centrepiece, the light types' rigs, the music's spectrum, small rings, still decor,
+## and the Shell: a hall's still walls and roof, which alone (dark) may close the view down the
+## lanes far off (game/env/presets/sight_line.gd).
 const HOLDERS: PackedStringArray = [
 	"Moon", "Fans", "Halo", "BladesLeft", "BladesRight", "Strips", "ShardsLeft", "ShardsRight", "Aurora",
-	"Spectrum", "SmallRings", "Decor",
+	"Spectrum", "SmallRings", "Decor", "Shell",
 ]
 ## Eclipse parts a preset may keep: its moon and halo glow, the aurora in its sky, the drifting motes.
 const KEEPABLE: PackedStringArray = ["moon", "aurora", "motes"]
@@ -69,6 +71,8 @@ static func read(dir: String) -> Dictionary:
 	out.keep = keep
 	out.atmosphere = _atmosphere(raw.get("atmosphere", {}), out.warnings)
 	out.focal_size = maxf(float(raw.get("focal_size", 40.0)), 1.0)
+	out.far_wall = maxf(float(raw.get("far_wall", 0.0)), 0.0) if raw.get("far_wall") is float or raw.get("far_wall") is int else 0.0
+	out.attachments = _attachments(raw.get("attachments", []), out.warnings)
 	var materials := {}
 	var raw_materials: Dictionary = raw.get("materials", {}) if raw.get("materials") is Dictionary else {}
 	if raw_materials.size() > MOST_MATERIALS:
@@ -160,6 +164,9 @@ static func _part(raw: Variant, r: int, keep: PackedStringArray, warnings: Array
 			drives.append(drive)
 	if drives.size() > MOST_DRIVES:
 		return {"problem": "%s has %d drives, more than %d" % [where, drives.size(), MOST_DRIVES]}
+	if "Shell" in holders and not drives.is_empty():
+		warnings.append("%s: the Shell stands still, so its drives are left out" % where)
+		drives.clear()
 	row.drives = drives
 	return row
 
@@ -198,8 +205,10 @@ static func _material(kind: String, spec: Dictionary) -> Dictionary:
 	return out
 
 
-## {background, zenith, haze, floor_base, floor_line: Color; fog: Vector2 (begin, end)}, only those
-## the sidecar gives.
+## {background, zenith, haze, floor_base, floor_line: Color; fog: Vector2 (begin, end); floor (the
+## shared floor is drawn, default true); floor_react (0..1, how much the floor's beat ripple and
+## glow follow the music, default 0: a still floor under the lanes); clear_cone (the sky's veils
+## and pulse and the motes keep out of the view down the lanes, default true)}.
 static func _atmosphere(raw: Variant, warnings: Array) -> Dictionary:
 	var out := {}
 	if not raw is Dictionary:
@@ -210,6 +219,11 @@ static func _atmosphere(raw: Variant, warnings: Array) -> Dictionary:
 			out[key] = Color.html(value)
 		elif value != null:
 			warnings.append("atmosphere %s \"%s\" is not a colour" % [key, value])
+	var air := raw as Dictionary
+	out.floor = bool(air.get("floor", true)) if air.get("floor") is bool or not air.has("floor") else true
+	out.floor_react = clampf(float(air.get("floor_react", 0.0)), 0.0, 1.0) \
+		if air.get("floor_react", 0.0) is float or air.get("floor_react") is int else 0.0
+	out.clear_cone = bool(air.get("clear_cone", true)) if air.get("clear_cone", true) is bool else true
 	var fog: Variant = (raw as Dictionary).get("fog")
 	if fog is Array and (fog as Array).size() == 2:
 		out.fog = Vector2(maxf(float(fog[0]), 0.0), maxf(float(fog[1]), float(fog[0]) + 1.0))
@@ -217,6 +231,23 @@ static func _atmosphere(raw: Variant, warnings: Array) -> Dictionary:
 
 
 ## A path that stays inside the preset's folder.
+## The fixings its maker declared, kept for tools/env_presets.gd and tests to hold the machinery
+## to: each {node, point [x, y, z] in that node's space, in (another node), box [x, y, z, width,
+## height, depth] in that one's space}. The game itself never reads them.
+static func _attachments(raw: Variant, warnings: Array) -> Array:
+	var out: Array = []
+	for item: Variant in raw if raw is Array else []:
+		var spec: Dictionary = item if item is Dictionary else {}
+		var point: Variant = spec.get("point")
+		var box: Variant = spec.get("box")
+		if _text(spec.get("node"), "").is_empty() or _text(spec.get("in"), "").is_empty() \
+				or not point is Array or (point as Array).size() != 3 or not box is Array or (box as Array).size() != 6:
+			warnings.append("an attachment is not {node, point [3], in, box [6]}: %s" % [item])
+			continue
+		out.append(spec)
+	return out
+
+
 static func _inside(path: String) -> bool:
 	return not path.is_empty() and not path.is_absolute_path() and not ".." in path.split("/") \
 		and not path.begins_with("/") and not ":" in path

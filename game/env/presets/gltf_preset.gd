@@ -17,6 +17,7 @@ const Sidecar = preload("res://game/env/presets/sidecar.gd")
 const Drives = preload("res://game/env/presets/drives.gd")
 const Signals = preload("res://game/env/signals.gd")
 const Layers = preload("res://game/layers.gd")
+const SightLine = preload("res://game/env/presets/sight_line.gd")
 
 const KIND_SHADERS: Dictionary = {
 	"body": preload("res://game/env/presets/kinds/body.gdshader"),
@@ -33,14 +34,11 @@ const MOST_NODES: int = 2000
 const MOST_TRIANGLES: int = 200000
 const MOST_DRAWS: int = 48
 const MOST_ELEMENTS: int = 4096
-## Where nothing of a preset may stand, in the world's space (Y up, -Z ahead, the player's feet at
-## the origin): the notes' corridor, the stand with the player and the menus, and the room where
-## BeatMods platforms stand.
-const KEEP_OUT: Array[AABB] = [
-	AABB(Vector3(-3.5, -1.0, -45.0), Vector3(7.0, 5.0, 46.0)),
-	AABB(Vector3(-4.0, -10.5, -2.0), Vector3(8.0, 13.5, 4.5)),
-	AABB(Vector3(-8.0, -3.5, -8.0), Vector3(16.0, 7.5, 16.0)),
-]
+## Most triangle tests the sight-line check of a player's preset makes before it judges the rest
+## of its parts by their bounds alone (game/env/presets/sight_line.gd `audit`).
+const MOST_SIGHT_TESTS: int = 600000
+## The part draws a hall's far wall, which a video screen standing past it takes away.
+const FAR_WALL_PREFIX: String = "FarWall"
 ## Drawn instances move with their elements, so their bounds are not their meshes': never cull them
 ## (as game/world.gd `_add_multimesh`).
 const UNCULLED := AABB(Vector3(-600.0, -60.0, -600.0), Vector3(1200.0, 700.0, 1200.0))
@@ -56,6 +54,11 @@ var title: String = ""
 var keep: PackedStringArray = PackedStringArray()
 var atmosphere: Dictionary = {}
 var warnings: PackedStringArray = PackedStringArray()
+## How many of a player's preset's parts are hidden for reaching into the view down the lanes or
+## the space kept clear (game/env/presets/sight_line.gd).
+var hidden_parts: int = 0
+## The depth of its hall's far wall in metres, 0 for none (sidecar.gd `far_wall`).
+var far_wall: float = 0.0
 
 var _focal_size: float = 40.0
 var _holders: Dictionary = {}
@@ -85,6 +88,8 @@ var _draw_rid: Array[RID] = []
 var _draw_elements: Array[PackedInt32Array] = []
 var _draw_offsets: Array[Array] = []
 var _draw_buffers: Array[PackedFloat32Array] = []
+var _draw_meshes: Array[Mesh] = []
+var _draw_holders: Array[StringName] = []
 var _live_draws: PackedInt32Array = PackedInt32Array()
 var _spare: PackedFloat32Array = PackedFloat32Array()
 var _triangles: int = 0
@@ -93,9 +98,11 @@ var _additive: int = 0
 
 
 ## Reads the preset in `dir` (its sidecar and glTF scene) and works out its elements and draws, off
-## the main thread: {ok, problem, sidecar, ...} for `build`. `user` holds a player's preset to the
-## limits.
-static func prepare(dir: String, user: bool) -> Dictionary:
+## the main thread: {ok, problem, sidecar, nodes, rows, layout, sight, ...} for `build`. `user`
+## holds a player's preset to the limits.
+## `audit` checks its sight line and keep-out spaces (game/env/presets/sight_line.gd): what reaches in
+## is hidden with a warning; Kenbu's own are checked by their generator and tests instead.
+static func prepare(dir: String, user: bool, audit: bool = user) -> Dictionary:
 	var out := {"ok": false, "problem": "", "dir": dir}
 	if user and _folder_bytes(dir) > Sidecar.MOST_BYTES:
 		out.problem = "its folder holds more than %d MiB" % (Sidecar.MOST_BYTES / 1048576)
@@ -133,18 +140,109 @@ static func prepare(dir: String, user: bool) -> Dictionary:
 	if user and elements > MOST_ELEMENTS:
 		out.problem = "its parts have %d elements, more than %d" % [elements, MOST_ELEMENTS]
 		return out
-	var reach := _keep_out(nodes)
-	if not reach.is_empty():
-		out.keep_out = reach
-		if user:
-			out.problem = reach
+	out.layout = _layout(nodes, claimed.rows, sidecar.parts)
+	if audit:
+		var air: Dictionary = sidecar.atmosphere
+		out.sight = SightLine.audit(nodes, out.layout, sidecar.materials, {"floor": bool(air.get("floor", true)),
+			"haze": air.get("haze", Color(0.08, 0.09, 0.16)), "budget": MOST_SIGHT_TESTS if user else 0,
+			"poses": SightLine.MOST_POSES if user else SightLine.MOST_POSES_TOOLS})
+		var drawn := 0
+		for n in nodes.size():
+			if nodes[n].mesh != null and (out.sight.hidden as PackedByteArray)[n] == 0:
+				drawn += 1
+		if drawn == 0:
+			out.problem = "every part of it stands in the view down the lanes"
 			return out
 	out.ok = true
 	return out
 
 
-## Every node under `node` (depth first, parents before children): {path, name, parent, xf (in the
-## scene's space), mesh}.
+## Every element's place in the preset, worked out from its nodes and part rows without making a
+## node, so the sight-line check can read it off the main thread: {element_node, holder_of, parent,
+## rest, row, index, side, ring, node_element (per node, the element it rides on or -1), offsets
+## (per node, its place on that element or in Decor), holder_xf, row_count, row_drives, drives,
+## rings, wants_bands}.
+static func _layout(nodes: Array[Dictionary], rows: Array, parts: Array) -> Dictionary:
+	var element_of := PackedInt32Array()
+	element_of.resize(nodes.size())
+	element_of.fill(-1)
+	var order := PackedInt32Array()
+	var place_of := {}
+	for r in rows.size():
+		for i in (rows[r] as PackedInt32Array).size():
+			order.append(rows[r][i])
+			place_of[rows[r][i]] = [r, i]
+	order.sort()
+	var element_node := PackedInt32Array()
+	var holder_of := PackedStringArray()
+	var parent := PackedInt32Array()
+	var rest: Array[Transform3D] = []
+	var row_of := PackedInt32Array()
+	var index := PackedInt32Array()
+	var sides := PackedFloat32Array()
+	var ring := PackedInt32Array()
+	var node_element := PackedInt32Array()
+	var offsets: Array[Transform3D] = []
+	var holder_xf := {}
+	var middle := Vector3.ZERO
+	var moons := 0
+	for n in order:
+		element_of[n] = element_node.size()
+		element_node.append(n)
+		var place: Array = place_of[n]
+		var row: Dictionary = parts[place[0]]
+		var side := -1.0 if (nodes[n].xf as Transform3D).origin.x < 0.0 else 1.0
+		var holders: PackedStringArray = row.holders
+		var holder := holders[0] if holders.size() == 1 or side < 0.0 else holders[1]
+		holder_of.append(holder)
+		row_of.append(place[0])
+		index.append(place[1])
+		sides.append(side)
+		ring.append(int(place[1]) / int(row.per_ring))
+		if holder == "Moon":
+			middle += (nodes[n].xf as Transform3D).origin
+			moons += 1
+	# The centrepiece's holder stands at its middle, so a Chroma map that moves and scales the moon
+	# moves and scales it about itself.
+	if moons > 0:
+		holder_xf["Moon"] = Transform3D(Basis.IDENTITY, middle / float(moons))
+	for e in element_node.size():
+		var node := nodes[element_node[e]]
+		var p := _element_above(nodes, element_of, int(node.parent))
+		if p >= 0 and holder_of[p] != holder_of[e]:
+			p = -1
+		parent.append(p)
+		var frame: Transform3D = nodes[element_node[p]].xf if p >= 0 \
+			else holder_xf.get(holder_of[e], Transform3D.IDENTITY)
+		rest.append(frame.affine_inverse() * (node.xf as Transform3D))
+	for n in nodes.size():
+		var e := _element_above(nodes, element_of, n)
+		node_element.append(e)
+		var frame: Transform3D = nodes[element_node[e]].xf if e >= 0 else Transform3D.IDENTITY
+		offsets.append(frame.affine_inverse() * (nodes[n].xf as Transform3D))
+	var drives := Drives.new()
+	var row_count := PackedInt32Array()
+	var row_drives: Array[PackedInt32Array] = []
+	var rings := 0
+	for r in rows.size():
+		var count := (rows[r] as PackedInt32Array).size()
+		row_count.append(count)
+		if parts[r].rings:
+			rings = maxi(rings, ceili(float(count) / float(parts[r].per_ring)))
+		var list := PackedInt32Array()
+		for spec: Dictionary in parts[r].drives:
+			list.append(drives.add(spec, count))
+		row_drives.append(list)
+	var wants_bands := false
+	for d in drives.count():
+		if drives.source[d] in [Drives.Source.BAND, Drives.Source.BAND_SPREAD]:
+			wants_bands = true
+	return {"element_node": element_node, "holder_of": holder_of, "parent": parent, "rest": rest, "row": row_of,
+		"index": index, "side": sides, "ring": ring, "node_element": node_element, "offsets": offsets,
+		"holder_xf": holder_xf, "row_count": row_count, "row_drives": row_drives, "drives": drives, "rings": rings,
+		"wants_bands": wants_bands}
+
+
 static func _walk(node: Node, path: String, parent: int, frame: Transform3D, out: Array[Dictionary]) -> void:
 	for child in node.get_children():
 		var spatial := child as Node3D
@@ -181,31 +279,6 @@ static func _claim(nodes: Array[Dictionary], parts: Array) -> Dictionary:
 	return {"rows": rows}
 
 
-## The first keep-out box a mesh reaches into at rest, as a problem, or "". A mesh's corners and the
-## middles of its faces are tested, not its bounds: a long ray passing over the runway has bounds
-## that take the runway in.
-static func _keep_out(nodes: Array[Dictionary]) -> String:
-	for node in nodes:
-		var mesh: Mesh = node.mesh
-		if mesh == null:
-			continue
-		var xf: Transform3D = node.xf
-		var bounds := xf * mesh.get_aabb()
-		var near := false
-		for box in KEEP_OUT:
-			near = near or bounds.intersects(box)
-		if not near:
-			continue
-		for s in mesh.get_surface_count():
-			var faces := mesh.get_faces() if s == 0 else PackedVector3Array()
-			for k in range(0, faces.size(), 3):
-				var middle := xf * ((faces[k] + faces[k + 1] + faces[k + 2]) / 3.0)
-				for box in KEEP_OUT:
-					if box.has_point(middle) or box.has_point(xf * faces[k]):
-						return "%s reaches into the space kept clear around the player and the notes" % node.path
-	return ""
-
-
 static func _folder_bytes(dir: String) -> int:
 	var total := 0
 	for file in DirAccess.get_files_at(dir):
@@ -225,105 +298,69 @@ func build(prepared: Dictionary, preset_id: String) -> void:
 	title = sidecar.name
 	keep = sidecar.keep
 	atmosphere = sidecar.atmosphere
+	far_wall = float(sidecar.get("far_wall", 0.0))
 	_focal_size = sidecar.focal_size
 	for text: String in sidecar.warnings:
 		warnings.append(text)
-	if prepared.has("keep_out"):
-		warnings.append(prepared.keep_out)
 	var nodes: Array[Dictionary] = prepared.nodes
-	var rows: Array[PackedInt32Array] = prepared.rows
 	var parts: Array = sidecar.parts
-	# Element of each node, and each element's holder.
-	var element_of := PackedInt32Array()
-	element_of.resize(nodes.size())
-	element_of.fill(-1)
-	var holder_of := PackedStringArray()
-	var element_node := PackedInt32Array()
-	var order := PackedInt32Array()
-	for r in rows.size():
-		for i in rows[r].size():
-			order.append(rows[r][i])
-	order.sort()
-	var index_in_row := {}
-	for r in rows.size():
-		for i in rows[r].size():
-			index_in_row[rows[r][i]] = [r, i]
-	for n in order:
-		var e := element_node.size()
-		element_of[n] = e
-		element_node.append(n)
-		var place: Array = index_in_row[n]
-		var row: Dictionary = parts[place[0]]
-		var side := -1.0 if (nodes[n].xf as Transform3D).origin.x < 0.0 else 1.0
-		var holders: PackedStringArray = row.holders
-		holder_of.append(holders[0] if holders.size() == 1 or side < 0.0 else holders[1])
-		_row.append(place[0])
-		_index.append(place[1])
-		_side.append(side)
-		_ring.append(int(place[1]) / int(row.per_ring))
-	_make_holders(nodes, element_node, holder_of)
-	_rings = 0
-	for r in rows.size():
-		_row_count.append(rows[r].size())
-		if parts[r].rings:
-			_rings = maxi(_rings, ceili(float(rows[r].size()) / float(parts[r].per_ring)))
-	_lay_elements(nodes, element_of, element_node, holder_of, parts)
-	for r in rows.size():
-		var drives := PackedInt32Array()
-		for spec: Dictionary in parts[r].drives:
-			drives.append(_drives.add(spec, rows[r].size()))
-		_row_drives.append(drives)
-	for d in _drives.count():
-		if _drives.source[d] in [Drives.Source.BAND, Drives.Source.BAND_SPREAD]:
-			_wants_bands = true
-	for e in element_node.size():
-		var moving := not _row_drives[_row[e]].is_empty() or _light_type[e] >= 0
-		var p := _parent[e]
-		_live.append(1 if moving or (p >= 0 and _live[p] == 1) else 0)
-	_make_draws(nodes, element_of, element_node, holder_of, sidecar.materials)
-
-
-func _make_holders(nodes: Array[Dictionary], element_node: PackedInt32Array, holder_of: PackedStringArray) -> void:
+	var layout: Dictionary = prepared.layout
+	var hidden := PackedByteArray()
+	hidden.resize(nodes.size())
+	if prepared.has("sight"):
+		var sight: Dictionary = prepared.sight
+		hidden = sight.hidden
+		for n in nodes.size():
+			if hidden[n] == 1 and nodes[n].mesh != null:
+				hidden_parts += 1
+		var lines := SightLine.describe(sight)
+		if hidden_parts > 0:
+			warnings.append("%d %s hidden: %s" % [hidden_parts, "part is" if hidden_parts == 1 else "parts are",
+				"; ".join(lines.slice(0, 4)) + (" and more" if lines.size() > 4 else "")])
+		if bool(sight.coarse):
+			warnings.append("it is large, so some parts were checked against the view by their bounds alone")
+	_parent = layout.parent
+	_row = layout.row
+	_index = layout.index
+	_side = layout.side
+	_ring = layout.ring
+	_row_count = layout.row_count
+	_drives = layout.drives
+	_rings = layout.rings
+	_wants_bands = layout.wants_bands
+	for list: PackedInt32Array in layout.row_drives:
+		_row_drives.append(list)
+	var element_node: PackedInt32Array = layout.element_node
+	var holder_of: PackedStringArray = layout.holder_of
 	for holder_name in Sidecar.HOLDERS:
 		var holder := Node3D.new()
 		holder.name = holder_name
+		holder.transform = (layout.holder_xf as Dictionary).get(holder_name, Transform3D.IDENTITY)
 		add_child(holder)
 		_holders[StringName(holder_name)] = holder
-	# The centrepiece's holder stands at its middle, so a Chroma map that moves and scales the moon
-	# moves and scales it about itself.
-	var middle := Vector3.ZERO
-	var count := 0
-	for e in element_node.size():
-		if holder_of[e] == "Moon":
-			middle += (nodes[element_node[e]].xf as Transform3D).origin
-			count += 1
-	if count > 0:
-		(_holders[&"Moon"] as Node3D).position = middle / float(count)
-
-
-## Each element's rest pose, from its parent element when it hangs under one in the same holder,
-## else from its holder; its light binding.
-func _lay_elements(nodes: Array[Dictionary], element_of: PackedInt32Array, element_node: PackedInt32Array,
-		holder_of: PackedStringArray, parts: Array) -> void:
 	var count := element_node.size()
 	_rest.resize(count)
 	_pose.resize(count)
 	_glow.resize(count)
+	for e in count:
+		_rest[e] = layout.rest[e]
+		var p := _parent[e]
+		_pose[e] = _rest[e] if p < 0 else _pose[p] * _rest[e]
+	_bind_lights(nodes, element_node, parts)
+	for e in count:
+		var moving := not _row_drives[_row[e]].is_empty() or _light_type[e] >= 0
+		var p := _parent[e]
+		_live.append(1 if moving or (p >= 0 and _live[p] == 1) else 0)
+	_make_draws(nodes, layout, hidden, sidecar.materials)
+
+
+## Each element's light binding: per row and type, element k of n in the row's order.
+func _bind_lights(nodes: Array[Dictionary], element_node: PackedInt32Array, parts: Array) -> void:
+	var count := element_node.size()
 	_light_type.resize(count)
 	_light_type.fill(-1)
 	_light_k.resize(count)
 	_light_n.resize(count)
-	for e in count:
-		var node := nodes[element_node[e]]
-		var p := _element_above(nodes, element_of, int(node.parent))
-		if p >= 0 and holder_of[p] != holder_of[e]:
-			p = -1
-		_parent.append(p)
-		var frame: Transform3D = nodes[element_node[p]].xf if p >= 0 \
-			else (_holders[StringName(holder_of[e])] as Node3D).transform
-		_rest[e] = frame.affine_inverse() * (node.xf as Transform3D)
-		_pose[e] = _rest[e] if p < 0 else _pose[p] * _rest[e]
-	# Light IDs: per row and type, element k of n in the row's order.
 	var groups := {}
 	for e in count:
 		var row: Dictionary = parts[_row[e]]
@@ -357,20 +394,18 @@ static func _element_above(nodes: Array[Dictionary], element_of: PackedInt32Arra
 
 
 ## One MultiMesh per holder and mesh, its instances every node drawing that mesh in that holder,
-## each riding on its nearest element (or still in the Decor holder when none is above it).
-func _make_draws(nodes: Array[Dictionary], element_of: PackedInt32Array, element_node: PackedInt32Array,
-		holder_of: PackedStringArray, materials: Dictionary) -> void:
+## each riding on its nearest element (or still in the Decor holder when none is above it); nodes
+## the sight-line check hid are left out.
+func _make_draws(nodes: Array[Dictionary], layout: Dictionary, hidden: PackedByteArray, materials: Dictionary) -> void:
 	var made := {}
 	var draws := {}
+	var holder_of: PackedStringArray = layout.holder_of
 	for n in nodes.size():
 		var mesh: Mesh = nodes[n].mesh
-		if mesh == null or mesh.get_surface_count() == 0:
+		if mesh == null or mesh.get_surface_count() == 0 or hidden[n] == 1:
 			continue
-		var e := _element_above(nodes, element_of, n)
+		var e: int = layout.node_element[n]
 		var holder: String = holder_of[e] if e >= 0 else "Decor"
-		var frame: Transform3D = nodes[element_node[e]].xf if e >= 0 \
-			else (_holders[StringName(holder)] as Node3D).transform
-		var offset := frame.affine_inverse() * (nodes[n].xf as Transform3D)
 		if not made.has(mesh):
 			_dress(mesh, materials)
 			made[mesh] = true
@@ -379,7 +414,7 @@ func _make_draws(nodes: Array[Dictionary], element_of: PackedInt32Array, element
 			draws[key] = [holder, mesh, [], []]
 		var draw: Array = draws[key]
 		(draw[2] as Array).append(e)
-		(draw[3] as Array).append(offset)
+		(draw[3] as Array).append(layout.offsets[n])
 		for s in mesh.get_surface_count():
 			_triangles += mesh.surface_get_array_index_len(s) / 3 if mesh.surface_get_array_index_len(s) > 0 \
 				else mesh.surface_get_array_len(s) / 3
@@ -412,6 +447,8 @@ func _add_draw(holder: String, mesh: Mesh, elements: PackedInt32Array, offsets: 
 	_draw_elements.append(elements)
 	_draw_offsets.append(offsets)
 	_draw_buffers.append(buffer)
+	_draw_meshes.append(mesh)
+	_draw_holders.append(StringName(holder))
 	var live := false
 	for e in elements:
 		live = live or (e >= 0 and _live[e] == 1)
@@ -469,6 +506,41 @@ func keeps(part_name: StringName) -> bool:
 	return false
 
 
+## Takes the hall's far wall away while a video screen stands at or past it, and puts it back.
+func hide_far_wall(hide: bool) -> void:
+	var shell := _holders.get(&"Shell") as Node3D
+	if shell == null:
+		return
+	for child in shell.get_children():
+		if String(child.name).begins_with(FAR_WALL_PREFIX):
+			(child as Node3D).visible = not hide
+
+
+## The draws, for tests and tools: how many, the mesh of draw `k`, its instances and the place of
+## instance `j` in the preset's space as last advanced.
+func draw_count() -> int:
+	return _draw_rid.size()
+
+
+func draw_mesh(k: int) -> Mesh:
+	return _draw_meshes[k]
+
+
+func draw_size(k: int) -> int:
+	return _draw_elements[k].size()
+
+
+func draw_holder(k: int) -> StringName:
+	return _draw_holders[k]
+
+
+func draw_place(k: int, j: int) -> Transform3D:
+	var e := _draw_elements[k][j]
+	var offset: Transform3D = _draw_offsets[k][j]
+	var holder_xf := (_holders[_draw_holders[k]] as Node3D).transform
+	return holder_xf * (_pose[e] * offset if e >= 0 else offset)
+
+
 func focal_size() -> float:
 	return _focal_size
 
@@ -512,6 +584,11 @@ func cost() -> Dictionary:
 		live += flag
 	return {"draws": _draws, "additive": _additive, "triangles": _triangles, "elements": _parent.size(),
 		"live": live}
+
+
+## Holds every drive at `t` of its range, -1 to let them go (drives.gd `force`); for tools.
+func force(t: float) -> void:
+	_drives.force(t)
 
 
 ## Starts the machinery over from rest, as at a song's start.
