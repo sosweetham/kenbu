@@ -5,13 +5,18 @@
 ## built preset's 512x288 picture for the settings page (preview.png beside its preset.json) instead.
 ## Needs a window:
 ##   godot --xr-mode off --resolution 1600x900 --path . --script res://tools/env_shot.gd -- \
-##     <out dir> [id ...] [--previews] [--quick] [--keepout] [--extremes]
+##     <out dir> [id ...] [--previews] [--quick] [--keepout] [--extremes] [--wide] [--portal-meter]
 ## Ids as game/env/presets/catalog.gd's ("kenbu/orrery"; "kenbu/eclipse" for Eclipse); none takes
 ## every installed one. `--quick` takes the menu look and two show moments only. `--keepout` also
 ## saves each capture from the eyes with the view down the lanes the presets keep clear drawn on it
 ## (game/env/presets/sight_line.gd). `--extremes` instead holds every drive at the least and then
 ## the most of its range (drives.gd `force`) and captures each from the eyes and from three sides,
-## to see every rod in its sleeve and every arm on its joint.
+## to see every rod in its sleeve and every arm on its joint. `--wide` instead takes the menu look
+## from four far places (WIDE), to judge each preset's scale. `--portal-meter` instead plays the
+## show and measures, from the eyes, the light in the view down the lanes every METER_STEP seconds:
+## where notes appear and the rest of the view (above METER_LOWEST degrees, under which the runway
+## stands), its brightest (99th percentile) and how fast its mean changes, against the portal's
+## caps (sight_line.gd).
 extends SceneTree
 
 const World = preload("res://game/world.gd")
@@ -33,6 +38,17 @@ const ORBITS: Array = [
 	[Vector3(0.0, 34.0, 40.0), Vector3(-28.0, 0.0, 0.0)],
 ]
 
+## Where `--wide` looks from: [name, position, the point looked at].
+const WIDE: Array = [
+	["behind", Vector3(0.0, 80.0, 160.0), Vector3(0.0, 0.0, -200.0)],
+	["left_high", Vector3(-220.0, 120.0, 40.0), Vector3(0.0, 0.0, -200.0)],
+	["top", Vector3(0.0, 440.0, -120.0), Vector3(0.0, 0.0, -121.0)],
+	["low_side", Vector3(-160.0, -5.0, -150.0), Vector3(0.0, -5.0, -150.0)],
+]
+
+const METER_STEP: float = 0.25
+const METER_LOWEST: float = -6.0
+
 var _out: String = ""
 var _world: World = null
 var _camera: Camera3D = null
@@ -52,6 +68,8 @@ func _initialize() -> void:
 	var previews := false
 	var quick := false
 	var extremes := false
+	var wide := false
+	var meter := false
 	for k in range(1, args.size()):
 		match args[k]:
 			"--previews":
@@ -62,6 +80,10 @@ func _initialize() -> void:
 				_keepout = true
 			"--extremes":
 				extremes = true
+			"--wide":
+				wide = true
+			"--portal-meter":
+				meter = true
 			_:
 				ids.append(args[k])
 	if ids.is_empty():
@@ -74,10 +96,10 @@ func _initialize() -> void:
 	root.add_child(_camera)
 	_camera.current = true
 	process_frame.connect(_fake_music)
-	_run.call_deferred(ids, previews, quick, extremes)
+	_run.call_deferred(ids, previews, quick, extremes, wide, meter)
 
 
-func _run(ids: PackedStringArray, previews: bool, quick: bool, extremes: bool) -> void:
+func _run(ids: PackedStringArray, previews: bool, quick: bool, extremes: bool, wide: bool, meter: bool) -> void:
 	for id in ids:
 		await _stand(id)
 		if previews:
@@ -85,6 +107,12 @@ func _run(ids: PackedStringArray, previews: bool, quick: bool, extremes: bool) -
 			continue
 		if extremes:
 			await _extremes(id)
+			continue
+		if wide:
+			await _wide(id)
+			continue
+		if meter:
+			await _meter(id)
 			continue
 		var tag := id.get_file()
 		_look_from_eyes()
@@ -132,6 +160,85 @@ func _extremes(id: String) -> void:
 			await _wait(0.2)
 			await _capture("%s_extreme%d_orbit%d" % [tag, int(t), k])
 	preset.call(&"force", -1.0)
+
+
+func _wide(id: String) -> void:
+	await _wait(2.0)
+	_camera.fov = 70.0
+	_camera.far = 1400.0
+	for view: Array in WIDE:
+		_camera.position = view[1]
+		_camera.look_at(view[2], Vector3.UP if not String(view[0]) == "top" else Vector3.FORWARD)
+		await _wait(0.2)
+		await _capture("%s_wide_%s" % [id.get_file(), view[0]])
+	_camera.far = 600.0
+	_look_from_eyes()
+
+
+func _meter(id: String) -> void:
+	_look_from_eyes()
+	await _wait(1.0)
+	for soft: bool in [false, true]:
+		_time = 0.0
+		_world.begin_song(_show(), Difficulty.new(), func() -> float: return _time,
+			{"reduce_flashing": soft, "song_length": 12.0})
+		var most := Vector2.ZERO
+		var fastest := Vector2.ZERO
+		var last := Vector2(-1.0, -1.0)
+		var moment := METER_STEP
+		while moment < 11.0:
+			await _play_to(moment)
+			await RenderingServer.frame_post_draw
+			var reading := _read_view(root.get_texture().get_image())
+			most = most.max(Vector2(reading.x, reading.z))
+			if last.x >= 0.0:
+				fastest = fastest.max((Vector2(reading.y, reading.w) - last).abs() / METER_STEP)
+			last = Vector2(reading.y, reading.w)
+			moment += METER_STEP
+		_world.end_song()
+		print("%s%s portal meter: where notes appear brightest %.4f (cap %.3f), changing %.4f/s; rest of the view "
+			% [id, " (reduce_flashing)" if soft else "", most.x, SightLine.CAP_S, fastest.x]
+			+ "brightest %.4f (cap %.3f), changing %.4f/s (rate %.3f)" % [most.y, SightLine.CAP_N, fastest.y, SightLine.RATE])
+		await _wait(0.6)
+
+
+## Linear luminance in the view down the lanes: [brightest where notes appear, its mean, brightest
+## in the rest, its mean], the brightest being the 99th percentile.
+func _read_view(image: Image) -> Vector4:
+	var w := image.get_width()
+	var h := image.get_height()
+	var focal := (h / 2.0) / tan(deg_to_rad(_camera.fov * 0.5))
+	var spawn := PackedFloat32Array()
+	var rest := PackedFloat32Array()
+	for y in range(0, h, 3):
+		var pitch := rad_to_deg(atan2(h / 2.0 - float(y), focal))
+		if pitch > SightLine.PITCH_UP or pitch < maxf(-SightLine.PITCH_DOWN, METER_LOWEST):
+			continue
+		for x in range(0, w, 3):
+			var yaw := rad_to_deg(atan2(float(x) - w / 2.0, focal))
+			if absf(yaw) > SightLine.YAW:
+				continue
+			var c := image.get_pixel(x, y).srgb_to_linear()
+			var lum := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+			if absf(yaw) <= SightLine.SPAWN_YAW and pitch <= SightLine.SPAWN_UP and pitch >= -SightLine.SPAWN_DOWN:
+				spawn.append(lum)
+			else:
+				rest.append(lum)
+	return Vector4(_percentile(spawn, 0.99), _mean(spawn), _percentile(rest, 0.99), _mean(rest))
+
+
+static func _percentile(values: PackedFloat32Array, at: float) -> float:
+	if values.is_empty():
+		return 0.0
+	values.sort()
+	return values[mini(int(at * float(values.size())), values.size() - 1)]
+
+
+static func _mean(values: PackedFloat32Array) -> float:
+	var sum := 0.0
+	for v in values:
+		sum += v
+	return sum / maxf(float(values.size()), 1.0)
 
 
 func _stand(id: String) -> void:

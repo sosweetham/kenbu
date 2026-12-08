@@ -314,6 +314,93 @@ func sphere(material: String, xf: Transform3D, radius: float, segments: int, rin
 				quad(material, xf * (a * radius), xf * (b * radius), xf * (c * radius), xf * (d * radius), out, colors)
 
 
+## A flat slab between heights `bottom` and `top` whose outline is `outline` (Vector2(x, z) points
+## around its edge, either way round): its top, its underside and its sides, shaded darker down.
+func slab(material: String, outline: PackedVector2Array, bottom: float, top: float, face: float = 0.85,
+		side: float = 0.6) -> void:
+	var cut := Geometry2D.triangulate_polygon(outline)
+	for k in range(0, cut.size(), 3):
+		for y: float in [bottom, top]:
+			var pts: Array[Vector3] = []
+			for j in 3:
+				var p := outline[cut[k + j]]
+				pts.append(Vector3(p.x, y, p.y))
+			tri(material, pts[0], pts[1], pts[2], Vector3.UP if y == top else Vector3.DOWN,
+				PackedColorArray([Color(face, face, face) if y == top else Color(side * 0.6, side * 0.6, side * 0.6)]))
+	var area := 0.0
+	for i in outline.size():
+		area += outline[i].cross(outline[(i + 1) % outline.size()])
+	for i in outline.size():
+		var p0 := outline[i]
+		var p1 := outline[(i + 1) % outline.size()]
+		var edge := p1 - p0
+		var out := Vector2(edge.y, -edge.x) * (1.0 if area > 0.0 else -1.0)
+		quad(material, Vector3(p0.x, bottom, p0.y), Vector3(p1.x, bottom, p1.y), Vector3(p1.x, top, p1.y),
+			Vector3(p0.x, top, p0.y), Vector3(out.x, 0.0, out.y),
+			PackedColorArray([Color(side * 0.5, side * 0.5, side * 0.5), Color(side * 0.5, side * 0.5, side * 0.5),
+				Color(side, side, side), Color(side, side, side)]))
+
+
+## A light strip from `a` to `b`, `width` across (horizontal) and `height` tall, whose UV.x counts
+## `bay`-metre bays from `a`: a light kind's `flow` runs its dashes from `a` towards `b`, one bay a
+## beat (game/env/presets/kinds/light.gdshader).
+func strip(material: String, a: Vector3, b: Vector3, width: float, height: float, bay: float) -> void:
+	var along := b - a
+	var length := along.length()
+	if length < 0.0001:
+		return
+	var y := along / length
+	var x := y.cross(Vector3.UP if absf(y.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT).normalized() * width * 0.5
+	var up := x.cross(y).normalized() * height * 0.5
+	if up.y < 0.0:
+		up = -up
+	var u1 := length / bay
+	var faces: Array = [[x, up], [-x, up], [up, x], [-up, x]]
+	for face: Array in faces:
+		var n: Vector3 = face[0]
+		var t: Vector3 = face[1]
+		quad(material, a + n - t, b + n - t, b + n + t, a + n + t, n, PackedColorArray(),
+			PackedVector2Array([Vector2(0.0, 0.0), Vector2(u1, 0.0), Vector2(u1, 1.0), Vector2(0.0, 1.0)]))
+
+
+## A disc of `radius` in `xf`'s XY plane facing +Z (and -Z), `segments` round and `rings` from its
+## middle out, so a shader reading its place in the world has vertices to spare across it.
+func disc(material: String, xf: Transform3D, radius: float, segments: int, rings: int) -> void:
+	for r in rings:
+		var r0 := radius * float(r) / float(rings)
+		var r1 := radius * float(r + 1) / float(rings)
+		for s in segments:
+			var a0 := TAU * float(s) / float(segments)
+			var a1 := TAU * float(s + 1) / float(segments)
+			var d0 := Vector3(cos(a0), sin(a0), 0.0)
+			var d1 := Vector3(cos(a1), sin(a1), 0.0)
+			if r == 0:
+				tri(material, xf.origin, xf * (d0 * r1), xf * (d1 * r1), xf.basis.z, PackedColorArray())
+			else:
+				quad(material, xf * (d0 * r0), xf * (d1 * r0), xf * (d1 * r1), xf * (d0 * r1), xf.basis.z)
+
+
+## A flat ring of soft light in `xf`'s XY plane facing +Z, for the glow kind: full at `inner` and
+## fading to nothing at `outer` in its vertex colour over `bands` steps, its UV at the glow's middle
+## so the kind adds it whole.
+func corona(material: String, xf: Transform3D, inner: float, outer: float, segments: int, bands: int) -> void:
+	var middle := PackedVector2Array([Vector2(0.5, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 0.5)])
+	for k in bands:
+		var t0 := float(k) / float(bands)
+		var t1 := float(k + 1) / float(bands)
+		var r0 := lerpf(inner, outer, t0)
+		var r1 := lerpf(inner, outer, t1)
+		var c0 := pow(1.0 - t0, 3.0)
+		var c1 := pow(1.0 - t1, 3.0)
+		var colors := PackedColorArray([Color(c0, c0, c0), Color(c0, c0, c0), Color(c1, c1, c1), Color(c1, c1, c1)])
+		for s in segments:
+			var a0 := TAU * float(s) / float(segments)
+			var a1 := TAU * float(s + 1) / float(segments)
+			var d0 := Vector3(cos(a0), sin(a0), 0.0)
+			var d1 := Vector3(cos(a1), sin(a1), 0.0)
+			quad(material, xf * (d0 * r0), xf * (d1 * r0), xf * (d1 * r1), xf * (d0 * r1), xf.basis.z, colors, middle)
+
+
 ## Materials by name, shared by every mesh built, so the scene names each material once.
 static var _named: Dictionary = {}
 
