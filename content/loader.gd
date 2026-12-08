@@ -33,6 +33,8 @@ const TYPES: PackedStringArray = ["saber", "note", "wall", "platform", "avatar",
 const FINISH_SLICE_USEC: int = 4000
 ## Renderers finished in one piece of `finish_some`.
 const RENDERERS_PER_PIECE: int = 8
+## The components whose materials draw the meshes of the renderer records (`_measure_uvs`).
+const MESH_RENDERERS: PackedStringArray = ["MeshRenderer", "SkinnedMeshRenderer"]
 ## Where `finish_some` is in a model (content/model.gd `_finish_stage`).
 enum FinishStage { TEXTURES, MATERIALS, RENDERERS, DONE }
 
@@ -143,6 +145,7 @@ static func load_model(dir: String, keep_state: bool = false) -> Model:
 	if scene == null:
 		push_error("GLTFDocument made no scene from " + dir)
 		return null
+	_measure_uvs(sidecar, state)
 	var model := Model.new()
 	model.dir = dir
 	model.sidecar = sidecar
@@ -176,6 +179,65 @@ static func load_model(dir: String, keep_state: bool = false) -> Model:
 	for info: Variant in infos:
 		model._images.append(_decode(dir, info))
 	return model
+
+
+## Records on each material entry (Materials.MESH_UV) the lowest and highest texture coordinate of
+## the mesh surfaces drawn with it, as the glTF holds them; none on a material anything else draws
+## with too (a particle system, a trail, text, an event that puts it on a renderer), whose
+## coordinates are not the mesh's.
+static func _measure_uvs(sidecar: Dictionary, state: GLTFState) -> void:
+	var entries: Array = sidecar.get("materials", [])
+	var low := PackedFloat32Array()
+	low.resize(entries.size())
+	low.fill(INF)
+	var high := PackedFloat32Array()
+	high.resize(entries.size())
+	high.fill(-INF)
+	var elsewhere := PackedByteArray()
+	elsewhere.resize(entries.size())
+	for c: Variant in sidecar.get("components", []):
+		if c is Dictionary and not MESH_RENDERERS.has(String((c as Dictionary).get("class", ""))):
+			_mark_materials(c, elsewhere)
+	var meshes := state.get_meshes()
+	for r: Variant in sidecar.get("renderers", []):
+		var record: Dictionary = r
+		var index: Variant = record.get("gltf_mesh")
+		var mesh: ImporterMesh = meshes[int(index)].mesh if index != null and int(index) >= 0 and int(index) < meshes.size() else null
+		var slots: Array = record.get("materials", [])
+		for k in slots.size():
+			var m := int(slots[k]) if slots[k] != null else -1
+			if m < 0 or m >= entries.size():
+				continue
+			if mesh == null or k >= mesh.get_surface_count():
+				elsewhere[m] = 1
+				continue
+			var arrays := mesh.get_surface_arrays(k)
+			for channel: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+				var uv: Variant = arrays[channel]
+				if not uv is PackedVector2Array or (uv as PackedVector2Array).is_empty():
+					continue
+				var values := (uv as PackedVector2Array).to_byte_array().to_float32_array()
+				values.sort()
+				low[m] = minf(low[m], values[0])
+				high[m] = maxf(high[m], values[values.size() - 1])
+	for m in entries.size():
+		if entries[m] is Dictionary and elsewhere[m] == 0 and low[m] <= high[m]:
+			(entries[m] as Dictionary)[Materials.MESH_UV] = Vector2(low[m], high[m])
+
+
+## Marks every material `value` refers to (a "material" index anywhere in it).
+static func _mark_materials(value: Variant, marked: PackedByteArray) -> void:
+	if value is Dictionary:
+		for key: Variant in value:
+			var item: Variant = (value as Dictionary)[key]
+			if String(key) == "material" and (item is int or item is float) and int(item) >= 0 and int(item) < marked.size():
+				marked[int(item)] = 1
+			elif item is Dictionary or item is Array:
+				_mark_materials(item, marked)
+	elif value is Array:
+		for item: Variant in value:
+			if item is Dictionary or item is Array:
+				_mark_materials(item, marked)
 
 
 ## Makes the model's textures and materials (main thread) and puts the materials on its meshes.

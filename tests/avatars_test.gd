@@ -50,6 +50,7 @@ const Metrics = preload("res://avatar/metrics.gd")
 const Take = preload("res://avatar/take.gd")
 const Bsor = preload("res://avatar/bsor.gd")
 const Loader = preload("res://content/loader.gd")
+const Materials = preload("res://content/materials.gd")
 const Model = preload("res://content/model.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
 const Wear = preload("res://content/avatars/wear.gd")
@@ -85,6 +86,8 @@ const NO_RIG: String = "3938"
 ## chains) hangs over her legs' and hips' colliders.
 const TIE: String = "6349"
 const SKIRT: String = "6350"
+## Chocola's face material (BeatSaber/Lit Glow), on a texture that wraps.
+const SKIRT_FACE: String = "Face New41_1"
 ## Unity Cloth carried over as Dynamic Bones (tools/kenbu-import/src/cloth.rs): YoRHa No.2 Type
 ## A's back sword has a cloth tassel pinned at its pommel, skinned to Weapon1_back_strand_2..7, which
 ## Kenbu left standing up from the pommel. It hangs below the pommel through the cuts, by at least
@@ -348,6 +351,8 @@ func _check_avatar(id: String, index: int) -> void:
 	_check_standing(avatar, id, name)
 	if id == TIE or id == SKIRT:
 		_check_height_setting(avatar, id, name)
+	if id == SKIRT:
+		_check_face_clamped(model, SKIRT_FACE)
 	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
 	var takes: Array[Take] = [Synthetic.grid_cuts(EYES)]
 	var cuts := Synthetic.cuts(6.0, 130.0, EYES)
@@ -1411,6 +1416,25 @@ func _check_mirrored(avatar: Node3D, chains: Array[PackedInt32Array], span: floa
 	print("avatars_test: %s mirrored skirt chains at idle: %d of %d paired, %.2f degrees apart at most" % [SKIRT, paired, chains.size(), widest])
 	_expect(paired >= chains.size() / 2 and widest <= SKIRT_MIRROR, "%s: mirrored skirt chains (%d of %d paired) hang alike at idle, %.1f degrees apart at most" % [
 		SKIRT, paired, chains.size(), widest])
+
+
+## The face's texture is read clamped (content/materials.gd `Props.on_mesh`): wrapping, the far
+## edge of the texture bled into the middle of the face at the small mip levels, a dark seam from
+## 4 m away.
+func _check_face_clamped(model: Model, material: String) -> void:
+	var entries: Array = model.sidecar.get("materials", [])
+	for i in mini(entries.size(), model.materials.size()):
+		if String((entries[i] as Dictionary).get("name", "")) != material:
+			continue
+		var bounds: Variant = (entries[i] as Dictionary).get(Materials.MESH_UV)
+		var mat := model.materials[i].get("material") as ShaderMaterial
+		var code := mat.shader.code if mat != null and mat.shader != null else ""
+		var at := code.find("uniform sampler2D main_tex :")
+		var hints := code.substr(at, code.find(";", at) - at) if at >= 0 else ""
+		_expect(bounds is Vector2 and hints.contains("repeat_disable"),
+			"%s: %s's texture wraps in Unity, and the face keeps inside it (%s), so it is read clamped: %s" % [SKIRT, material, bounds, hints])
+		return
+	_expect(false, "%s has a material %s" % [SKIRT, material])
 
 
 # --- Loading, fallback, settings, main.gd --------------------------------------------------------

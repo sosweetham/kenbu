@@ -11,7 +11,8 @@
 ## - renderers drawing exactly when Unity draws them, also after SetActive and Renderer.enabled
 ##   changes, with Unity's blend shape weights kept.
 ## Then the loaded models sit in the tree for a while: nothing they hold may allocate per frame.
-## Also the content/space.gd conversions and content/materials.gd's Unity rules, by hand.
+## Also the content/space.gd conversions and content/materials.gd's Unity rules, by hand; and every
+## loaded model's measured texture coordinates (content/loader.gd `_measure_uvs`) hold its meshes'.
 ##
 ## Models come from MODELSABER_DIR (default ~/projs/modelsaber; skipped when missing): a fixed set
 ## covering every type and the known edge cases, plus CONTENT_RANDOM more picked with CONTENT_SEED
@@ -79,6 +80,7 @@ func _run() -> void:
 	_check_space()
 	_check_material_rules()
 	_check_alpha_rules()
+	_check_uv_rules()
 	_check_mips()
 	var importer := Loader.importer_path()
 	_expect(FileAccess.file_exists(importer), "kenbu-import is built at %s (scripts/build-tools.sh)" % importer)
@@ -270,6 +272,7 @@ func _check_bundle_parts(path: String, name: String) -> void:
 		return
 	_check_structure(name, model)
 	_check_alpha_passes(name, model)
+	_check_uvs(name, model)
 	var gltf := _read_json(out_dir.path_join("model.gltf"))
 	_check_weights(name, model, gltf)
 	_check_activity(name, model, gltf)
@@ -918,6 +921,86 @@ func _check_alpha_rules() -> void:
 		var mat: ShaderMaterial = Materials.build(standard, [], []).material
 		_expect(Shaders.alpha_pass(mat.shader.code) == (mode >= 2), "Standard _Mode %d is drawn in the %s pass" % [
 			mode, "transparent" if mode >= 2 else "opaque"])
+
+
+## A texture Unity wraps is clamped where the material reads it at the mesh's coordinates and every
+## mesh drawn with it keeps them inside the texture (content/materials.gd `Props.on_mesh`): a UV
+## island on the texture's edge then takes nothing from the far edge at the small mip levels.
+func _check_uv_rules() -> void:
+	var info := [{"wrap": [0, 0], "mips": 11, "width": 1024, "height": 1024}]
+	var glow := {"shader": {"name": "BeatSaber/Lit Glow", "properties": [
+		{"name": "_Color", "type": 0, "default": [1, 1, 1, 1]},
+		{"name": "_Tex", "type": 4, "default": [0, 0, 0, 0], "texture_default": "white"}]},
+		"textures": {"_Tex": {"scale": [1.0, 1.0], "offset": [0.0, 0.0], "texture": 0}}}
+	var cases := [
+		["inside the texture", Vector2(0.0, 1.0), [1.0, 1.0], [0.0, 0.0], false],
+		["a float's error past its edges", Vector2(-0.0005, 1.0005), [1.0, 1.0], [0.0, 0.0], false],
+		["inside once scaled and offset", Vector2(0.0, 1.0), [0.5, 0.5], [0.25, 0.5], false],
+		["tiled past its edges", Vector2(-0.5, 2.0), [1.0, 1.0], [0.0, 0.0], true],
+		["tiled by its scale", Vector2(0.0, 1.0), [2.0, 1.0], [0.0, 0.0], true],
+		["shifted by its offset", Vector2(0.0, 1.0), [1.0, 1.0], [0.0, 0.3], true],
+		["not measured", null, [1.0, 1.0], [0.0, 0.0], true],
+	]
+	for c: Array in cases:
+		var entry: Dictionary = glow.duplicate(true)
+		if c[1] != null:
+			entry[Materials.MESH_UV] = c[1]
+		entry.textures._Tex.scale = c[2]
+		entry.textures._Tex.offset = c[3]
+		var code := (Materials.build(entry, [null], info).material as ShaderMaterial).shader.code
+		var wraps := _sampler_hints(code, "main_tex").contains("repeat_enable")
+		_expect(wraps == bool(c[4]), "a wrapping texture read at mesh coordinates %s %s" % [c[0], "wraps" if c[4] else "is clamped"])
+	var clamped: Dictionary = glow.duplicate(true)
+	clamped[Materials.MESH_UV] = Vector2(-0.5, 2.0)
+	var code := (Materials.build(clamped, [null], [{"wrap": [1, 1], "mips": 11}]).material as ShaderMaterial).shader.code
+	_expect(_sampler_hints(code, "main_tex").contains("repeat_disable"), "a texture Unity clamps stays clamped")
+	var props: Array = []
+	for n: String in ShaderPorts.VERSIONS["BeatSaber/Uber"]:
+		props.append({"name": n, "type": 4 if n.ends_with("Map") or n.ends_with("Tex") else 2, "default": [0, 0, 0, 0]})
+	var uber := {"shader": {"name": "BeatSaber/Uber", "properties": props, "subshaders": [{"tags": {"RenderType": "Opaque"},
+		"passes": [{"type": 0, "blend": [1, 0, 1, 0], "zwrite": 1, "ztest": 4, "cull": 2, "tags": {}}]}]},
+		"floats": {"_Mode": 0.0}, "colors": {}, "keywords": ["_DETAIL_MULX2"], "render_queue": -1,
+		"textures": {"_MainTex": {"scale": [1.0, 1.0], "offset": [0.0, 0.0], "texture": 0},
+			"_BumpMap": {"scale": [7.0, 7.0], "offset": [0.0, 0.0], "texture": 0},
+			"_DetailAlbedoMap": {"scale": [1.0, 1.0], "offset": [0.0, 0.0], "texture": 0}}, Materials.MESH_UV: Vector2(0.0, 1.0)}
+	var uber_code := (Materials.build(uber, [null], info).material as ShaderMaterial).shader.code
+	_expect(_sampler_hints(uber_code, "main_tex").contains("repeat_disable") and _sampler_hints(uber_code, "bump_map").contains("repeat_disable"),
+		"BeatSaber/Uber clamps the maps it reads at _MainTex's coordinates, whatever their own scale")
+	_expect(_sampler_hints(uber_code, "detail_albedo").contains("repeat_enable"), "and wraps its detail map, read at its own")
+
+
+static func _sampler_hints(code: String, sampler: String) -> String:
+	var at := code.find("uniform sampler2D %s :" % sampler)
+	return code.substr(at, code.find(";", at) - at) if at >= 0 else ""
+
+
+## The texture coordinates recorded on each material (Materials.MESH_UV) hold those of every mesh
+## surface drawn with it, as built.
+func _check_uvs(name: String, model: Model) -> void:
+	var entries: Array = model.sidecar.get("materials", [])
+	var records: Array = model.sidecar.get("renderers", [])
+	var outside := 0
+	var measured := 0
+	for i in mini(records.size(), model.renderers.size()):
+		var instance := model.renderers[i].instance as MeshInstance3D
+		var slots: Array = (records[i] as Dictionary).get("materials", [])
+		if instance == null or instance.mesh == null:
+			continue
+		for k in mini(slots.size(), instance.mesh.get_surface_count()):
+			if slots[k] == null or int(slots[k]) < 0 or int(slots[k]) >= entries.size():
+				continue
+			var bounds: Variant = (entries[int(slots[k])] as Dictionary).get(Materials.MESH_UV)
+			if not bounds is Vector2:
+				continue
+			measured += 1
+			var arrays := instance.mesh.surface_get_arrays(k)
+			for channel: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+				var uv: Variant = arrays[channel]
+				if uv is PackedVector2Array:
+					for p: Vector2 in uv:
+						if minf(p.x, p.y) < bounds.x - 1e-6 or maxf(p.x, p.y) > bounds.y + 1e-6:
+							outside += 1
+	_expect(outside == 0, "%s: the measured texture coordinates of %d surfaces hold every vertex's (%d outside)" % [name, measured, outside])
 
 
 ## Every material the loader built that does not blend stays in Godot's opaque pass.
