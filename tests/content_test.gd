@@ -26,6 +26,7 @@ const Loader = preload("res://content/loader.gd")
 const Materials = preload("res://content/materials.gd")
 const Mips = preload("res://content/mips.gd")
 const Model = preload("res://content/model.gd")
+const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
 const Shaders = preload("res://content/shaders.gd")
 const Space = preload("res://content/space.gd")
 
@@ -73,8 +74,11 @@ func _process(_delta: float) -> bool:
 
 
 func _run() -> void:
+	# As Loader.finish_some does: the material rules below build without a model.
+	ShaderPorts.register()
 	_check_space()
 	_check_material_rules()
+	_check_alpha_rules()
 	_check_mips()
 	var importer := Loader.importer_path()
 	_expect(FileAccess.file_exists(importer), "kenbu-import is built at %s (scripts/build-tools.sh)" % importer)
@@ -265,6 +269,7 @@ func _check_bundle_parts(path: String, name: String) -> void:
 	if model == null:
 		return
 	_check_structure(name, model)
+	_check_alpha_passes(name, model)
 	var gltf := _read_json(out_dir.path_join("model.gltf"))
 	_check_weights(name, model, gltf)
 	_check_activity(name, model, gltf)
@@ -856,7 +861,7 @@ func _check_material_rules() -> void:
 	var sprite_built := Materials.build(sprite, [], [])
 	_expect(bool(sprite_built.transparent) and int(sprite_built.queue) == 3000,
 		"Unity's built-in Sprites/Default blends in the transparent queue though the bundle holds no pass for it")
-	var depth_only := {"shader": {"name": "Unlit/InfoTXT", "properties": [{"name": "_MainTex", "type": 4, "default": [0, 0, 0, 0],
+	var depth_only := {"shader": {"name": "Custom/Depth Only", "properties": [{"name": "_MainTex", "type": 4, "default": [0, 0, 0, 0],
 		"texture_default": "white"}], "subshaders": [{"tags": {"QUEUE": "Overlay"}, "passes": [{"type": 0, "blend": [1, 0, 1, 0],
 		"color_mask": 0, "zwrite": 1, "ztest": 4, "cull": 2, "tags": {}}]}]}, "textures": {}}
 	var depth_only_mat: ShaderMaterial = Materials.build(depth_only, [], []).material
@@ -872,6 +877,57 @@ func _check_material_rules() -> void:
 		"colors": {"_LightDir": [0.0, -1.0, 1.0, 1.0]}}
 	var lit_mat: ShaderMaterial = Materials.build(lit, [], []).material
 	_expect(lit_mat.get_shader_parameter(&"light_dir") == Vector3(0, -1, -1), "_LightDir is a Unity world direction, in Kenbu's world")
+
+
+## Godot draws a shader that writes ALPHA at all in its transparent pass, sorted by object and
+## writing no depth: an opaque avatar face that did is painted over by the inside of the hair behind
+## it.
+func _check_alpha_rules() -> void:
+	_expect(not Shaders.alpha_pass("render_mode blend_mix;\nvoid fragment() {\n#ifdef OFF\n\tALPHA = 0.5;\n#endif\n}"),
+		"alpha_pass: a write the preprocessor drops does not count")
+	_expect(Shaders.alpha_pass("render_mode blend_mix;\n#define ON\nvoid fragment() {\n#ifndef OFF\n\tif (false) { ALPHA = 0.5; }\n#endif\n}"),
+		"alpha_pass: a write under a condition that is never true counts")
+	_expect(not Shaders.alpha_pass("void fragment() {\n\tALPHA = a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;\n}"),
+		"alpha_pass: a scissored alpha stays opaque")
+	_expect(Shaders.alpha_pass("render_mode blend_add, cull_back;\nvoid fragment() {\n}"), "alpha_pass: an additive blend is transparent")
+	var props: Array = []
+	for n: String in ShaderPorts.VERSIONS["BeatSaber/Uber"]:
+		props.append({"name": n, "type": 4 if n.ends_with("Map") or n.ends_with("Tex") else 2, "default": [0, 0, 0, 0]})
+	var uber := {"shader": {"name": "BeatSaber/Uber", "properties": props, "subshaders": [{"tags": {"RenderType": "Opaque"},
+		"passes": [{"type": 0, "blend": ["_SrcBlend", "_DstBlend", 1, 0], "zwrite": "_ZWrite", "ztest": 4, "cull": "_Culling",
+		"tags": {}}]}]}, "floats": {"_SrcBlend": 1.0, "_DstBlend": 0.0, "_ZWrite": 1.0, "_Culling": 2.0, "_Mode": 0.0},
+		"colors": {}, "textures": {}, "keywords": [], "render_queue": -1}
+	for cut: bool in [false, true]:
+		var entry: Dictionary = uber.duplicate(true)
+		if cut:
+			entry.keywords = ["_ALPHATEST_ON"]
+			entry.floats._Mode = 1.0
+		var built := Materials.build(entry, [], [])
+		_expect(int(built.get("family", -1)) == Shaders.Family.FALLBACK and not bool(built.get("approximate", true)),
+			"an avatar's opaque BeatSaber/Uber goes to its hand port (cut out: %s)" % cut)
+		_expect(not bool(built.get("transparent", true)) and not Shaders.alpha_pass((built.material as ShaderMaterial).shader.code),
+			"an opaque BeatSaber/Uber port stays in the opaque pass (cut out: %s)" % cut)
+	var fade: Dictionary = uber.duplicate(true)
+	fade.floats.merge({"_SrcBlend": 5.0, "_DstBlend": 10.0, "_ZWrite": 0.0, "_Mode": 2.0}, true)
+	fade.keywords = ["_ALPHABLEND_ON"]
+	var faded := Materials.build(fade, [], [])
+	_expect(bool(faded.get("transparent", false)) and Shaders.alpha_pass((faded.material as ShaderMaterial).shader.code),
+		"a fading BeatSaber/Uber port blends by its alpha")
+	for mode in 4:
+		var standard := {"shader": {"name": "Standard"}, "floats": {"_Mode": float(mode)}, "colors": {}, "textures": {}}
+		var mat: ShaderMaterial = Materials.build(standard, [], []).material
+		_expect(Shaders.alpha_pass(mat.shader.code) == (mode >= 2), "Standard _Mode %d is drawn in the %s pass" % [
+			mode, "transparent" if mode >= 2 else "opaque"])
+
+
+## Every material the loader built that does not blend stays in Godot's opaque pass.
+func _check_alpha_passes(name: String, model: Model) -> void:
+	for built: Dictionary in model.materials:
+		var mat := built.get("material") as ShaderMaterial
+		if mat == null or bool(built.get("transparent", false)) or mat.shader == null:
+			continue
+		_expect(not Shaders.alpha_pass(mat.shader.code), "%s: opaque material %s (%s) writes no ALPHA" % [
+			name, mat.resource_name, built.get("shader", "")])
 
 
 func _read_json(path: String) -> Dictionary:

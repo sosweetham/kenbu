@@ -96,6 +96,55 @@ static func sampler(name: String, slot: Dictionary) -> String:
 	return "uniform sampler2D %s : %s;\n" % [name, ", ".join(hints)]
 
 
+## Whether Godot draws spatial shader `code` in its transparent pass (sorted by object, no depth
+## written): a blend mode other than blend_mix, or ALPHA written in code its preprocessor keeps
+## (under any condition, a uniform's too) without ALPHA_SCISSOR_THRESHOLD or ALPHA_HASH_SCALE
+## (SceneShaderForwardClustered::ShaderData::uses_alpha_pass). `#if` expressions count as true.
+## Screen, depth and normal texture reads, which also make it transparent, are not looked at.
+static func alpha_pass(code: String) -> bool:
+	var write := RegEx.create_from_string("(?<![\\w.])(ALPHA|ALPHA_SCISSOR_THRESHOLD|ALPHA_HASH_SCALE)\\s*[-+*/]?=(?!=)")
+	var defined: Dictionary = {}
+	var open: Array[PackedByteArray] = []
+	var live := true
+	var alpha := false
+	var clipped := false
+	for raw: String in code.split("\n"):
+		var line := raw.get_slice("//", 0).strip_edges()
+		if line.begins_with("#"):
+			var words := line.substr(1).strip_edges().split(" ", false)
+			var directive := words[0] if words.size() > 0 else ""
+			var symbol := words[1].get_slice("(", 0) if words.size() > 1 else ""
+			match directive:
+				"define":
+					if live:
+						defined[symbol] = true
+				"undef":
+					if live:
+						defined.erase(symbol)
+				"ifdef", "ifndef", "if":
+					var taken := directive == "if" or defined.has(symbol) == (directive == "ifdef")
+					open.append(PackedByteArray([int(live), int(taken)]))
+					live = live and taken
+				"elif", "else":
+					if not open.is_empty():
+						var top := open[-1]
+						live = bool(top[0]) and (directive == "elif" or not bool(top[1]))
+				"endif":
+					if not open.is_empty():
+						live = bool(open.pop_back()[0])
+			continue
+		if line.begins_with("render_mode") and line.contains("blend_") and not line.contains("blend_mix"):
+			return true
+		if not live:
+			continue
+		for m: RegExMatch in write.search_all(line):
+			if m.get_string(1) == "ALPHA":
+				alpha = true
+			else:
+				clipped = true
+	return alpha and not clipped
+
+
 ## The whole shader: `state` = {blend: Blend, cull: 0 off / 1 front / 2 back, zwrite: bool,
 ## ztest: bool, lit: bool}; `body` declares its uniforms and `fragment()`.
 static func assemble(state: Dictionary, body: String) -> String:
@@ -420,8 +469,9 @@ void fragment() {
 ## 1: vertex colour x tex x vertex alpha (Alpha Blended Premultiply);
 ## 2: vertex colour x tex, rgb x alpha (Additive Soft);
 ## 3: lerp(1, vertex colour x tex, its alpha) (Multiply);
-## 4: _Color x tex x vertex colour (Particles/Standard Unlit, Mobile particles).
-static func particle(slot: Dictionary, formula: int) -> String:
+## 4: _Color x tex x vertex colour (Particles/Standard Unlit, Mobile particles). Only a `blended`
+## pass writes ALPHA (Particles/Standard Unlit can be opaque).
+static func particle(slot: Dictionary, formula: int, blended: bool) -> String:
 	var body: String
 	match formula:
 		1:
@@ -441,9 +491,8 @@ uniform bool alpha_one = false;
 void fragment() {
 	vec4 tex = texture(main_tex, st(UV, main_st).xy);
 %s	ALBEDO = col.rgb;
-	ALPHA = alpha_one ? 1.0 : clamp(col.a, 0.0, 1.0);
-}
-""" % body
+%s}
+""" % [body, "\tALPHA = alpha_one ? 1.0 : clamp(col.a, 0.0, 1.0);\n" if blended else ""]
 
 
 ## Unity's Unlit/Color, Unlit/Texture, Unlit/Transparent (Cutout), Sprites/Default and the

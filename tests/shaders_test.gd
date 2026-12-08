@@ -15,6 +15,7 @@ extends SceneTree
 
 const Loader = preload("res://content/loader.gd")
 const Materials = preload("res://content/materials.gd")
+const Shaders = preload("res://content/shaders.gd")
 const Translated = preload("res://content/translated/translated.gd")
 
 ## BeatMods ids: Unlit Glow and Particles/Additive (3947), Lit Glow and Fire Trail (4093), Uber with
@@ -456,6 +457,9 @@ func _check_models() -> void:
 				_expect(e.is_empty(), "%s: %s (%s) %s light pass compiles: %s" % [id, entry.get("name", ""), built.shader, light, e.slice(0, 3)])
 				compiled += 1
 			var game: Dictionary = model.materials[m]
+			var game_mat := game.get("material") as ShaderMaterial
+			_expect(game_mat == null or bool(game.get("transparent", false)) or not Shaders.alpha_pass(game_mat.shader.code),
+				"%s: opaque %s (%s) stays in Godot's opaque pass" % [id, entry.get("name", ""), game.get("shader", "")])
 			var ported := Materials.KNOWN.has(String(built.shader)) or Materials.ports.has(String(built.shader))
 			_expect(ported or bool(game.get("translated", false)),
 				"%s: %s without a hand port is translated, not guessed" % [id, built.shader])

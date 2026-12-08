@@ -13,6 +13,7 @@ extends RefCounted
 const Materials = preload("res://content/materials.gd")
 const Mips = preload("res://content/mips.gd")
 const Model = preload("res://content/model.gd")
+const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
 const Translated = preload("res://content/translated/translated.gd")
 
 const IMPORTER: String = "res://tools/bin/kenbu-import"
@@ -203,6 +204,10 @@ static func finish_some(model: Model, until_usec: int) -> bool:
 					Translated.attach(entries, model.dir, model.type == "unknown")
 					_next_stage(model)
 			FinishStage.MATERIALS:
+				if model._finish_at == 0:
+					# Here, not in each caller, so a model's materials are built alike whatever was read
+					# before it (a port wins over a translation).
+					ShaderPorts.register()
 				if model._finish_at < entries.size():
 					var built := Materials.build(entries[model._finish_at], model.textures, infos)
 					model.materials.append(built)

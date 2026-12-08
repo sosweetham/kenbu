@@ -315,7 +315,7 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 			code = _standard(mat, p, main)
 			state.lit = true
 		Family.PARTICLE:
-			code = Shaders.particle(p.sampling(main), int(known[1]))
+			code = Shaders.particle(p.sampling(main), int(known[1]), int(state.blend) != Blend.OPAQUE)
 			var tint := p.first(["_TintColor", "_Color"])
 			mat.set_shader_parameter(&"tint", p.color(tint, Color(0.5, 0.5, 0.5, 0.5)) if not tint.is_empty() else Color(0.5, 0.5, 0.5, 0.5))
 			mat.set_shader_parameter(&"main_tex", p.texture(main))

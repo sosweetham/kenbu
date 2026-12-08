@@ -20,7 +20,6 @@ const TPose = preload("res://xr/tpose.gd")
 const Loader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
 const Wear = preload("res://content/avatars/wear.gd")
-const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
 
 ## Kenbu's default avatar: Quaternius' CC0 "Universal Base Characters" body (assets/avatar/CREDITS.md).
 ## It is read with GLTFDocument at run time, as a player's own models are; its .import file says
@@ -173,9 +172,6 @@ func wear_default() -> void:
 func wear_imported(dir: String) -> void:
 	_request += 1
 	pending = true
-	# As every other model's loader does, so its materials are built alike whether or not a saber or
-	# platform was read first.
-	ShaderPorts.register()
 	_load_imported(dir, weakref(self), _request)
 
 

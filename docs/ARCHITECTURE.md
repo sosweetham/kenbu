@@ -1685,8 +1685,8 @@ below.
   (`ports`), one of the SDK families in `content/shaders.gd`, the translation of the shader's own
   compiled program, and last a guess from its declared properties, marked approximate. A blended
   material keeps Unity's queue order through `Materials.order` (`Translated.priority`: queue -
-  3000, the lowest below 2501). Every loader registers the hand ports before it reads a model
-  (avatars too: `avatar.gd` `wear_imported`), so a material is built alike whatever was read first.
+  3000, the lowest below 2501). `Loader.finish_some` registers the hand ports before it builds a
+  model's materials, so a material is built alike whatever was read first and whoever loads it.
   An opaque pass's shader never writes `ALPHA`, not even under a condition that is never true:
   Godot draws any shader that writes it in its transparent pass, sorted by object and writing no
   depth, and an avatar's hair behind its face was drawn over the face.

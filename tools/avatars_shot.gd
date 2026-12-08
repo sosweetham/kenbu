@@ -25,7 +25,6 @@ const Difficulty = preload("res://maps/difficulty.gd")
 const Layers = preload("res://game/layers.gd")
 const Spectator = preload("res://spectator/spectator.gd")
 const TPose = preload("res://xr/tpose.gd")
-const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
 
 const PANEL := Vector2i(400, 460)
 const EYES: float = 1.65
@@ -60,8 +59,6 @@ func _initialize() -> void:
 
 
 func _run(ids: PackedStringArray) -> void:
-	# The game's materials: hand ports first (avatar/avatar.gd `wear_imported`).
-	ShaderPorts.register()
 	_build_stage()
 	for id in ids:
 		await _shoot(id)
