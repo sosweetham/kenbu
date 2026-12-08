@@ -43,6 +43,17 @@ const MASK_RGB: int = 14
 ## game/vivify/scene.gd sets: linear values, read past their edge as their edge.
 const LIGHT_TEXTURES: PackedStringArray = ["_LightTexture0", "_LightTextureB0"]
 const LIGHT_TEXTURE_HINTS: String = "hint_default_black, filter_linear, repeat_disable"
+## The ambient light uniforms (UnityShaderVariables.cginc) as Beat Saber's scene has them: a skybox
+## ambient at intensity 0, black. Every translated material starts here, not at the translation's
+## default (Unity's editor sky, kenbu-shader builtins.rs `global_default`), which would add a pale
+## blue light Beat Saber never gives an avatar or a saber. A Vivify map raises them
+## (game/vivify/scene.gd, maps/vivify_post.gd).
+const AMBIENT: Dictionary = {
+	&"unity_SHAr": Vector4.ZERO, &"unity_SHAg": Vector4.ZERO, &"unity_SHAb": Vector4.ZERO,
+	&"unity_AmbientSky": Color(0.0, 0.0, 0.0, 1.0), &"unity_AmbientEquator": Color(0.0, 0.0, 0.0, 1.0),
+	&"unity_AmbientGround": Color(0.0, 0.0, 0.0, 1.0), &"glstate_lightmodel_ambient": Color(0.0, 0.0, 0.0, 1.0),
+	&"unity_IndirectSpecColor": Color(0.0, 0.0, 0.0, 1.0),
+}
 
 ## Folder -> its index, for every model whose materials were attached.
 static var _indexes: Dictionary = {}
@@ -533,6 +544,9 @@ static func _fill(mat: ShaderMaterial, uniforms: Array, entry: Dictionary, textu
 				mat.set_shader_parameter(uname, _shaped(Vector4(1.0 / w, 1.0 / h, w, h), ty))
 			"texture", "global":
 				if not ty.begins_with("sampler"):
+					if AMBIENT.has(StringName(unity)):
+						var v: Variant = AMBIENT[StringName(unity)]
+						mat.set_shader_parameter(uname, _shaped(v if v is Vector4 else Vector4(v.r, v.g, v.b, v.a), ty))
 					continue
 				var slot: Dictionary = slots.get(unity, {})
 				var tex := _texture(slot, textures)

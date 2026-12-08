@@ -1696,7 +1696,10 @@ below.
   property on every pass.
 - Not expressible in Godot and marked approximate: geometry stages (dropped), tessellation (run
   per vertex), structured buffers, blend pairs outside mix/add/premultiplied/multiply, stencil
-  masks. Unity's lights, probes and fog are fixed values.
+  masks. Unity's lights, probes and fog are fixed values. The ambient (unity_SHA*, unity_Ambient*,
+  unity_IndirectSpecColor) starts black on every translated material, as in Beat Saber's scene
+  (`translated.gd` `AMBIENT`), not at Unity's editor sky the translation declares; only a Vivify
+  map raises it.
 
 ### Sabers (`content/sabers/`)
 A `.saber` or `.whacker` drawn the way CustomSabersLite 1.0.3 shows it; `saber_model` is empty
