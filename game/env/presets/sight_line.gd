@@ -2,7 +2,10 @@
 ## "Environment presets"): from the player's eye looking along the runway, 18° to either side, 14°
 ## up and 12° down, out to the far plane, only the notes are seen coming. Scenery stands beside,
 ## above and behind it; a preset's dark, still hall (its Shell) may close it far off, and a hollow
-## ring may frame it with its hole around the whole view.
+## ring may frame it with its hole around the whole view. The one thing lit inside it is a preset's
+## portal: the far, still disc at the lanes' end the notes seem to come out of, drawn by
+## game/env/presets/kinds/portal.gdshader, whose brightness, contrast and motion inside the view are
+## capped by that shader itself with the limits below.
 ##
 ## `audit` checks a preset's every drawn part over the whole range of its motion, triangle by
 ## triangle, against a guard a little wider than that view: its apex stands a metre behind the eye,
@@ -54,6 +57,42 @@ const MOST_TURN_STEPS: int = 720
 const STEP: float = 0.75
 const SCALE_STEP: float = 0.1
 const MOST_STEPS: int = 96
+
+## The portal (`audit`): only the still, portal-kind surfaces of the one part row in the Portal
+## holder may stand in the view, every point of them at least PORTAL_NEAREST metres deep (notes
+## appear within about 40 m, so it is always five times farther), in at most PORTAL_MOST_DRAWS
+## draws of PORTAL_MOST_TRIANGLES triangles.
+const PORTAL_HOLDER: String = "Portal"
+const PORTAL_KIND: String = "portal"
+const PORTAL_NEAREST: float = 200.0
+const PORTAL_MOST_DRAWS: int = 2
+const PORTAL_MOST_TRIANGLES: int = 4096
+## What the portal shader lets the view show, in linear light before the linear tonemap (the
+## world's glow starts at 1.0). Where notes appear (SPAWN_*: degrees either side, up and down from
+## the eye), at most CAP_S and NOTE_SHARE of the darker note colour's luminance, at most
+## SPAWN_SATURATION saturated; elsewhere in the promised view CAP_N; rising to CAP_G at the guard's
+## edge and, FEATHER degrees past it, to CAP_OUT (CAP_OUT_SOFT with reduce_flashing).
+const CAP_S: float = 0.030
+const NOTE_SHARE: float = 0.25
+const CAP_N: float = 0.050
+const CAP_G: float = 0.080
+const CAP_OUT: float = 0.60
+const CAP_OUT_SOFT: float = 0.35
+const SPAWN_YAW: float = 8.0
+const SPAWN_UP: float = 5.0
+const SPAWN_DOWN: float = 9.0
+const SPAWN_SATURATION: float = 0.5
+const FEATHER: float = 3.0
+## Inside the promised view: no pattern finer than WAVELENGTH degrees, none moving faster than
+## SPEED degrees a second, none above PATTERN_SHARE of the level there, radial streaks gone within
+## STREAK_CLEAR degrees of the portal's axis; brightness changing by at most RATE a second and
+## GRADIENT a degree anywhere.
+const WAVELENGTH: float = 4.0
+const SPEED: float = 4.0
+const PATTERN_SHARE: float = 0.25
+const STREAK_CLEAR: float = 7.0
+const RATE: float = 0.04
+const GRADIENT: float = 0.016
 
 const LANE_VIEW: String = "the view down the lanes"
 const KEPT_CLEAR: String = "the space kept clear around the player and the notes"
@@ -120,9 +159,11 @@ static func degrees_inside(p: Vector3) -> float:
 ## game/env/presets/gltf_preset.gd's (`prepare`), `materials` the sidecar's; `options`: `floor`
 ## (bool, default true), `haze` (Color), `poses` (most poses a part, default MOST_POSES) and
 ## `budget` (most triangle tests, 0 for no limit; past it parts are judged by their bounds).
-## Returns {intrusions: [{path, node, element, region, pose, depth, degrees}], hidden (per node, 1
-## for a node that reaches in or rides on a part that does), endless: [{path, node}] (parts that
-## slide or grow without end), coarse (bool), tests (int)}.
+## Returns {intrusions: [{path, node, element, region, pose, depth, degrees, reason}], hidden (per
+## node, 1 for a node that reaches in or rides on a part that does), endless: [{path, node}] (parts
+## that slide or grow without end), coarse (bool), tests (int), portal: {draws, triangles, nearest
+## (least depth of its surfaces in the view, INF for none)}}. A portal surface breaking a rule is
+## an intrusion whose `reason` says which.
 static func audit(nodes: Array[Dictionary], layout: Dictionary, materials: Dictionary, options: Dictionary) -> Dictionary:
 	var floor := bool(options.get("floor", true))
 	var haze: Color = options.get("haze", Color(0.08, 0.09, 0.16))
@@ -132,7 +173,8 @@ static func audit(nodes: Array[Dictionary], layout: Dictionary, materials: Dicti
 	for box in KEEP_OUT:
 		regions.append([KEPT_CLEAR, box_planes(box)])
 	var cap := maxf(SHELL_HAZE_SHARE * _luminance(haze.srgb_to_linear()), SHELL_LEAST_CAP)
-	var out := {"intrusions": [], "hidden": PackedByteArray(), "endless": [], "coarse": false, "tests": 0}
+	var out := {"intrusions": [], "hidden": PackedByteArray(), "endless": [], "coarse": false, "tests": 0,
+		"portal": {"draws": 0, "triangles": 0, "nearest": INF}}
 	var hidden := PackedByteArray()
 	hidden.resize(nodes.size())
 	var node_element: PackedInt32Array = layout.node_element
@@ -140,6 +182,8 @@ static func audit(nodes: Array[Dictionary], layout: Dictionary, materials: Dicti
 	var element_bad := PackedByteArray()
 	element_bad.resize((layout.parent as PackedInt32Array).size())
 	var surfaces := {}
+	var portal_row := -1
+	var portal_meshes := {}
 	for n in nodes.size():
 		var mesh: Mesh = nodes[n].mesh
 		if mesh == null or mesh.get_surface_count() == 0:
@@ -153,13 +197,40 @@ static func audit(nodes: Array[Dictionary], layout: Dictionary, materials: Dicti
 			(out.endless as Array).append({"path": nodes[n].path, "node": n})
 			element_bad[e] = 1
 			continue
+		# The portal's own rules: one part row, still, few draws; what breaks one is drawn as any
+		# other part and so kept out of the view.
+		var portal := ""
+		if holder == PORTAL_HOLDER:
+			var row: int = (layout.row as PackedInt32Array)[e]
+			if portal_row < 0:
+				portal_row = row
+			if row != portal_row:
+				portal = "Portal: a second portal"
+			elif not axes.is_empty() or _shown_by_drive(e, layout):
+				portal = "Portal: it moves"
+			elif not portal_meshes.has(mesh):
+				var draws := int(out.portal.draws)
+				var triangles := int(out.portal.triangles)
+				for surface: Array in surfaces[mesh]:
+					if bool(surface[2]):
+						draws += 1
+						triangles += (surface[0] as PackedVector3Array).size() / 3
+				if draws > PORTAL_MOST_DRAWS or triangles > PORTAL_MOST_TRIANGLES:
+					portal = "Portal: more than %d draws or %d triangles" % [PORTAL_MOST_DRAWS, PORTAL_MOST_TRIANGLES]
+				else:
+					portal_meshes[mesh] = true
+					out.portal.draws = draws
+					out.portal.triangles = triangles
 		var poses := _poses(axes, most_poses)
 		var found := {}
 		for pose: PackedInt32Array in poses:
 			var world := _world(n, e, layout, axes, pose)
-			found = _test(mesh, surfaces[mesh], world, regions, holder == "Shell", out, budget)
+			found = _test(mesh, surfaces[mesh], world, regions, holder == "Shell",
+				holder == PORTAL_HOLDER and portal.is_empty(), out, budget)
 			if not found.is_empty():
 				found.pose = _describe(axes, pose, layout)
+				if not portal.is_empty() and not found.has("reason"):
+					found.reason = portal
 				break
 		if found.is_empty():
 			continue
@@ -189,8 +260,9 @@ static func describe(result: Dictionary) -> PackedStringArray:
 			where = "at %.0f m" % float(hit.depth)
 		elif degrees >= -90.0:
 			where = "%.0f m out, %s" % [float(hit.depth), where]
-		lines.append("%s%s reaches into %s, %s" % [hit.path,
-			" (" + String(hit.pose) + ")" if not String(hit.pose).is_empty() else "", hit.region, where])
+		lines.append("%s%s reaches into %s, %s%s" % [hit.path,
+			" (" + String(hit.pose) + ")" if not String(hit.pose).is_empty() else "", hit.region, where,
+			" (%s)" % hit.reason if hit.has("reason") else ""])
 	for item: Dictionary in result.endless:
 		lines.append("%s moves without end" % item.path)
 	return lines
@@ -201,7 +273,7 @@ static func _luminance(c: Color) -> float:
 
 
 ## Per surface of `mesh`: [triangles (PackedVector3Array, three corners each), may stand in the
-## view as a Shell surface (dark body)].
+## view as a Shell surface (dark body, lit by no portal), is portal kind].
 static func _surfaces(mesh: Mesh, materials: Dictionary, cap: float) -> Array:
 	var out: Array = []
 	for s in mesh.get_surface_count():
@@ -218,7 +290,7 @@ static func _surfaces(mesh: Mesh, materials: Dictionary, cap: float) -> Array:
 		var material := mesh.surface_get_material(s)
 		var spec: Dictionary = materials.get(String(material.resource_name) if material != null else "", {})
 		var dark := false
-		if String(spec.get("kind", "body")) == "body":
+		if String(spec.get("kind", "body")) == "body" and float(spec.get("portal_glow", 0.0)) <= 0.0:
 			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 			var brightest := 1.0 if colors.is_empty() else 0.0
 			for c in colors:
@@ -228,7 +300,7 @@ static func _surfaces(mesh: Mesh, materials: Dictionary, cap: float) -> Array:
 			var rim := float(spec.get("rim", 0.35))
 			var level := _luminance(tone.srgb_to_linear()) * brightest + _luminance(rim_color.srgb_to_linear()) * rim
 			dark = level <= cap
-		out.append([tris, dark])
+		out.append([tris, dark, String(spec.get("kind", "body")) == PORTAL_KIND])
 	return out
 
 
@@ -281,6 +353,18 @@ static func _fill(values: PackedFloat32Array, lo: float, hi: float, count: int) 
 		return
 	for k in count:
 		values.append(lerpf(lo, hi, float(k) / float(count - 1)))
+
+
+## Whether element `e` or one it hangs from is shown and hidden by a drive.
+static func _shown_by_drive(e: int, layout: Dictionary) -> bool:
+	var drives: Drives = layout.drives
+	var at := e
+	while at >= 0:
+		for d in (layout.row_drives as Array)[layout.row[at]] as PackedInt32Array:
+			if drives.channel[d] == Drives.Channel.VISIBLE:
+				return true
+		at = (layout.parent as PackedInt32Array)[at]
+	return false
 
 
 ## Whether element `e` or one it hangs from slides or grows without end.
@@ -411,9 +495,11 @@ static func _describe(axes: Array, pose: PackedInt32Array, layout: Dictionary) -
 	return ", ".join(parts)
 
 
-## The first place `mesh` placed at `world` reaches into a region: {region, depth, degrees}, or {}.
+## The first place `mesh` placed at `world` reaches into a region: {region, depth, degrees}, or {}
+## (with `reason` for a portal surface standing nearer than PORTAL_NEAREST). With `portal` its
+## portal-kind surfaces may stand in the view down the lanes far enough off.
 static func _test(mesh: Mesh, surfaces: Array, world: Transform3D, regions: Array, shell: bool,
-		out: Dictionary, budget: int) -> Dictionary:
+		portal: bool, out: Dictionary, budget: int) -> Dictionary:
 	var bounds := mesh.get_aabb()
 	var corners: Array[Vector3] = []
 	for k in 8:
@@ -435,16 +521,30 @@ static func _test(mesh: Mesh, surfaces: Array, world: Transform3D, regions: Arra
 		var lane: bool = region[0] == LANE_VIEW
 		if budget > 0 and int(out.tests) > budget:
 			out.coarse = true
+			if portal and lane and _all_portal(surfaces):
+				var nearest := INF
+				for p in corners:
+					nearest = minf(nearest, APEX.z - p.z)
+				if nearest >= PORTAL_NEAREST:
+					continue
 			var middle := world * bounds.get_center()
 			return {"region": region[0], "depth": APEX.z - middle.z, "degrees": degrees_inside(middle)}
 		for surface: Array in surfaces:
 			if shell and lane and bool(surface[1]):
 				continue
+			var lit_portal := portal and lane and bool(surface[2])
 			var tris: PackedVector3Array = surface[0]
 			out.tests = int(out.tests) + tris.size() / 3
 			for k in range(0, tris.size() - 2, 3):
 				var poly := _clip(world * tris[k], world * tris[k + 1], world * tris[k + 2], planes)
 				if poly.size() >= 3:
+					if lit_portal:
+						var nearest := INF
+						for j in poly.size():
+							nearest = minf(nearest, APEX.z - poly[j].z)
+						out.portal.nearest = minf(float(out.portal.nearest), nearest)
+						if nearest >= PORTAL_NEAREST:
+							continue
 					var worst := -90.0
 					var deepest := 0.0
 					for j in poly.size():
@@ -452,8 +552,18 @@ static func _test(mesh: Mesh, surfaces: Array, world: Transform3D, regions: Arra
 						if depth_inside > worst:
 							worst = depth_inside
 							deepest = APEX.z - poly[j].z
-					return {"region": region[0], "depth": deepest, "degrees": worst}
+					var hit := {"region": region[0], "depth": deepest, "degrees": worst}
+					if lit_portal:
+						hit.reason = "Portal: nearer than %d m" % int(PORTAL_NEAREST)
+					return hit
 	return {}
+
+
+static func _all_portal(surfaces: Array) -> bool:
+	for surface: Array in surfaces:
+		if not bool(surface[2]):
+			return false
+	return true
 
 
 ## Triangle a b c clipped to the inside of `planes` (Sutherland-Hodgman): the polygon left, empty

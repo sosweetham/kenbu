@@ -21,6 +21,7 @@ const Shapes = preload("res://game/env/shapes.gd")
 const ChromaStage = preload("res://game/chroma/stage.gd")
 
 const SKY_SHADER: Shader = preload("res://game/env/sky.gdshader")
+const SKY_LANE_SHADER: Shader = preload("res://game/env/sky_lane.gdshader")
 const FLOOR_SHADER: Shader = preload("res://game/env/floor.gdshader")
 const MOON_SHADER: Shader = preload("res://game/env/moon.gdshader")
 const BEAM_SHADER: Shader = preload("res://game/env/beam.gdshader")
@@ -56,14 +57,15 @@ const PLATFORM_HIDES: Dictionary = {
 	"hideDoubleLasers": [&"Fans"],
 	"hideRotatingLasers": [&"BladesLeft", &"BladesRight"],
 	"hideTrackLights": [&"Strips"],
-	"hideBigRings": [&"Halo"],
+	"hideBigRings": [&"Halo", &"Portal"],
 	"hideSmallRings": [&"SmallRings"],
 	"hideEQVisualizer": [&"Spectrum"],
 }
 
 ## What a video screen hides while it stands (unless its config's `disableDefaultModifications`):
 ## the moon, its halo and their flare stand far behind the default screen and are HDR bright, so the
-## screen's soft additive blend lets them through even where the picture is bright.
+## screen's soft additive blend lets them through even where the picture is bright. An environment
+## preset names its own (game/env/presets/sidecar.gd `screen_hides`, its portal by default).
 const SCREEN_HIDES: Array[StringName] = [&"Moon", &"Halo"]
 ## Eclipse's parts an environment preset stands in for, hidden while it stands unless it keeps them.
 const ECLIPSE_SCENERY: Array[StringName] = [
@@ -75,7 +77,7 @@ const MOTION_TYPES: PackedInt32Array = [
 ## Lasers a side an environment preset's motion keeps start angles for (ChromaMotion.MOST_LASERS).
 const PRESET_LASERS: PackedInt32Array = [ChromaMotion.MOST_LASERS, ChromaMotion.MOST_LASERS]
 ## Parts only an environment preset has (`part`).
-const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor", &"Shell"]
+const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor", &"Shell", &"Portal"]
 ## A video screen standing this many metres short of a preset hall's far wall, or past it, takes
 ## the wall away so the screen is not behind it (game/env/presets/gltf_preset.gd `hide_far_wall`).
 const FAR_WALL_GAP: float = 2.0
@@ -381,6 +383,7 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 		_stage.light_source = _lights.slot_color
 	if preset != null:
 		_start_preset(played, beatmap, float(options.get("song_length", 0.0)))
+		preset.call(&"set_note_luminance", _note_luminance(difficulty))
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
 	_end_screen()
@@ -411,6 +414,8 @@ func end_song() -> void:
 	_song_time = Callable()
 	_tempo = null
 	_reduce_flashing = reduce_flashing
+	if preset != null:
+		preset.call(&"set_note_luminance", _note_luminance(null))
 
 
 func is_song_playing() -> bool:
@@ -484,12 +489,23 @@ func set_preset(next: Node3D) -> void:
 	preset = next
 	if preset != null:
 		add_child(preset)
+		preset.call(&"set_note_luminance", _note_luminance(_difficulty))
 	for part_name in ECLIPSE_SCENERY:
 		(get_node(NodePath(part_name)) as Node3D).visible = _eclipse_shows(part_name) \
 			and _eclipse_shown_alone(part_name)
 	_apply_atmosphere()
 	spectrum.with_bands = _wants_bands()
 	_apply_platform_hides()
+
+
+## The linear luminance of the darker of `difficulty`'s two note colours (Kenbu's for null), which
+## dims an environment preset's portal where the notes appear (game/env/presets/sight_line.gd).
+static func _note_luminance(difficulty: Difficulty) -> float:
+	var darkest := INF
+	for hand in 2:
+		var linear := Palette.blade(difficulty, hand).srgb_to_linear()
+		darkest = minf(darkest, 0.2126 * linear.r + 0.7152 * linear.g + 0.0722 * linear.b)
+	return darkest
 
 
 ## The id of the environment standing (game/env/presets/catalog.gd).
@@ -530,6 +546,7 @@ func _apply_atmosphere() -> void:
 	# the view down the lanes still unless its sidecar says otherwise.
 	var clear := preset != null and bool(air.get("clear_cone", true))
 	_floor.set_shader_parameter(&"react", float(air.get("floor_react", 0.0)) if preset != null else 1.0)
+	_sky.shader = SKY_LANE_SHADER if preset != null else SKY_SHADER
 	_sky.set_shader_parameter(&"clear_cone", 1.0 if clear else 0.0)
 	_motes.set_shader_parameter(&"clear_cone", 1.0 if clear else 0.0)
 	_floor_part.visible = preset == null or bool(air.get("floor", true))
@@ -610,8 +627,12 @@ func _apply_platform_hides() -> void:
 		for part_name: StringName in PLATFORM_HIDES.get(flag, []):
 			hidden[part_name] = true
 	if _screen != null and _screen.cinema.default_modifications:
-		for part_name in SCREEN_HIDES:
-			hidden[part_name] = true
+		if preset != null:
+			for part_name in preset.get(&"screen_hides") as PackedStringArray:
+				hidden[StringName(part_name)] = true
+		else:
+			for part_name in SCREEN_HIDES:
+				hidden[part_name] = true
 	for part_name: StringName in _platform_hidden:
 		if not hidden.has(part_name):
 			var node := part(part_name) as Node3D

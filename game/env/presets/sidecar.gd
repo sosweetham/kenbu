@@ -11,15 +11,26 @@ const FORMAT: int = 1
 const FILE: String = "preset.json"
 ## The holders a part row may put its elements in, each a role of Kenbu's scenery (game/world.gd
 ## `part`): the centrepiece, the light types' rigs, the music's spectrum, small rings, still decor,
-## and the Shell: a hall's still walls and roof, which alone (dark) may close the view down the
-## lanes far off (game/env/presets/sight_line.gd).
+## the Shell: a hall's still walls and roof, which alone (dark) may close the view down the lanes
+## far off, and the Portal: the still disc at the lanes' end that alone may glow in that view
+## (game/env/presets/sight_line.gd).
 const HOLDERS: PackedStringArray = [
 	"Moon", "Fans", "Halo", "BladesLeft", "BladesRight", "Strips", "ShardsLeft", "ShardsRight", "Aurora",
-	"Spectrum", "SmallRings", "Decor", "Shell",
+	"Spectrum", "SmallRings", "Decor", "Shell", "Portal",
 ]
 ## Eclipse parts a preset may keep: its moon and halo glow, the aurora in its sky, the drifting motes.
 const KEEPABLE: PackedStringArray = ["moon", "aurora", "motes"]
-const KINDS: PackedStringArray = ["body", "light", "glow", "beam", "panel"]
+const KINDS: PackedStringArray = ["body", "light", "glow", "beam", "panel", "portal"]
+## The portal's looks (game/env/presets/kinds/portal.gdshader `style`): a heat throat, a nebula eye,
+## a light veil, warp shells.
+const PORTAL_STYLES: int = 4
+## How often a band of the portal's light leaves its lip: each bar or each beat.
+const PORTAL_FLOWS: PackedStringArray = ["bar", "beat"]
+## The most the portal's pattern twists (turns over its depth) and swirls (degrees a second).
+const PORTAL_MOST_TWIST: float = 1.0
+const PORTAL_MOST_SWIRL: float = 4.0
+## What a video screen hides while it stands, unless the sidecar names its own.
+const SCREEN_HIDES: PackedStringArray = ["Portal"]
 const LIGHT_TYPES: PackedInt32Array = [0, 1, 2, 3, 4, 6, 7, 10, 11]
 ## Light types every preset must show somewhere, so no light a map plays goes unseen (10 and 11
 ## may stay in Eclipse's sky with `keep: aurora`).
@@ -33,8 +44,8 @@ const MOST_DRIVES: int = 8
 
 
 ## The sidecar in `dir`, checked: {ok, problem, warnings, name, author, about, scene, preview, keep,
-## atmosphere, focal_size, materials, parts}. `scene` and `preview` are full paths ("" for no
-## preview); unknown keys and drives with an unknown source are left out with a warning.
+## atmosphere, focal_size, materials, parts, portal, screen_hides}. `scene` and `preview` are full
+## paths ("" for no preview); unknown keys and drives with an unknown source are left out with a warning.
 static func read(dir: String) -> Dictionary:
 	var out := {"ok": false, "problem": "", "warnings": [], "dir": dir}
 	var path := dir.path_join(FILE)
@@ -73,6 +84,15 @@ static func read(dir: String) -> Dictionary:
 	out.focal_size = maxf(float(raw.get("focal_size", 40.0)), 1.0)
 	out.far_wall = maxf(float(raw.get("far_wall", 0.0)), 0.0) if raw.get("far_wall") is float or raw.get("far_wall") is int else 0.0
 	out.attachments = _attachments(raw.get("attachments", []), out.warnings)
+	out.portal = _portal(raw.get("portal", {}), out.warnings)
+	var hides := PackedStringArray()
+	var named: Variant = raw.get("screen_hides")
+	for item: Variant in named if named is Array else Array(SCREEN_HIDES):
+		if String(item) in HOLDERS and String(item) != "Shell":
+			hides.append(String(item))
+		else:
+			out.warnings.append("screen_hides \"%s\" is not a part a screen may hide" % item)
+	out.screen_hides = hides
 	var materials := {}
 	var raw_materials: Dictionary = raw.get("materials", {}) if raw.get("materials") is Dictionary else {}
 	if raw_materials.size() > MOST_MATERIALS:
@@ -167,6 +187,9 @@ static func _part(raw: Variant, r: int, keep: PackedStringArray, warnings: Array
 	if "Shell" in holders and not drives.is_empty():
 		warnings.append("%s: the Shell stands still, so its drives are left out" % where)
 		drives.clear()
+	if "Portal" in holders and not drives.is_empty():
+		warnings.append("%s: the Portal stands still (its light moves), so its drives are left out" % where)
+		drives.clear()
 	row.drives = drives
 	return row
 
@@ -196,12 +219,33 @@ static func check_drive(raw: Variant, where: String, warnings: Array) -> Diction
 
 static func _material(kind: String, spec: Dictionary) -> Dictionary:
 	var out := {"kind": kind}
-	for key: String in ["gain", "rim", "spill", "taper", "billboard"]:
+	for key: String in ["gain", "rim", "spill", "taper", "billboard", "fog_end", "flow", "flow_duty", "portal_glow"]:
 		if spec.has(key):
 			out[key] = float(spec[key])
 	for key: String in ["tone", "rim_color", "rest"]:
 		if spec.get(key) is String and Color.html_is_valid(spec[key]):
 			out[key] = Color.html(spec[key])
+	return out
+
+
+## The portal's look: {style, core and rim (the light types its colours follow), flow (bands leave
+## its lip each "bar" or "beat"), twist (turns), swirl (degrees a second)}, clamped.
+static func _portal(raw: Variant, warnings: Array) -> Dictionary:
+	var spec: Dictionary = raw if raw is Dictionary else {}
+	var light: Dictionary = spec.get("light", {}) if spec.get("light") is Dictionary else {}
+	var out := {"style": clampi(int(spec.get("style", 0)), 0, PORTAL_STYLES - 1), "core": 4, "rim": 1,
+		"flow": _text(spec.get("flow"), "bar"),
+		"twist": clampf(float(spec.get("twist", 0.0)), -PORTAL_MOST_TWIST, PORTAL_MOST_TWIST),
+		"swirl": clampf(float(spec.get("swirl", 1.0)), 0.0, PORTAL_MOST_SWIRL)}
+	for key: String in ["core", "rim"]:
+		if light.has(key):
+			if int(light[key]) in LIGHT_TYPES:
+				out[key] = int(light[key])
+			else:
+				warnings.append("portal light %s %s is not a type Kenbu shows" % [key, light[key]])
+	if not String(out.flow) in PORTAL_FLOWS:
+		warnings.append("portal flow \"%s\" is read as bar" % out.flow)
+		out.flow = "bar"
 	return out
 
 

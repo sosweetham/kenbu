@@ -16,9 +16,6 @@ uniform vec3 zenith : source_color = vec3(0.01, 0.012, 0.03);
 uniform vec3 haze : source_color = vec3(0.04, 0.05, 0.12);
 uniform float pulse = 0.0;
 uniform float treble = 0.0;
-// 1 while an environment preset keeps the view down the lanes clear (game/env/presets/sight_line.gd):
-// the veils and the horizon's pulse fade out of it, 4 degrees soft at its edge.
-uniform float clear_cone = 0.0;
 
 varying vec3 dir;
 
@@ -39,13 +36,7 @@ void fragment() {
 	if (open_below > 0.5) {
 		glow = exp(-abs(d.y) * 22.0);
 	}
-	float lane = 0.0;
-	if (clear_cone > 0.5) {
-		float yaw = degrees(atan(abs(d.x), -d.z));
-		float pitch = degrees(asin(clamp(d.y, -1.0, 1.0)));
-		lane = smoothstep(-4.0, 0.0, min(19.5 - yaw, min(15.5 - pitch, pitch + 13.5)));
-	}
-	col += ground.rgb * ground.a * glow * (0.3 + 0.45 * pulse * (1.0 - lane));
+	col += ground.rgb * ground.a * glow * (0.3 + 0.45 * pulse);
 
 	float around = atan(d.x, -d.z);
 	float fold = sin(around * 4.0 + sin(around * 2.3 + TIME * 0.07) * 2.0 + TIME * 0.05);
@@ -58,7 +49,7 @@ void fragment() {
 		int panel = min(int(abs(around) / PI * float(count)), max(count - 1, 0));
 		veil = count > 0 ? panels[clamp((around < 0.0 ? 0 : panels_left) + panel, 0, 31)] : vec4(0.0);
 	}
-	col += veil.rgb * veil.a * curtain * rays * window * 0.2 * (1.0 - lane);
+	col += veil.rgb * veil.a * curtain * rays * window * 0.2;
 
 	vec2 uv = d.xz / (up + 0.3) * 30.0;
 	vec2 cell = floor(uv);

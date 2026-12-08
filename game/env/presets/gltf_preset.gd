@@ -25,6 +25,7 @@ const KIND_SHADERS: Dictionary = {
 	"glow": preload("res://game/env/presets/kinds/glow.gdshader"),
 	"beam": preload("res://game/env/presets/kinds/beam.gdshader"),
 	"panel": preload("res://game/env/presets/kinds/panel.gdshader"),
+	"portal": preload("res://game/env/presets/kinds/portal.gdshader"),
 }
 ## GLTFDocument flag: no mesh compression on import (content/loader.gd), so meshes keep exact
 ## vertex colours.
@@ -41,12 +42,47 @@ const MOST_SIGHT_TESTS: int = 600000
 const FAR_WALL_PREFIX: String = "FarWall"
 ## Drawn instances move with their elements, so their bounds are not their meshes': never cull them
 ## (as game/world.gd `_add_multimesh`).
-const UNCULLED := AABB(Vector3(-600.0, -60.0, -600.0), Vector3(1200.0, 700.0, 1200.0))
+const UNCULLED := AABB(Vector3(-600.0, -200.0, -600.0), Vector3(1200.0, 900.0, 1200.0))
 ## Per instance: the transform's 12 floats, a white colour, then the custom light. The colour is
 ## never read: without it the Compatibility renderer garbles the mesh's vertex colour (COLOR)
 ## where a MultiMesh carries custom data alone (Godot 4.7 GLES3).
 const FLOATS_PER_INSTANCE: int = 20
 const CUSTOM_AT: int = 16
+
+## The portal's feed (`_feed_portal`): every value its shader reads, eased so that none steps. Its
+## level rests at PORTAL_IDLE in the menus and in a song follows its core light between
+## PORTAL_LEAST (lights off) and 1, at most PORTAL_LEVEL_RATE a second; the bass swells it by up to
+## PORTAL_BREATH (PORTAL_BREATH_SOFT with reduce_flashing), quickly outside the view and at most
+## PORTAL_BREATH_RATE a second inside it; its colours follow its lights' over PORTAL_COLOR_TIME
+## seconds (twice that with reduce_flashing), 30% greyed in its heart; a band of light leaves its
+## lip each bar or beat in a song, locked to the beat but never more than PORTAL_MOST_FLOW a second
+## (the period doubles), and PORTAL_IDLE_FLOW a second in the menus. With these and the shader's own
+## limits (sight_line.gd) its light in the view changes by at most sight_line.gd RATE a second.
+const PORTAL_IDLE: float = 0.7
+const PORTAL_LEAST: float = 0.5
+const PORTAL_LEVEL_RATE: float = 0.2
+const PORTAL_BREATH: float = 0.2
+const PORTAL_BREATH_SOFT: float = 0.067
+const PORTAL_BREATH_RATE: float = 0.3
+const PORTAL_ATTACK: float = 0.15
+const PORTAL_RELEASE: float = 0.5
+const PORTAL_COLOR_TIME: float = 0.6
+const PORTAL_CORE_GREY: float = 0.3
+const PORTAL_IDLE_FLOW: float = 0.25
+const PORTAL_MOST_FLOW: float = 1.0
+const PORTAL_IDLE_SWIRL: float = 0.5
+const PORTAL_SOFT_SWIRL: float = 2.0
+## The rim's flash on its light's events, outside the view only: rising over PORTAL_FLASH_ATTACK
+## seconds (PORTAL_FLASH_SOFT with reduce_flashing) and fading over PORTAL_FLASH_FADE.
+const PORTAL_FLASH_ATTACK: float = 0.05
+const PORTAL_FLASH_SOFT: float = 0.3
+const PORTAL_FLASH_FADE: float = 0.3
+## How much of the portal's light falls on a body material with `portal_glow` 1, and how far it
+## reaches against the portal's radius.
+const PORTAL_SPILL: float = 0.12
+const PORTAL_REACH: float = 1.8
+## Beats a dash runs along a light's `flow` line in the menus, a second.
+const FLOW_IDLE: float = 1.0
 
 var id: String = ""
 var title: String = ""
@@ -95,6 +131,31 @@ var _spare: PackedFloat32Array = PackedFloat32Array()
 var _triangles: int = 0
 var _draws: int = 0
 var _additive: int = 0
+
+## The portal's materials, the light materials with dashes flowing (`flow`), the body materials its
+## light falls on and how much (`portal_glow`).
+var _portal_materials: Array[ShaderMaterial] = []
+var _flow_materials: Array[ShaderMaterial] = []
+var _glow_materials: Array[ShaderMaterial] = []
+var _glow_weights: PackedFloat32Array = PackedFloat32Array()
+## The sidecar's portal block (sidecar.gd `_portal`) and what the feed last gave its shader.
+var _portal: Dictionary = {}
+var _portal_level: float = PORTAL_IDLE
+var _portal_breath: float = 0.0
+var _portal_swell: float = 0.0
+var _portal_core: Color = Color(0.0, 0.0, 0.0)
+var _portal_rim: Color = Color(0.0, 0.0, 0.0)
+var _portal_flash: float = 0.0
+var _portal_rim_level: float = 0.0
+var _portal_flow: float = 0.0
+var _portal_flow_rate: float = PORTAL_IDLE_FLOW
+var _portal_swirl: float = 0.0
+var _portal_swirl_rate: float = 0.0
+var _portal_beats: float = 0.0
+var _portal_primed: bool = false
+var _note_luminance: float = 1.0
+## What a video screen hides while it stands (sidecar.gd `screen_hides`).
+var screen_hides: PackedStringArray = PackedStringArray()
 
 
 ## Reads the preset in `dir` (its sidecar and glTF scene) and works out its elements and draws, off
@@ -299,6 +360,8 @@ func build(prepared: Dictionary, preset_id: String) -> void:
 	keep = sidecar.keep
 	atmosphere = sidecar.atmosphere
 	far_wall = float(sidecar.get("far_wall", 0.0))
+	_portal = sidecar.get("portal", {})
+	screen_hides = sidecar.get("screen_hides", Sidecar.SCREEN_HIDES)
 	_focal_size = sidecar.focal_size
 	for text: String in sidecar.warnings:
 		warnings.append(text)
@@ -352,6 +415,7 @@ func build(prepared: Dictionary, preset_id: String) -> void:
 		var p := _parent[e]
 		_live.append(1 if moving or (p >= 0 and _live[p] == 1) else 0)
 	_make_draws(nodes, layout, hidden, sidecar.materials)
+	_place_portal()
 
 
 ## Each element's light binding: per row and type, element k of n in the row's order.
@@ -458,8 +522,99 @@ func _add_draw(holder: String, mesh: Mesh, elements: PackedInt32Array, offsets: 
 	_draws += mesh.get_surface_count()
 	for s in mesh.get_surface_count():
 		var material := mesh.surface_get_material(s) as ShaderMaterial
-		if material != null and material.shader in [KIND_SHADERS["glow"], KIND_SHADERS["beam"]]:
+		if material == null:
+			continue
+		if material.shader in [KIND_SHADERS["glow"], KIND_SHADERS["beam"]]:
 			_additive += 1
+		if material.shader == KIND_SHADERS["portal"] and not _portal_materials.has(material):
+			_portal_materials.append(material)
+		var flow: Variant = material.get_shader_parameter(&"flow")
+		if material.shader == KIND_SHADERS["light"] and flow != null and float(flow) > 0.0 \
+				and not _flow_materials.has(material):
+			_flow_materials.append(material)
+		var spill: Variant = material.get_meta(&"portal_glow", 0.0)
+		if material.shader == KIND_SHADERS["body"] and float(spill) > 0.0 and not _glow_materials.has(material):
+			_glow_materials.append(material)
+			_glow_weights.append(float(spill))
+
+
+## Writes sight_line.gd's limits on every portal material, whatever its sidecar said, and the
+## portal's place (the middle and half the width of what its Portal holder draws) on it and on
+## the bodies its light falls on.
+func _place_portal() -> void:
+	if _portal_materials.is_empty():
+		return
+	var bounds := AABB()
+	var first := true
+	for k in _draw_rid.size():
+		if _draw_holders[k] != &"Portal":
+			continue
+		for j in _draw_elements[k].size():
+			var box := draw_place(k, j) * _draw_meshes[k].get_aabb()
+			bounds = box if first else bounds.merge(box)
+			first = false
+	var centre := bounds.get_center()
+	var lip := maxf(bounds.size.x, bounds.size.y) * 0.5
+	for material in _portal_materials:
+		portal_limits(material)
+		material.set_shader_parameter(&"style", int(_portal.get("style", 0)))
+		material.set_shader_parameter(&"twist", float(_portal.get("twist", 0.0)))
+		material.set_shader_parameter(&"centre", centre)
+		material.set_shader_parameter(&"lip", lip)
+		material.set_shader_parameter(&"haze", (atmosphere.get("haze", Color(0.08, 0.09, 0.16)) as Color).srgb_to_linear())
+	for material in _glow_materials:
+		material.set_shader_parameter(&"glow_centre", centre)
+		material.set_shader_parameter(&"glow_reach", lip * PORTAL_REACH)
+
+
+## Sets the limits the portal shader holds its light in the view to (sight_line.gd) on `material`.
+static func portal_limits(material: ShaderMaterial) -> void:
+	material.set_shader_parameter(&"cap_s", SightLine.CAP_S)
+	material.set_shader_parameter(&"cap_s_rest", SightLine.CAP_S)
+	material.set_shader_parameter(&"cap_n", SightLine.CAP_N)
+	material.set_shader_parameter(&"cap_g", SightLine.CAP_G)
+	material.set_shader_parameter(&"cap_out", SightLine.CAP_OUT)
+	material.set_shader_parameter(&"spawn_saturation", SightLine.SPAWN_SATURATION)
+	material.set_shader_parameter(&"feather", SightLine.FEATHER)
+	material.set_shader_parameter(&"wavelength", SightLine.WAVELENGTH)
+	material.set_shader_parameter(&"speed", SightLine.SPEED)
+	material.set_shader_parameter(&"pattern_share", SightLine.PATTERN_SHARE)
+	material.set_shader_parameter(&"streak_clear", SightLine.STREAK_CLEAR)
+	material.set_shader_parameter(&"rate", SightLine.RATE)
+	material.set_shader_parameter(&"gradient", SightLine.GRADIENT)
+	material.set_shader_parameter(&"eye", SightLine.EYE)
+	material.set_shader_parameter(&"apex", SightLine.APEX)
+	material.set_shader_parameter(&"guard", Vector3(SightLine.SIDE, SightLine.UP, SightLine.DOWN))
+	material.set_shader_parameter(&"view", Vector3(SightLine.YAW, SightLine.PITCH_UP, SightLine.PITCH_DOWN))
+	material.set_shader_parameter(&"spawn", Vector3(SightLine.SPAWN_YAW, SightLine.SPAWN_UP, SightLine.SPAWN_DOWN))
+
+
+## The note colours' luminance (linear, the darker of the two), which dims the portal where notes
+## appear (sight_line.gd NOTE_SHARE).
+func set_note_luminance(luminance: float) -> void:
+	_note_luminance = luminance
+	var cap := minf(SightLine.CAP_S, SightLine.NOTE_SHARE * luminance)
+	for material in _portal_materials:
+		material.set_shader_parameter(&"cap_s", cap)
+
+
+func has_portal() -> bool:
+	return not _portal_materials.is_empty()
+
+
+## What the feed last gave the portal's shader, for tests: {level, breath, breath_fast, core, rim,
+## flash, flow_phase, flow_rate, swirl_phase, swirl_rate}.
+func portal_state(out: Dictionary) -> void:
+	out.level = _portal_level
+	out.breath = _portal_breath
+	out.breath_fast = _portal_swell
+	out.core = _portal_core
+	out.rim = _portal_rim
+	out.flash = _portal_flash
+	out.flow_phase = _portal_flow
+	out.flow_rate = _portal_flow_rate
+	out.swirl_phase = _portal_swirl
+	out.swirl_rate = _portal_swirl_rate
 
 
 ## Draws each of `mesh`'s surfaces as the kind its material is named for in the sidecar.
@@ -482,7 +637,9 @@ static func kind_material(spec: Dictionary) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = KIND_SHADERS.get(String(spec.get("kind", "body")), KIND_SHADERS["body"])
 	for key: String in spec:
-		if key != "kind":
+		if key == "portal_glow":
+			material.set_meta(&"portal_glow", spec[key])
+		elif key != "kind":
 			material.set_shader_parameter(StringName(key), spec[key])
 	return material
 
@@ -594,6 +751,7 @@ func force(t: float) -> void:
 ## Starts the machinery over from rest, as at a song's start.
 func rewind() -> void:
 	_drives.rewind()
+	_portal_beats = 0.0
 
 
 ## Moves and lights every element for `signals`, `step` seconds after the last frame, and writes the
@@ -637,6 +795,99 @@ func advance(signals: Signals, step: float) -> void:
 			_glow[e] = Color(linear.r * amount, linear.g * amount, linear.b * amount, 1.0)
 	for k in _live_draws:
 		_write_draw(k)
+	if not _portal_materials.is_empty():
+		_feed_portal(signals, step)
+	if not _flow_materials.is_empty():
+		var phase := lerpf(signals.clock * FLOW_IDLE, signals.beats, signals.cross) if signals.has_tempo \
+			else signals.clock * FLOW_IDLE
+		for material in _flow_materials:
+			material.set_shader_parameter(&"flow_phase", phase)
+
+
+## Eases every value the portal shader reads towards what the lights and the music ask of it, within
+## the limits above, and writes them.
+func _feed_portal(signals: Signals, step: float) -> void:
+	var soft := signals.soft
+	var cross := signals.cross
+	var core_light := signals.light(int(_portal.get("core", 4)), 0, 0)
+	var rim_light := signals.light(int(_portal.get("rim", 1)), 0, 0)
+	var core_target := _hue(core_light, _portal_core)
+	var grey := core_target.r * 0.2126 + core_target.g * 0.7152 + core_target.b * 0.0722
+	core_target = core_target.lerp(Color(grey, grey, grey), PORTAL_CORE_GREY)
+	var rim_target := _hue(rim_light, _portal_rim)
+	var level := lerpf(PORTAL_IDLE, lerpf(PORTAL_LEAST, 1.0, clampf(core_light.a, 0.0, 1.0)), cross)
+	var depth := (PORTAL_BREATH_SOFT if soft else PORTAL_BREATH) * cross
+	var swell := clampf(signals.bass, 0.0, 1.0) * depth
+	# A flash is the rim light rising above where it has lately been.
+	var flash := clampf(rim_light.a - _portal_rim_level, 0.0, 1.0) * cross * signals.react
+	_portal_rim_level += (rim_light.a - _portal_rim_level) * (1.0 - exp(-step / PORTAL_RELEASE))
+	if not _portal_primed:
+		_portal_primed = true
+		_portal_core = core_target
+		_portal_rim = rim_target
+		_portal_level = level
+	var colour_time := PORTAL_COLOR_TIME * (2.0 if soft else 1.0)
+	var ease := 1.0 - exp(-step / colour_time)
+	_portal_core = _ease_hue(_portal_core, core_target, ease)
+	_portal_rim = _ease_hue(_portal_rim, rim_target, ease)
+	_portal_level = move_toward(_portal_level, level, PORTAL_LEVEL_RATE * step)
+	_portal_swell += (swell - _portal_swell) * (1.0 - exp(-step / (PORTAL_ATTACK if swell > _portal_swell else PORTAL_RELEASE)))
+	_portal_breath = move_toward(_portal_breath, _portal_swell, PORTAL_BREATH_RATE * step)
+	var attack := PORTAL_FLASH_SOFT if soft else PORTAL_FLASH_ATTACK
+	_portal_flash += (flash - _portal_flash) * (1.0 - exp(-step / (attack if flash > _portal_flash else PORTAL_FLASH_FADE)))
+	# Bands per second: the menus' slow flow, or one a bar (a beat) locked to the song's beat, the
+	# period doubling until it is slow enough.
+	var rate := PORTAL_IDLE_FLOW
+	var beats_per_second := (signals.beats - _portal_beats) / step if step > 0.0 and signals.has_tempo else 0.0
+	_portal_beats = signals.beats
+	if signals.has_tempo and beats_per_second > 0.0 and beats_per_second < 20.0:
+		var period := 1.0 if String(_portal.get("flow", "bar")) == "beat" else 4.0
+		while beats_per_second / period > PORTAL_MOST_FLOW:
+			period *= 2.0
+		var song_rate := beats_per_second / period
+		var behind := wrapf(signals.beats / period - _portal_flow, -0.5, 0.5)
+		rate = lerpf(PORTAL_IDLE_FLOW, song_rate + clampf(behind, -0.1, 0.1), cross)
+	_portal_flow_rate = rate
+	_portal_flow = fposmod(_portal_flow + rate * step, 1024.0)
+	var swirl := float(_portal.get("swirl", 1.0))
+	var swirl_rate := lerpf(swirl * PORTAL_IDLE_SWIRL, minf(swirl * (1.0 + signals.mids),
+		PORTAL_SOFT_SWIRL if soft else Sidecar.PORTAL_MOST_SWIRL), cross)
+	_portal_swirl = fposmod(_portal_swirl + swirl_rate * step, 360.0)
+	_portal_swirl_rate = swirl_rate
+	var cap_out := SightLine.CAP_OUT_SOFT if soft else SightLine.CAP_OUT
+	for material in _portal_materials:
+		material.set_shader_parameter(&"level", _portal_level)
+		material.set_shader_parameter(&"breath", _portal_breath)
+		material.set_shader_parameter(&"breath_fast", _portal_swell)
+		material.set_shader_parameter(&"core", Vector3(_portal_core.r, _portal_core.g, _portal_core.b))
+		material.set_shader_parameter(&"rim", Vector3(_portal_rim.r, _portal_rim.g, _portal_rim.b))
+		material.set_shader_parameter(&"rim_flash", _portal_flash)
+		material.set_shader_parameter(&"flow_phase", _portal_flow)
+		material.set_shader_parameter(&"flow_rate", _portal_flow_rate)
+		material.set_shader_parameter(&"swirl_phase", _portal_swirl)
+		material.set_shader_parameter(&"swirl_rate", swirl_rate)
+		material.set_shader_parameter(&"cap_out", cap_out)
+	var lit := _portal_level * (1.0 + _portal_swell) * PORTAL_SPILL
+	for k in _glow_materials.size():
+		var w := lit * _glow_weights[k]
+		_glow_materials[k].set_shader_parameter(&"glow_from", Vector3(_portal_rim.r * w, _portal_rim.g * w, _portal_rim.b * w))
+
+
+## `from` moved `t` of the way to `to` round the colour wheel the short way, so a change of colour
+## passes through the hues between them rather than through grey.
+static func _ease_hue(from: Color, to: Color, t: float) -> Color:
+	var h := from.h if from.s > 0.05 else to.h
+	var turn := wrapf(to.h - h, -0.5, 0.5) if to.s > 0.05 else 0.0
+	return Color.from_hsv(fposmod(h + turn * t, 1.0), lerpf(from.s, to.s, t), lerpf(from.v, to.v, t))
+
+
+## The linear hue of `light` (its colour scaled to luminance 1), or `last` while it has none.
+static func _hue(light: Color, last: Color) -> Color:
+	var linear := Color(light.r, light.g, light.b).srgb_to_linear()
+	var luminance := linear.r * 0.2126 + linear.g * 0.7152 + linear.b * 0.0722
+	if luminance < 0.0001:
+		return last if last.r + last.g + last.b > 0.0 else Color(1.0, 1.0, 1.0)
+	return Color(linear.r / luminance, linear.g / luminance, linear.b / luminance)
 
 
 func _write_draw(k: int) -> void:
