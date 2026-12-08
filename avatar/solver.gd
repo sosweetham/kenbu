@@ -130,6 +130,11 @@ const HANG_SMOOTH: float = 0.05
 ## controller put down) is left behind: the arm points at it, straight.
 const REACH_LEAN_MAX: float = 0.3
 const REACH_SHIFT_MAX: float = 0.25
+## Past the arm's reach plus both of those the body gives a hand up, over REACH_GIVE_UP more: it
+## reaches less the further the hand is, and not at all beyond. A grip that far off is no hand (a
+## runtime still tracking a controller it lost, a controller put down), and a body that lunged its
+## whole lean, bend and shift after it would lunge back when it returns.
+const REACH_GIVE_UP: float = 0.25
 ## The bend from the waist for reach the lean has not covered: at most this far (radians; a trunk
 ## bends some 30 degrees sideways and more forward), found in this many rounds. The next frame's
 ## lean takes it over (`carry`), so the trunk never swings back.
@@ -236,7 +241,18 @@ const ELBOW_SPEED: float = 5.0
 ## as part of a swing, never at full speed under a hand that stays put.
 const ELBOW_STILL_SPEED: float = 1.2
 const ELBOW_FOLLOW: float = 1.0
-const SWIVEL_RATE_MAX: float = deg_to_rad(3000.0)
+## Nor does it turn about the arm's line faster than this, however straight the arm: a player's
+## elbow turns about it at 1,200 degrees a second at most in a fast map's replay (under 14
+## degrees in a 90 Hz frame), where faster reads as the arm snapping round.
+const SWIVEL_RATE_MAX: float = deg_to_rad(1200.0)
+## What the elbow does travel between two frames, from its shoulder, whatever its swivel, its
+## bend and the arm's swing: ELBOW_WRIST_SHARE of what the wrist travels from that shoulder, plus
+## ELBOW_STILL_SPEED. The elbow sits about half way along the arm, so an arm that swings whole
+## moves it about half as far as the wrist; one that is turned about its own line at the same
+## time must not throw it further than the hand (a swing's wind-up or follow-through swivelling
+## an elbow from the side to across the body in one frame). Where even the nearest elbow the
+## new arm allows is further, that nearest one is taken.
+const ELBOW_WRIST_SHARE: float = 0.75
 ## The swivel eases towards the chosen one (Unity's SmoothDamp, critically damped) so the elbow
 ## starts and stops smoothly; a rate limit alone starts it at full speed in one frame.
 const SWIVEL_SMOOTH_TIME: float = 0.03
@@ -515,6 +531,8 @@ var _switch_wait: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
 var _swivel_speed: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
 ## The wrist from its shoulder last frame, per arm.
 var _reach_previous: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+## The elbow from its shoulder last frame, per arm (see ELBOW_WRIST_SHARE).
+var _elbow_reach_previous: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 # The current arm's elbow problem, shared by `_elbow_cost` calls (no per-call arguments).
 var _e_centre: Vector3 = Vector3.ZERO
 var _e_radius: float = 0.0
@@ -606,6 +624,7 @@ func reset() -> void:
 	for side in 2:
 		_elbow_previous[side] = Vector3.ZERO
 		_axis_previous[side] = Vector3.ZERO
+		_reach_goal[side] = Vector3.ZERO
 		_swivel_speed[side] = 0.0
 		_switch_wait[side] = 0.0
 		reach[side] = 0.0
@@ -961,7 +980,11 @@ func _follow_reach(chest_yaw: Quaternion, head_at: Vector3, dt: float) -> void:
 		else:
 			_wrist_eased[side] = wrist
 		_wrist_previous[side] = wrist
-		_reach_goal[side] = wrist + ahead
+		# A guard copy eased back after a glitch (`_guard_hands`) is not reached for: the body
+		# holds what that hand asked of it before, and takes the hand on again once it is back.
+		if glitch[side] == 0 or _reach_goal[side] == Vector3.ZERO:
+			var joint := neck + chest_yaw * _neck_to_arm[side]
+			_reach_goal[side] = _given_up(joint, wrist + ahead, (_upper_len[side] + _fore_len[side]) * REACH_HARD)
 	_has_wrist_previous = true
 	var yaw := 0.0
 	var roll := 0.0
@@ -976,10 +999,14 @@ func _follow_reach(chest_yaw: Quaternion, head_at: Vector3, dt: float) -> void:
 			var joint := neck + lean + turn * _neck_to_arm[side]
 			var to_hand := _reach_goal[side] - joint
 			var full := _full_reach(side, to_hand.normalized(), turn)
-			# A hand that hangs is met where it is, not looked ahead along its jitter.
-			var hung := _hung(joint, _wrist_previous[side], full * REACH_LEAN_FROM, fwd, hang[side])
-			if hung == _wrist_previous[side]:
-				hung = _hung(joint, _reach_goal[side], full * REACH_LEAN_FROM, fwd, hang[side])
+			# A hand that hangs is met where it is, not looked ahead along its jitter (unless it
+			# is held for a glitch, above, or given up).
+			var hung := _reach_goal[side]
+			if glitch[side] == 0:
+				hung = _hung(joint, _wrist_previous[side], full * REACH_LEAN_FROM, fwd, hang[side])
+				if hung == _wrist_previous[side]:
+					hung = _hung(joint, _reach_goal[side], full * REACH_LEAN_FROM, fwd, hang[side])
+				hung = _given_up(joint, hung, full)
 			to_hand = hung - joint
 			var over := _past(to_hand.length(), full, REACH_LEAN_FROM)
 			if over > 0.0:
@@ -1462,8 +1489,11 @@ func _reach_from_waist(skeleton: Skeleton3D) -> void:
 	var arm_right := (_upper_len[RIGHT] + _fore_len[RIGHT]) * REACH_LOCK
 	var chest := humanoid.chest()
 	var ahead := (_live(skeleton, chest).basis.get_rotation_quaternion() * _rest_rot[chest].inverse()) * humanoid.forward
-	_reach_wrist[LEFT] = _hung(_arm_root[LEFT], _wrist[LEFT], arm_left, ahead, float(body.hang[LEFT]))
-	_reach_wrist[RIGHT] = _hung(_arm_root[RIGHT], _wrist[RIGHT], arm_right, ahead, float(body.hang[RIGHT]))
+	# As `_follow_reach`: a hand given up or eased back after a glitch is not bent or shifted for.
+	for side in 2:
+		var arm := arm_left if side == LEFT else arm_right
+		_reach_wrist[side] = _arm_root[side] if body.glitch[side] != 0 \
+			else _given_up(_arm_root[side], _hung(_arm_root[side], _wrist[side], arm, ahead, float(body.hang[side])), arm)
 	var waist := humanoid.spine[0]
 	var before := (_arm_root[LEFT] + _arm_root[RIGHT]) * 0.5
 	var waist_pose := _live(skeleton, waist)
@@ -1484,6 +1514,21 @@ func _reach_from_waist(skeleton: Skeleton3D) -> void:
 		_shift_body(skeleton, rest)
 	reach_shift = (_arm_root[LEFT] + _arm_root[RIGHT]) * 0.5 - before
 	body.carry = reach_shift
+
+
+## `goal` as the body reaches for it from an arm that spans `reach` from `joint`: as it is within
+## the arm, lean and shift of it, then drawn in to where the body does not reach for it at all
+## (REACH_GIVE_UP).
+static func _given_up(joint: Vector3, goal: Vector3, reach: float) -> Vector3:
+	var off := goal - joint
+	var distance := off.length()
+	var most := REACH_LEAN_MAX + REACH_SHIFT_MAX
+	var over := distance - reach
+	if over <= most:
+		return goal
+	# Down to where no turn reaches for it either.
+	var kept := lerpf(reach + most, reach * REACH_TURN_FROM, smoothstep(most, most + REACH_GIVE_UP, over))
+	return joint + off * (kept / distance)
 
 
 ## Where the body's reach goes after a wrist at `wrist` for an arm that spans `reach` from its joint
@@ -1728,18 +1773,49 @@ func _choose_elbow(side: int, s: Vector3, w: Vector3, a: float, c: float, hand_r
 		_swivel_speed[side] = eased.y
 	else:
 		_swivel_speed[side] = 0.0
+	if has_prev:
+		applied = _bound_elbow(side, s, w, axis, applied, prev_angle)
 	_reach_previous[side] = w - s
 	swivel_wanted[side] = wanted
 	swivel[side] = applied
 	swivel_lag[side] = absf(wanted - applied)
 	var bend := _e1 * cos(applied) + _e2 * sin(applied)
 	_elbow_previous[side] = bend
+	_elbow_reach_previous[side] = _e_centre + bend * _e_radius - s
 	var fore := (w - _e_centre - bend * _e_radius) / c
 	var straight := fore.dot(_e_hand)
 	wrist_flex[side] = atan2(-fore.dot(_e_palm), straight)
 	wrist_deviation[side] = atan2(-fore.dot(_e_thumb), straight)
 	twist[side] = _twist_of(bend, fore, _e_preferred)
 	return bend
+
+
+## `applied` (a swivel about the arm's line through `s` and `w`, around `_e1` and `_e2`) moved
+## no further from last frame's elbow, both taken from their shoulder, than ELBOW_WRIST_SHARE of
+## the wrist's own move allows (see that constant). The swivel's rate (from `was`, last frame's
+## swivel on this frame's circle) follows what is kept.
+func _bound_elbow(side: int, s: Vector3, w: Vector3, axis: Vector3, applied: float, was: float) -> float:
+	var allowed := ELBOW_WRIST_SHARE * (w - s).distance_to(_reach_previous[side]) \
+		+ ELBOW_STILL_SPEED * frame_dt / maxf(world_scale, 1e-3)
+	# Last frame's elbow against this frame's circle: the distance to the circle's point at
+	# swivel theta is sqrt(base - 2 r rho cos(theta - nearest)).
+	var q := s + _elbow_reach_previous[side] - _e_centre
+	var planar := q - axis * q.dot(axis)
+	var rho := planar.length()
+	if rho * _e_radius < 1e-8:
+		return applied
+	var nearest := atan2(planar.dot(_e2), planar.dot(_e1))
+	var base := q.length_squared() + _e_radius * _e_radius
+	var cos_most := (base - allowed * allowed) / (2.0 * _e_radius * rho)
+	var most := 0.0 if cos_most >= 1.0 else acos(maxf(cos_most, -1.0))
+	var off := wrapf(applied - nearest, -PI, PI)
+	if absf(off) <= most:
+		return applied
+	var kept := nearest + signf(off) * most
+	# Keep the swivel's own measure continuous with `applied` (they differ by whole turns only).
+	kept = applied + wrapf(kept - applied, -PI, PI)
+	_swivel_speed[side] = (kept - was) / frame_dt
+	return kept
 
 
 func _elbow_cost(phi: float) -> float:

@@ -27,6 +27,8 @@ const Looks = preload("res://game/looks.gd")
 const Beatmap = preload("res://maps/beatmap.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
 const Tempo = preload("res://maps/tempo.gd")
+const Loader = preload("res://maps/loader.gd")
+const Song = preload("res://maps/song.gd")
 
 ## The gate: what a spectator would see as wrong, each an upper limit, the same for every take,
 ## synthetic or real. The limits come from anatomy and from how people move; none is tuned to a
@@ -125,6 +127,16 @@ const AUTOPLAY_HEAD_SPEED: float = 0.05
 const NOTE_LOCKED_SPEED_MAX: float = 0.03
 const NOTE_COUPLED_MIN: float = 0.1
 const NOTE_BODY_PARTS: PackedStringArray = ["hips", "chest", "head", "left knee", "right knee", "left foot", "right foot"]
+## `_check_fast_map_arms`: the desktop preview's arms over a whole fast map (song folder, its
+## difficulty). An elbow (from its shoulder) outruns its wrist (from that shoulder) by more than
+## the solver's ELBOW_STILL_SPEED in at most FAST_ELBOW_FRAMES frames, and swivels about the
+## shoulder-wrist line more than FAST_SWIVEL_STEP degrees in a 90 Hz frame (a real player's
+## replay: 13.6 at most) in at most FAST_SWIVEL_FRAMES. What is left is where autoplay folds the
+## wrist past its own shoulder at full speed, which no elbow can follow slowly.
+const FAST_MAPS: Array = [["BADDEST", "ExpertPlus"], ["Sharks", "Expert"]]
+const FAST_ELBOW_FRAMES: int = 12
+const FAST_SWIVEL_STEP: float = 15.0
+const FAST_SWIVEL_FRAMES: int = 3
 
 var _failures: int = 0
 var _gaps: int = 0
@@ -584,6 +596,8 @@ func _check_layers_and_calibration() -> void:
 	_check_forearm_roll(avatar)
 	_check_note_free_body(avatar)
 	_check_autoplay_motion()
+	_check_fast_map_arms(avatar)
+	_check_turned_map(avatar)
 	avatar.calibrate(1.62, 1.78)
 	# A tracking glitch (the head jumping 60 cm for one frame) barely moves the chest.
 	var take := Synthetic.idle(3.0, 1.62)
@@ -720,8 +734,9 @@ func _check_note_free_body(avatar: Node3D) -> void:
 
 
 ## Autoplay's HUMAN style set up for a minute of notes in every place and direction, both hands,
-## starting a second in; the notes' times are in its "notes" meta.
-func _autoplay_minute(eye: float) -> Autoplay:
+## starting a second in, all coming from `rotation` degrees round (clockwise from above); the
+## notes' times are in its "notes" meta.
+func _autoplay_minute(eye: float, rotation: float = 0.0) -> Autoplay:
 	var map := Beatmap.new()
 	map.version = "test"
 	map.tempo = Tempo.from_bpm_changes(120.0) as Tempo
@@ -739,6 +754,7 @@ func _autoplay_minute(eye: float) -> Autoplay:
 				note.y = float(rng.randi_range(0, 2))
 				note.color = color
 				note.cut = rng.randi_range(0, 8)
+				note.rotation = rotation
 				map.notes.append(note)
 				times.append(note.time)
 		beat += [0.5, 1.0, 1.0, 1.5][rng.randi_range(0, 3)]
@@ -769,9 +785,9 @@ func _autoplay_take(autoplay: Autoplay, eye: float, coupled: bool) -> Take:
 	var notes: PackedFloat64Array = autoplay.get_meta(&"notes")
 	for i in int(62.0 / dt):
 		var t := 1.0 + i * dt
-		autoplay.sample(0, t)
+		autoplay.sample(0, t, true)
 		var left := autoplay.out_pose
-		autoplay.sample(1, t)
+		autoplay.sample(1, t, true)
 		var head := Autoplay.stand_in_head(eye, t)
 		if coupled:
 			var lean := 0.0
@@ -862,8 +878,126 @@ static func _correlation(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
 	return ab / sqrt(maxf(aa * bb, 1e-12))
 
 
+## Where a map turns its notes (here every note comes from 90 degrees round, as a Noodle map's
+## from the side), autoplay plans its blades around a body turned to them, and the preview's
+## stand-in head turns with it (`body_yaw`, game.gd `stand_in_frame`): the avatar under it reaches
+## as it does on a plain map, while one left facing the lanes leans after grips planned round
+## shoulders a quarter turn away.
+func _check_turned_map(avatar: Node3D) -> void:
+	var eye := 1.62
+	var autoplay := _autoplay_minute(eye, 90.0)
+	var held := Blade.grip_offset(20.0).affine_inverse()
+	var lean := [0.0, 0.0]
+	for turned in 2:
+		var take := Take.new()
+		take.name = "turned map"
+		take.eye_height = eye
+		take.blade_angle = 20.0
+		take.arm_span = eye / 0.936
+		var dt := 1.0 / 90.0
+		for i in int(30.0 / dt):
+			var t := 1.0 + i * dt
+			autoplay.sample(0, t, true)
+			var left := autoplay.out_pose
+			autoplay.sample(1, t, true)
+			var head := Autoplay.stand_in_head(eye, t)
+			if turned == 1:
+				head = Transform3D(Basis(Vector3.UP, autoplay.body_yaw(t)), Vector3.ZERO) * head
+			take.add(i * dt, head, left * held, autoplay.out_pose * held)
+		var pb := Playback.new()
+		pb.setup(avatar, take)
+		avatar.reset()
+		while pb.step(2000):
+			pass
+		lean[turned] = float(pb.metrics.summary()["reach_lean_p99_cm"])
+	var yaw := rad_to_deg(autoplay.body_yaw(10.0))
+	print("avatar_test: notes from 90 degrees round: the planned body faces %.0f degrees; reach lean p99 %.1f cm under the turned stand-in, %.1f facing the lanes" % [yaw, lean[1], lean[0]])
+	_expect(absf(absf(yaw) - 90.0) < 20.0 and lean[1] < 5.0 and lean[1] < 0.5 * lean[0],
+		"notes from 90 degrees round: the stand-in turns %.0f degrees with autoplay's body, and the avatar under it leans %.1f cm at p99 (under 5, and under half the %.1f of one facing the lanes)" % [
+			yaw, lean[1], lean[0]])
+	avatar.calibrate(1.62, 1.78)
+
+
+## The desktop preview's avatar under autoplay on FAST_MAPS (from SONGS_DIR; skipped without it)
+## does not snap its arms: see FAST_MAPS.
+func _check_fast_map_arms(avatar: Node3D) -> void:
+	var folder := OS.get_environment("SONGS_DIR")
+	if folder.is_empty() or not DirAccess.dir_exists_absolute(folder):
+		print("avatar_test: fast maps' arms skipped (set SONGS_DIR)")
+		return
+	for wanted: Array in FAST_MAPS:
+		var song: Song = null
+		for entry in DirAccess.get_directories_at(folder):
+			if entry.findn(String(wanted[0])) >= 0:
+				song = Loader.load_song(folder.path_join(entry))
+				break
+		var difficulty: Difficulty = null
+		if song != null:
+			for candidate: Difficulty in song.difficulties:
+				if String(candidate.name) == String(wanted[1]) and String(candidate.characteristic) == "Standard":
+					difficulty = candidate
+		if difficulty == null:
+			print("avatar_test: fast map %s %s not in SONGS_DIR, skipped" % wanted)
+			continue
+		var eye := 1.65
+		var spawner := Spawner.new()
+		spawner.setup(Loader.load_beatmap(song, difficulty), difficulty, Looks.new(difficulty), eye, song.bpm if song.bpm > 0.0 else 120.0)
+		var autoplay := Autoplay.new()
+		autoplay.style = Autoplay.Style.HUMAN
+		autoplay.setup(spawner, eye, false)
+		var seconds := minf(spawner.last_time() + 1.0, 400.0)
+		spawner.free()
+		var take := Take.new()
+		take.name = "%s %s" % wanted
+		take.eye_height = eye
+		take.blade_angle = 20.0
+		take.arm_span = eye / 0.936
+		var held := Blade.grip_offset(20.0).affine_inverse()
+		for i in int(seconds * 90.0):
+			var t := i / 90.0
+			autoplay.sample(0, t, true)
+			var left := autoplay.out_pose
+			autoplay.sample(1, t, true)
+			take.add(t, Autoplay.stand_in_head(eye, t), left * held, autoplay.out_pose * held)
+		var h: Humanoid = avatar.humanoid
+		var last: Array = [null, null]
+		var fast := [0, 0]
+		var swivels := [0, 0]
+		var worst := [0.0, 0.0]
+		var pb := Playback.new()
+		pb.setup(avatar, take)
+		pb.on_frame = func(_f: int, a: Node3D) -> void:
+			var sk: Skeleton3D = a.skeleton
+			for side in 2:
+				var s: Vector3 = sk.global_transform * sk.get_bone_global_pose(h.upper_arm[side]).origin
+				var e: Vector3 = (sk.global_transform * sk.get_bone_global_pose(h.lower_arm[side]).origin) - s
+				var w: Vector3 = (sk.global_transform * sk.get_bone_global_pose(h.hand[side]).origin) - s
+				var axis := w.normalized()
+				var bend := (e - axis * e.dot(axis)).normalized()
+				if last[side] != null:
+					var was: Array = last[side]
+					if (e - was[0]).length() * 90.0 > (w - was[1]).length() * 90.0 + 1.2:
+						fast[side] += 1
+					var carried: Vector3 = Quaternion(was[1].normalized(), axis) * was[2]
+					var turn := rad_to_deg(carried.angle_to(bend))
+					worst[side] = maxf(worst[side], turn)
+					if turn > FAST_SWIVEL_STEP:
+						swivels[side] += 1
+				last[side] = [e, w, bend]
+		avatar.reset()
+		while pb.step(2000):
+			pass
+		print("avatar_test: %s, %.0f s: elbows outrun their wrists in %d and %d frames, swivel %.1f and %.1f degrees a frame at most" % [
+			take.name, seconds, fast[0], fast[1], worst[0], worst[1]])
+		_expect(fast[0] <= FAST_ELBOW_FRAMES and fast[1] <= FAST_ELBOW_FRAMES and swivels[0] <= FAST_SWIVEL_FRAMES and swivels[1] <= FAST_SWIVEL_FRAMES,
+			"%s under autoplay: an elbow outruns its wrist by over 1.2 m/s in %d and %d frames (at most %d), swivels over %.0f degrees in a frame in %d and %d (at most %d)" % [
+				take.name, fast[0], fast[1], FAST_ELBOW_FRAMES, FAST_SWIVEL_STEP, swivels[0], swivels[1], FAST_SWIVEL_FRAMES])
+	avatar.calibrate(1.62, 1.78)
+
+
 ## The desktop autoplay's HUMAN style moves as a player does over a minute of notes in every place
-## and direction: the fist never rolls half over about its blade between two frames, the grips
+## and direction: the fist never rolls half over about its blade between two shown frames, even
+## with the cutter sampling the frame's interval in between, the grips
 ## never outrun MADE_HAND_SPEED_MAX, and its own head stands still but for a slow sway.
 func _check_autoplay_motion() -> void:
 	var autoplay := _autoplay_minute(1.65)
@@ -876,8 +1010,13 @@ func _check_autoplay_motion() -> void:
 	for i in int(62.0 / dt):
 		var t := 1.0 + i * dt
 		for hand in 2:
-			autoplay.sample(hand, t)
+			autoplay.sample(hand, t, true)
 			var pose := autoplay.out_pose
+			# The cutter sweeps the frame's interval after it is shown (game/cutter.gd), which
+			# must not reset the fist's roll the next frame rolls on from.
+			autoplay.sample(hand, t - dt)
+			autoplay.sample(hand, t - 0.5 * dt)
+			autoplay.sample(hand, t)
 			if i > 0:
 				var blade := -pose.basis.z.normalized()
 				var carried := Quaternion(-last[hand].basis.z.normalized(), blade) * last[hand].basis.y

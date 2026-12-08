@@ -63,9 +63,9 @@ func _initialize() -> void:
 	var start := args[2].to_float()
 	for i in int(args[3].to_float() * RATE):
 		var t := start + float(i) / RATE
-		autoplay.sample(0, t)
+		autoplay.sample(0, t, true)
 		var left := autoplay.out_pose
-		autoplay.sample(1, t)
+		autoplay.sample(1, t, true)
 		var right := autoplay.out_pose
 		autoplay.sample_head(t)
 		var head := Autoplay.stand_in_head(eye_height, t) if stand_in else autoplay.out_head

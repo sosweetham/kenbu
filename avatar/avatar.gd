@@ -78,6 +78,8 @@ var arm_span: float = 0.0
 
 ## How long the upper arms and forearms are against the model's own, set by `calibrate`.
 var arm_fit: float = 1.0
+## `calibrate` has sized the current model.
+var _sized: bool = false
 ## The installed avatar being worn (content/model.gd), null for Kenbu's default, and its folder.
 var imported: Model = null
 var imported_dir: String = ""
@@ -285,6 +287,7 @@ func set_model(scene: Node3D, bone_map: Dictionary = {}, avatar_settings: Settin
 			_arm_bones.append(bone)
 			_arm_rest.append(skel.get_bone_rest(bone))
 	arm_fit = 1.0
+	_sized = false
 	_hold()
 	add_child(model)
 	# The modifiers run on the frame's own poses, every rendered frame (Godot's idle callback).
@@ -297,7 +300,9 @@ func set_model(scene: Node3D, bone_map: Dictionary = {}, avatar_settings: Settin
 
 
 ## Sizes the avatar for a player whose eyes are `eye_height_` above the floor when standing and
-## whose arms span `arm_span_` fingertip to fingertip (0 when unknown), and stands it afresh. The
+## whose arms span `arm_span_` fingertip to fingertip (0 when unknown), and stands it afresh when
+## that changes its size or its arms (a song start that sizes it as it already is leaves the feet,
+## the elbows and the Dynamic Bones where they are; `reset` stands it afresh anyway). The
 ## whole model is scaled so its standing eyes are the player's, as CustomAvatars' Height mode does
 ## (PlayerAvatarManager.cs L486-535); then its upper arms and forearms are made as long as that
 ## span asks, within a person's proportions (`arm_fit_min`, `arm_fit_max`). Never call it during play: the
@@ -308,7 +313,11 @@ func calibrate(eye_height_: float, arm_span_: float) -> void:
 	if humanoid == null or eye_height <= 0.0:
 		return
 	var size := eye_height / maxf(humanoid.eye_height, 0.01)
-	_fit_arms(arm_fit_for(size, arm_span) if arm_span > 0.0 else 1.0)
+	var fit := arm_fit_for(size, arm_span) if arm_span > 0.0 else 1.0
+	if _sized and is_equal_approx(size, model.scale.x) and is_equal_approx(fit, arm_fit):
+		return
+	_sized = true
+	_fit_arms(fit)
 	model.scale = Vector3.ONE * size
 	# The solver works in the model's space, which the size alone scales to the world's (a rig's
 	# skeleton may be scaled inside its model; humanoid.gd `to_model`).

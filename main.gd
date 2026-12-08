@@ -4,6 +4,8 @@
 extends Node3D
 
 enum State { BROWSE, LOADING, PLAYING, PAUSED, RESULTS }
+## Where a hand's grip comes from (`_grip_pose`).
+enum GripFrom { NONE, CONTROLLER, BLADE, REST }
 
 ## Every change of `state`.
 signal state_changed(new_state: State)
@@ -78,6 +80,9 @@ const MEASURED_HAPTIC_SECONDS: float = 0.12
 ## heading, holding its grip tilted up by REST_TILT.
 const REST_HAND := Vector3(0.22, -0.52, -0.28)
 const REST_TILT: float = deg_to_rad(15.0)
+## A hand that goes from resting to holding its blade or back (a song's start and end) moves there
+## over this long, eased, instead of in one frame.
+const GRIP_SWITCH_SECONDS: float = 0.2
 const NOT_CHOSEN: String = "-"
 
 ## Read in _ready; set it before then to use another settings file.
@@ -157,6 +162,12 @@ var _platform_choice: String = NOT_CHOSEN
 var _blades: Array[Blade] = [null, null]
 ## The desktop stand-in head's clock, seconds.
 var _stand_in_time: float = 0.0
+## Per hand: where `_grip_pose` takes its grip from (GripFrom), the grip it last gave, the grip it
+## eases from since its source changed and how far through that ease it is (GRIP_SWITCH_SECONDS).
+var _grip_from: PackedInt32Array = PackedInt32Array([GripFrom.NONE, GripFrom.NONE])
+var _grip_last: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _grip_eased_from: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _grip_switch: PackedFloat32Array = PackedFloat32Array([1.0, 1.0])
 
 
 func _ready() -> void:
@@ -968,8 +979,8 @@ func _drive_avatar(delta: float) -> void:
 		return
 	var head := rig.head().global_transform
 	var tracked := not xr or rig.head_height() > MIN_EYE_HEIGHT
-	var left := _grip_pose(Rig.LEFT, head)
-	var right := _grip_pose(Rig.RIGHT, head)
+	var left := _grip_pose(Rig.LEFT, head, delta)
+	var right := _grip_pose(Rig.RIGHT, head, delta)
 	if _recorder_records and tracked:
 		_recorder.call(&"record", head, left, right, delta)
 	if avatar == null:
@@ -986,7 +997,8 @@ func _drive_avatar(delta: float) -> void:
 
 
 ## Sizes the avatar for the player's eye height and arm span, which the recorder keeps with its
-## take. Sizing resets the avatar's pose, so it happens at set moments only: when tracking starts,
+## take. Sizing anew resets the avatar's pose (one that keeps its size keeps its pose: avatar.gd
+## `calibrate`), so it happens at set moments only: when tracking starts,
 ## when a song starts, and between songs on a recenter or when the height changes.
 func _size_avatar() -> void:
 	_avatar_eyes = _player_height()
@@ -1010,23 +1022,43 @@ func _worn_share() -> float:
 	return settings.avatar_height((dir as String).get_file() if dir is String else "")
 
 
-func _grip_pose(hand: int, head: Transform3D) -> Transform3D:
+## `hand`'s grip this frame, `delta` seconds on: the controller's, else its blade's, else resting
+## by the head. A hand that changes between its blade and resting eases across (GRIP_SWITCH_SECONDS)
+## from the grip it had; a controller is followed as it is.
+func _grip_pose(hand: int, head: Transform3D, delta: float) -> Transform3D:
+	var from := GripFrom.REST
+	var pose := Transform3D.IDENTITY
 	# A paused song's blades hold still while the player's hands go on to the pause panel.
-	if rig.is_xr() and rig.has_tracking(hand):
-		return rig.grip(hand).global_transform.orthonormalized()
 	var blade := _blades[hand]
-	if blade != null and is_instance_valid(blade) and blade.is_inside_tree():
-		return blade.global_transform * blade.held.affine_inverse()
-	var facing := Basis(Vector3.UP, Spring.heading(head.basis))
-	var side := -1.0 if hand == Rig.LEFT else 1.0
-	return Transform3D(facing * Basis(Vector3.RIGHT, REST_TILT),
-		head.origin + facing * Vector3(REST_HAND.x * side, REST_HAND.y, REST_HAND.z))
+	if rig.is_xr() and rig.has_tracking(hand):
+		from = GripFrom.CONTROLLER
+		pose = rig.grip(hand).global_transform.orthonormalized()
+	elif blade != null and is_instance_valid(blade) and blade.is_inside_tree():
+		from = GripFrom.BLADE
+		pose = blade.global_transform * blade.held.affine_inverse()
+	else:
+		var facing := Basis(Vector3.UP, Spring.heading(head.basis))
+		var side := -1.0 if hand == Rig.LEFT else 1.0
+		pose = Transform3D(facing * Basis(Vector3.RIGHT, REST_TILT),
+			head.origin + facing * Vector3(REST_HAND.x * side, REST_HAND.y, REST_HAND.z))
+	if from != _grip_from[hand]:
+		var eases := from != GripFrom.CONTROLLER and _grip_from[hand] != GripFrom.CONTROLLER and _grip_from[hand] != GripFrom.NONE
+		_grip_switch[hand] = 0.0 if eases else 1.0
+		_grip_eased_from[hand] = _grip_last[hand]
+		_grip_from[hand] = from
+	if _grip_switch[hand] < 1.0:
+		_grip_switch[hand] = minf(_grip_switch[hand] + delta / GRIP_SWITCH_SECONDS, 1.0)
+		pose = _grip_eased_from[hand].interpolate_with(pose, smoothstep(0.0, 1.0, _grip_switch[hand]))
+	_grip_last[hand] = pose
+	return pose
 
 
 ## The desktop player's head: autoplay's stand-in (game/autoplay.gd `stand_in_head`) at the set
-## height, down the runway wherever rotated lanes and a moving map have taken it. It moves smoothly
-## on its own clock and never with the notes, which is what the avatar under it stands on.
+## height, down the runway wherever rotated lanes and a moving map have taken it, and turned as
+## autoplay's planned body turns where a map turns its passes (game.gd `stand_in_frame`). It moves
+## smoothly on its own clock and never with the notes, which is what the avatar under it stands on.
 func _pose_desktop_head(delta: float) -> void:
 	_stand_in_time += delta
-	var head := _play_space() * Autoplay.stand_in_head(settings.player_height, _stand_in_time)
+	var space := game.stand_in_frame() if game != null and (state == State.PLAYING or state == State.PAUSED) else _play_space()
+	var head := space * Autoplay.stand_in_head(settings.player_height, _stand_in_time)
 	rig.pose_head(rig.global_transform.affine_inverse() * head)

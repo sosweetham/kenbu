@@ -105,6 +105,8 @@ func setup(avatar_: Node3D, take_: Take, arm_span: float = 0.0) -> void:
 			_refine_hands()
 		if span <= 0.0:
 			_size_from_reach(eyes)
+	# A take starts the body afresh, sized anew or not.
+	avatar.reset()
 	if not skeleton.skeleton_updated.is_connected(_on_updated):
 		skeleton.skeleton_updated.connect(_on_updated)
 

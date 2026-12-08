@@ -881,6 +881,9 @@ func step(delta: float) -> void:
 		for i in loop:
 			_update(time_var, i, i == loop - 1, seconds)
 		if bounded:
+			# A lost tree starts again on this step's rest places, before they become the last's.
+			if not _sum.is_finite():
+				_settle_lost()
 			# The rest places become the last step's; `_prepare` writes the next ones over the old.
 			var was := _rest_was
 			_rest_was = _rest_at
@@ -889,8 +892,8 @@ func step(delta: float) -> void:
 		if _guard != null:
 			_find_live_guards()
 		_skip()
-	if bounded and not _sum.is_finite():
-		_settle_lost()
+		if bounded and not _sum.is_finite():
+			_settle_lost()
 	if _fast:
 		_apply_fast()
 	else:

@@ -295,7 +295,7 @@ var _blade_b: Vector3 = Vector3.FORWARD
 var _frame: Basis = Basis.IDENTITY
 ## Per hand: the wrist in the blade's frame, metres.
 var _wrist_in_blade: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-# HUMAN, per hand: the fist's up and the song time `sample` last gave them (`_roll_on`).
+# HUMAN, per hand: the fist's up and the song time the last shown `sample` gave them (`_roll_on`).
 var _roll_up: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _roll_time: PackedFloat64Array = PackedFloat64Array([-INF, -INF])
 
@@ -358,6 +358,13 @@ func rides() -> bool:
 	return _frames.rides
 
 
+## Where the body HUMAN's blades are planned around faces at song time `t`, radians about the up
+## of `sample`'s space (`sample_head` is the stand-in turned by it), or NAN where no body is
+## planned for (EXACT) or the map turns nothing, and the stand-in faces down the lanes.
+func body_yaw(t: float) -> float:
+	return _frames.body_turn(t) if human and _frames.turns else NAN
+
+
 ## Whether `hand` cuts object `id`; when it does, `window_start` and `window_end` bound the
 ## straight pass that cuts it.
 func window(id: int, hand: int) -> bool:
@@ -371,15 +378,19 @@ func window(id: int, hand: int) -> bool:
 
 
 ## Poses `hand`'s blade for song time `t`: fills `out_pose`, `out_base`, `out_tip` and
-## `out_velocity` (the tip's).
-func sample(hand: int, t: float) -> void:
+## `out_velocity` (the tip's). Nothing is kept from one call to the next, so the cutter may sample
+## any time, but for `shown`: the pose a frame shows (game.gd's own placing, once a frame), whose
+## fist rolls on from the last shown one (`_roll_on`). Only the fist's roll differs between the
+## two, and nothing cut depends on it.
+func sample(hand: int, t: float, shown: bool = false) -> void:
 	var path := _paths[hand]
 	if human:
 		_pose_human(path, hand, t - VELOCITY_STEP)
 		var earlier_tip := out_tip
 		_pose_human(path, hand, t)
 		out_velocity = (out_tip - earlier_tip) / VELOCITY_STEP
-		out_pose.basis = _roll_on(hand, t, out_pose.basis)
+		if shown:
+			out_pose.basis = _roll_on(hand, t, out_pose.basis)
 	else:
 		_locate(path, t)
 		if _straight:
@@ -663,7 +674,7 @@ static func _turn(from: Vector2, to: Vector2, x: float) -> Vector2:
 func sample_head(t: float) -> void:
 	out_head = stand_in_head(_eye_height, t)
 	if _frames.turns:
-		out_head = Transform3D(Basis(Vector3.UP, _frames.body_yaw(t)), Vector3.ZERO) * out_head
+		out_head = Transform3D(Basis(Vector3.UP, _frames.body_turn(t)), Vector3.ZERO) * out_head
 
 
 ## The eyes of a body standing in the middle with eyes `eye_height` up, at time `t` (any clock):

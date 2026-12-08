@@ -380,6 +380,18 @@ func lane_frame() -> Transform3D:
 	return global_transform * _play_frame.lane_frame() if _play_frame != null else global_transform
 
 
+## Where the desktop preview's stand-in head stands (game/autoplay.gd `stand_in_head`), in the
+## world: the body autoplay plans its blades around, turned to its passes where the map turns them
+## (Noodle targets from the side) and the lanes otherwise.
+func stand_in_frame() -> Transform3D:
+	if _autoplay != null:
+		var yaw := _autoplay.body_yaw(_time)
+		if not is_nan(yaw):
+			var space := global_transform * _play_frame.frame() if _autoplay.rides() and _play_frame != null else global_transform
+			return space * Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO)
+	return lane_frame()
+
+
 ## Radians about the up axis that rotated lanes have turned the runway by; 0 in a map without.
 func lane_yaw() -> float:
 	return _play_frame.lane_yaw() if _play_frame != null else 0.0
@@ -422,7 +434,7 @@ func _process(delta: float) -> void:
 	var rig_moves := _rig_rides and _play_frame.moves_rig()
 	for blade in _blades:
 		if _autoplay != null:
-			_autoplay.sample(blade.hand, t)
+			_autoplay.sample(blade.hand, t, true)
 			# The cutter judges these poses through the same frame (game/cutter.gd).
 			if _autoplay.rides():
 				var frame := _play_frame.frame()

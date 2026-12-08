@@ -560,8 +560,8 @@ MIT; the files cite the classes they follow):
   80 ms either side of the beat for targets that are turned, animate, hang under a parent or ride and
   move there (every fourth sample is looked at
   first: most animated notes only dissolve), so a note the map moves through its beat (Lagtrain's LU2
-  notes hop 0.15 m on every beat) is still met dead centre. `body_yaw(t)` is the
-  circular mean of the two hands' yaws, for a body that follows them. With the beatmap
+  notes hop 0.15 m on every beat) is still met dead centre. `body_turn(t)` is the
+  circular mean of where `frame` turns each hand with passes, for a body that follows them. With the beatmap
   (`Autoplay.setup`'s `beatmap` and `ride`), a map that moves the player is planned in the play
   frame's space: `sample` gives poses in that space, and `play_frame(t)` takes them into the game's,
   where the game places the drawn blades and the cutter judges them. A map that neither turns nor
@@ -1992,15 +1992,19 @@ The rules below are what the code does about the avatar's requirements, and `tes
   desktop preview the grips are the ones autoplay's blades imply and the head is a stand-in
   (`Autoplay.stand_in_head`: eyes at the set height over the middle, looking a little down,
   swaying 2.5 cm to a side over 8 s on its own clock, down the runway wherever the lanes and the
-  ride have taken it), which `main.gd` gives the desktop rig's head, so the first-person and
+  ride have taken it, and where HUMAN's passes are turned (Noodle targets from the side) turned
+  with the body it plans for, `Autoplay.body_yaw` and `game.gd` `stand_in_frame`), which `main.gd`
+  gives the desktop rig's head, so the first-person and
   Follow views, the listener and the avatar share it. Nothing about that head depends on the
   notes, and autoplay plans its blades for a body standing under it: its wrists stay within the
   arm's reach of that body's shoulders even in a swing's wind-up and follow-through
   (`REACH_EASE`), so the avatar holds them without leaning or stepping after a cut. A chain's
   links are cut from where the last one left the hand. The fist's roll about its blade
   (`hold_frame` with `TWIST_EASY`) is continuous, never half over between two frames, and rolls
-  at most 900 degrees/s (`Autoplay._roll_on`) where the arm turns faster than that. A hand without a controller or blade rests in front of
-  the body. The avatar is hidden until the headset is tracked.
+  at most 900 degrees/s (`Autoplay._roll_on`) where the arm turns faster than that, from one
+  shown frame to the next (`sample`'s `shown`; the cutter's own samples keep nothing). A hand
+  without a controller or blade rests in front of the body, and eases between resting and its
+  blade over 0.2 s as a song starts and ends. The avatar is hidden until the headset is tracked.
 - Bones are rigid. `avatar/solver.gd` (two SkeletonModifier3D nodes, BODY then LIMBS, with a
   LimitAngularVelocityModifier3D torso guard between them; the guard is reset when the body takes its first targets, since until then the
   skeleton updates in its rest pose, which would be the pose the guard turns the body from) never changes a bone's length, and each hand holds its grip of the same frame
@@ -2012,7 +2016,9 @@ The rules below are what the code does about the avatar's requirements, and `tes
   wrapped at half a turn flipped the forearm and wrist some 90 times an arm in a 4-minute
   replay; `metrics.gd` `forearm_flips`, gated at none). The elbow is placed to suit the hand, by costs (wrist and twist strain that level
   off, an elbow that hangs instead of climbing to spare the wrist, a speed limit that follows the
-  hand's own speed).
+  hand's own speed, never past 1,200 degrees a second about the arm's line), and the elbow travels
+  from its shoulder at most three quarters of what the wrist does from it plus 1.2 m/s, the
+  nearest elbow the arm allows where even that is further (`ELBOW_WRIST_SHARE`).
 - A grip beyond the arm's reach moves the body as a person's moves, in order: the clavicle
   swings forward and up inside anatomical limits (the shoulder joints are carried about under
   the ears, measured from the rig, not at the T-pose's place behind the head); the chest turns
@@ -2026,7 +2032,9 @@ The rules below are what the code does about the avatar's requirements, and `tes
   easing; under half a millimetre, as for a hand held at the edge of its reach, it does not) and, past
   that, by moving the whole body (at most 0.25 m): the hands stay on the blades, and the head
   leaves the headset only by the lean, the bend and that shift. A grip further off than all of
-  them (lost tracking, a controller put down) is left behind, the arm pointing at it. A body of
+  them (lost tracking, a controller put down) is reached for less the further it is, and not at
+  all 0.25 m beyond (`_given_up`), the arm pointing at it; nor is a hand the glitch guard is
+  easing back to its grip, whose body holds what it asked before (`glitch`). A body of
   its player's size seldom needs any of this. A hand hanging still out of reach under its
   shoulder is the arm's alone (`solver.gd` `_hung`): held under 0.3 m/s it eases in over 0.5 s
   (the speed is how far the wrist leads its own place eased over 50 ms, so a still controller's
