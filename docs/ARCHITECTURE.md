@@ -1632,7 +1632,12 @@ below.
   builds Kenbu materials from the sidecar (`content/materials.gd`, shader families in
   `content/shaders.gd`; a ColorMask 0 pass never draws; community shaders without source are
   approximated from their properties and marked so) and applies the node weights GLTFDocument
-  ignores. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
+  ignores. A 2D texture that ships with one mip level, at least 64 texels a side and not
+  point-filtered gets a full chain on the worker (`content/mips.gd`): the first level keeps the
+  bundle's bytes, the others are made from it (a cut-out alpha scaled per level to keep the share
+  of texels passing 0.5) and compressed in the source's DXT format, and the sidecar entry's `mips`
+  is raised so that its samplers filter between levels; single-mip alpha-cut hair broke into specks
+  at a distance. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
   Dynamic Bone's maths, shared by sabers and avatars.
 - `content/model.gd` (the result): `root`, `extra_roots` (prefabs components reference, kept
   hidden under `prefabs`), lookups by glTF node index and Unity id, `component(i)`,
