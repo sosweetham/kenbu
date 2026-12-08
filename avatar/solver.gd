@@ -87,6 +87,9 @@ const REACH_TURN_FROM: float = 0.7
 const REACH_LEAN_FROM: float = 0.96
 const REACH_LOOKAHEAD: float = 0.05
 const REACH_LOOKAHEAD_MAX: float = 0.1
+## A drawn arm shorter than its fit (`arm_rest_share`) starts to grow once the wrist is this share
+## of its length from the shoulder joint (`_arm_share`).
+const ARM_GROW_FROM: float = 0.9
 ## The torso goes after a far hand quickly and stays out for a while: a player who has just reached
 ## far will again, and a trunk that swings out and back with every cut reads as a lurch.
 const REACH_ATTACK: float = 0.12
@@ -398,6 +401,12 @@ var hand_offset: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.
 var guard_turn: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
 ## Per arm: shoulder to wrist over the arm's length.
 var reach: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
+## LIMBS: the arm the model is drawn with, as a share of the fitted arm every reach is planned with
+## (avatar.gd ARM_STRETCH_MAX); 1 when the fit stretches no more than that. A hand well inside that
+## arm's reach is held by it; going out, the arm grows smoothly to the fitted length, reached only
+## with the arm straight. Each arm's share of the fitted length this frame is `arm_share`.
+var arm_rest_share: float = 1.0
+var arm_share: PackedFloat32Array = PackedFloat32Array([1.0, 1.0])
 ## Per hand (BODY): how far it hangs still (0 to 1, `_hung`); LIMBS reads it.
 var hang: PackedFloat32Array = PackedFloat32Array([1.0, 1.0])
 ## Per arm, in model space: the forearm's direction, elbow to wrist, and the elbow's bend across
@@ -1657,6 +1666,13 @@ func _solve_arm(skeleton: Skeleton3D, side: int) -> void:
 	var d := upper_pos.distance_to(wrist)
 	reach[side] = d / (a + c)
 	unreachable[side] = 1 if d > a + c else 0
+	var share := _arm_share(d / (a + c))
+	arm_share[side] = share
+	if share < 1.0:
+		a *= share
+		c *= share
+		_shorten(skeleton, upper, lower, share)
+		_shorten(skeleton, lower, hand, share)
 	if d > a + c:
 		wrist = upper_pos + (wrist - upper_pos) * ((a + c) / d)
 	var bend := _choose_elbow(side, upper_pos, wrist, a, c, _hand_rot[side], Vector3.UP, fwd, out)
@@ -1679,6 +1695,29 @@ func _roll_forearm(side: int, fresh: bool) -> float:
 	var wanted := FOREARM_ROLL_SHARE * measured * (1.0 - smoothstep(FOREARM_TWIST_EASY, PI, absf(measured))) * trust
 	forearm_roll[side] = wanted if fresh else move_toward(forearm_roll[side], wanted, FOREARM_ROLL_SPEED * frame_dt)
 	return forearm_roll[side]
+
+
+## The arm's length as a share of its fitted length for a wrist `reach` of that length from the
+## shoulder joint: `arm_rest_share` until the wrist is ARM_GROW_FROM of the way to that shorter
+## arm's end, then easing out to the whole length, which the wrist meets only at its end. In
+## between the shorter arm is always longer than the reach, so the elbow never locks before then.
+func _arm_share(reach_: float) -> float:
+	if arm_rest_share >= 1.0:
+		return 1.0
+	return lerpf(arm_rest_share, 1.0, smoothstep(ARM_GROW_FROM * arm_rest_share, 1.0, reach_))
+
+
+## Moves the bones a rig puts between `top` and `bottom` (twist bones) along with the arm's length.
+func _shorten(skeleton: Skeleton3D, top: int, bottom: int, share: float) -> void:
+	var at := skeleton.get_bone_parent(bottom)
+	while at >= 0 and at != top:
+		at = skeleton.get_bone_parent(at)
+	if at != top:
+		return
+	at = skeleton.get_bone_parent(bottom)
+	while at != top:
+		skeleton.set_bone_pose_position(at, skeleton.get_bone_rest(at).origin * share)
+		at = skeleton.get_bone_parent(at)
 
 
 ## `direction` laid flat, or `fallback` when it stands upright.

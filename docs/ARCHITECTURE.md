@@ -1710,7 +1710,10 @@ below.
   property on every pass.
 - Not expressible in Godot and marked approximate: geometry stages (dropped), tessellation (run
   per vertex), structured buffers, blend pairs outside mix/add/premultiplied/multiply, stencil
-  masks. Unity's lights, probes and fog are fixed values.
+  masks. Unity's lights, probes and fog are fixed values. The ambient (unity_SHA*, unity_Ambient*,
+  unity_IndirectSpecColor) starts black on every translated material, as in Beat Saber's scene
+  (`translated.gd` `AMBIENT`), not at Unity's editor sky the translation declares; only a Vivify
+  map raises it.
 
 ### Sabers (`content/sabers/`)
 A `.saber` or `.whacker` drawn the way CustomSabersLite 1.0.3 shows it; `saber_model` is empty
@@ -2108,7 +2111,14 @@ The rules below are what the code does about the avatar's requirements, and `tes
   The arm fit is bounded by a person's proportions: from a tenth under the shorter of the
   model's own arm and the human mean for its height (0.348 of eye height, ANSUR II) to a tenth
   over the longer; for the default model that is 0.90 to 1.151 of its own arm. The avatar is
-  never made taller than its player to reach. The note grid uses the same eye height.
+  never made taller than its player to reach. The fit plans every reach, but an arm is drawn at
+  most 1.15 of the model's own (`avatar.gd` ARM_STRETCH_MAX, the skin, gloves and bands between
+  the joints stretch with it) until its wrist is 0.9 of the way to that arm's end; from there it
+  grows smoothly to the fitted length, which only a straight arm reaches (`solver.gd`
+  `_arm_share`, the bones a rig puts between the joints moving with it). YoRHa No.2 Type A (arms
+  0.449 m against a person's 0.558, fitted 1.37) is drawn at 1.15 on half the frames of every
+  synthetic take and at most 1.31; the body moves as before and the hands stay on the grips.
+  `avatar/metrics.gd` holds those arm bones to the length drawn. The note grid uses the same eye height.
 - Where the size comes from: the desktop preview uses the height setting and the human span. In
   the headset with "auto" height, the saved body calibration, else `xr/stature.gd`'s passive
   estimates (a high percentile of level, tracked head heights over a long window; the widest

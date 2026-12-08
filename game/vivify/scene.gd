@@ -100,14 +100,9 @@ const VERTEX_FALLOFF: float = 25.0
 const LIGHT_FALLOFF: StringName = &"_LightTexture0"
 const SPOT_FALLOFF: StringName = &"_LightTextureB0"
 const LIGHT_MATRIX: StringName = &"unity_WorldToLight"
-## The ambient light uniforms (UnityShaderVariables.cginc) and where Beat Saber's scene has them:
-## a skybox ambient at intensity 0, black, until SetRenderingSettings raises it (maps/vivify_post.gd).
-const AMBIENT_START: Dictionary = {
-	&"unity_SHAr": Vector4.ZERO, &"unity_SHAg": Vector4.ZERO, &"unity_SHAb": Vector4.ZERO,
-	&"unity_AmbientSky": Color(0.0, 0.0, 0.0, 1.0), &"unity_AmbientEquator": Color(0.0, 0.0, 0.0, 1.0),
-	&"unity_AmbientGround": Color(0.0, 0.0, 0.0, 1.0), &"glstate_lightmodel_ambient": Color(0.0, 0.0, 0.0, 1.0),
-	&"unity_IndirectSpecColor": Color(0.0, 0.0, 0.0, 1.0),
-}
+## The ambient light uniforms where Beat Saber's scene has them (black), until SetRenderingSettings
+## raises them (maps/vivify_post.gd).
+const AMBIENT_START: Dictionary = Translated.AMBIENT
 ## Unity's forward-rendering main light uniforms (UnityShaderVariables.cginc).
 const LIGHT_COLOR: StringName = &"_LightColor0"
 const LIGHT_PLACE: StringName = &"_WorldSpaceLightPos0"

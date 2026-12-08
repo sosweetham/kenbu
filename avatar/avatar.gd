@@ -45,6 +45,12 @@ const JUMP_DISTANCE: float = 1.0
 ## person's) still brings its palms onto the grips a T-pose measured.
 const HUMAN_ARM_PER_EYES: float = 0.348
 const ARM_FIT_RANGE: float = 0.1
+## A bent arm is at most this share longer than the model's own: the skin, sleeves, gloves and
+## bands between the joints stretch with the bones. The rest of the fit is given only as the hand
+## goes out past that arm's reach (solver.gd `arm_rest_share`). YoRHa No.2 Type A's arms are
+## 0.449 m against a person's 0.558 for her eyes; fitted to 1.37 at every moment, her gloves and arm
+## bands were drawn 37% long however she held her hands.
+const ARM_STRETCH_MAX: float = 0.15
 ## An imported avatar is worn only when it fits a person of average build: grips this share of
 ## their stature apart in a T-pose (a span of about 1.06 statures, less xr/stature.gd's grip to
 ## fingertip per hand) land within FIT_SHARE of the grips its fitted arms hold apart.
@@ -431,6 +437,7 @@ func _fit_arms(fit: float) -> void:
 	for side in 2:
 		_grip_base[side] = humanoid.grip_in_hand[side]
 	_hold()
+	limbs_solver.arm_rest_share = minf(fit, 1.0 + ARM_STRETCH_MAX) / fit
 	body_solver.remeasure()
 	limbs_solver.remeasure()
 
