@@ -627,8 +627,8 @@ func _check_main() -> void:
 			and main.avatar.has_method(&"calibrate"), "the avatar is shown and has the contract's methods")
 	else:
 		print("     no avatar/avatar.gd in this build: the wiring is checked with a stand-in only")
-	var left: Transform3D = main.call(&"_grip_pose", Rig.LEFT, main.rig.head().global_transform)
-	var right: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform)
+	var left: Transform3D = main.call(&"_grip_pose", Rig.LEFT, main.rig.head().global_transform, 1.0)
+	var right: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform, 1.0)
 	_expect(left.origin.x < -0.1 and right.origin.x > 0.1 and left.origin.y < eyes.y - 0.3
 		and is_equal_approx(left.origin.y, right.origin.y) and left.origin.z < 0.0,
 		"hands without blades rest ahead of the body, one each side: %s %s" % [left.origin, right.origin])
@@ -637,7 +637,7 @@ func _check_main() -> void:
 	main.add_child(blade)
 	blade.place(Transform3D(Basis(Vector3.UP, 0.5), Vector3(0.3, 1.2, -0.4)), Vector3.ZERO)
 	(main.get(&"_blades") as Array)[Rig.RIGHT] = blade
-	var grip: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform)
+	var grip: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform, 1.0)
 	_expect((grip * Blade.grip_offset(20.0)).is_equal_approx(blade.global_transform),
 		"a blade's hand is given the grip pose that blade is drawn from")
 	# In the headset a paused song's blades hold still while the controllers move on.
@@ -646,7 +646,7 @@ func _check_main() -> void:
 	main.add_child(headset)
 	headset.grip(Rig.RIGHT).global_transform = Transform3D(Basis(Vector3.RIGHT, 0.4), Vector3(0.1, 1.0, -0.2))
 	main.rig = headset
-	var followed: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, headset.head().global_transform)
+	var followed: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, headset.head().global_transform, 1.0)
 	main.rig = desktop_rig
 	_expect(followed.is_equal_approx(headset.grip(Rig.RIGHT).global_transform),
 		"in the headset a hand follows its controller, not a blade that holds still")
@@ -665,7 +665,7 @@ func _check_main() -> void:
 		"the avatar is sized once, for the player's eye height: %s" % [fake.calibrations])
 	_expect(fake.head.is_equal_approx(main.rig.head().global_transform)
 		and (fake.right * Blade.grip_offset(20.0)).is_equal_approx(blade.global_transform)
-		and fake.left.is_equal_approx(main.call(&"_grip_pose", Rig.LEFT, fake.head)),
+		and fake.left.is_equal_approx(main.call(&"_grip_pose", Rig.LEFT, fake.head, 1.0)),
 		"it gets the head, the blade's grip and the free hand's rest pose")
 	main.settings.player_height = 1.8
 	main.settings.save()
