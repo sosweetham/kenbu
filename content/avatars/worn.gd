@@ -64,6 +64,15 @@ func resize(size_: float) -> void:
 	size = size_ * model.scene.scale.x
 
 
+## The avatar is taken off: its Dynamic Bones stop, before its model is released.
+func take_off() -> void:
+	if dynamic_bones != null and is_instance_valid(dynamic_bones):
+		dynamic_bones.release()
+	dynamic_bones = null
+	if events != null:
+		events.watch(null)
+
+
 ## The body starts afresh: the Dynamic Bones too.
 func reset() -> void:
 	if dynamic_bones != null and is_instance_valid(dynamic_bones):

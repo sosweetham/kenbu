@@ -315,6 +315,15 @@ static func _take_rigid_scales(skeleton: Skeleton3D, bones: Dictionary, scales: 
 			scales[index] = rest.get_scale()
 
 
+## Stops for good and lets go of the model, whose nodes the components move: the model is released
+## once its avatar is taken off (avatar/avatar.gd `_take_off`), and never stepped after.
+func release() -> void:
+	active = false
+	_model = null
+	_body = null
+	components.clear()
+
+
 ## The body starts afresh: on the next posed frame the particles go with it.
 func reset() -> void:
 	_fresh = true
@@ -328,7 +337,7 @@ func particle_count() -> int:
 
 
 func _process_modification_with_delta(delta: float) -> void:
-	if _body == null or not _body.has_targets:
+	if _model == null or _body == null or not _body.has_targets:
 		return
 	var step := minf(delta, MAX_STEP)
 	if _active_version != _model.active_version:

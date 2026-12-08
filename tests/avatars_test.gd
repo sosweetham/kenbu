@@ -19,6 +19,10 @@
 ## CustomAvatars' data does (exclusions, VRIK settings, closed hands, Dynamic Bones, events).
 ## The mirror beside the menu (avatar/showroom.gd) shows Miku V3 upright, arms hanging, with her
 ## twintails behind her head.
+## Avatars switched over and over, on the player's body and beside the menu (shown, hidden, asked
+## for again before the last one arrived), log no error: no skeleton runs a modifier once its model
+## is taken off, the modifiers are the worn skeleton's, no frame draws a body not posed, and nothing
+## is left behind.
 ## Dynamic Bones are also driven on real frames, as in play (content/avatars/dynamic_bones.gd): Miku
 ## V3's tie stays on her chest, Chocola's skirt never flips up, both swing and start without a whip,
 ## nothing whips after a reset in place, a recentre or a teleport, no segment sinks into the legs
@@ -174,6 +178,39 @@ const MIRROR_POINT := Vector3(0.2, -0.27, -0.4)
 const MIRROR_POINT_SECONDS: float = 1.0
 const MIRROR_LOWER_SECONDS: float = 0.6
 const MIRROR_STAND_AGAIN: float = 3.0
+## Switching (`_check_switching`): the avatars worn in turn (Miku V3's and Chocola's Dynamic Bones,
+## Ooka Miko's none, Kenbu's own ""), SWITCH_ROUNDS times over.
+const SWITCHED: PackedStringArray = [TIE, SKIRT, "5129", ""]
+const SWITCH_ROUNDS: int = 4
+const SWITCH_SETTLE: int = 10
+
+
+## Every error logged while it listens.
+class Catch extends Logger:
+	var errors: PackedStringArray = []
+	var mutex := Mutex.new()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool,
+			_error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		mutex.lock()
+		errors.append("%s:%d %s: %s" % [file, line, function, rationale if not rationale.is_empty() else code])
+		mutex.unlock()
+
+
+## Drives the avatars after the frame's loads land, as main.gd does (its process_priority).
+class Driver extends Node:
+	var targets: Array[Node3D] = []
+
+	func _init() -> void:
+		process_priority = 50
+
+	func _process(delta: float) -> void:
+		var head := Transform3D(Basis.IDENTITY, Vector3(0.0, EYES, 0.0))
+		var left := Transform3D(Basis.IDENTITY, Vector3(-0.22, EYES - 0.52, -0.28))
+		var right := Transform3D(Basis.IDENTITY, Vector3(0.22, EYES - 0.52, -0.28))
+		for target in targets:
+			if is_instance_valid(target):
+				target.call(&"drive", head, left, right, delta)
 
 var _failures: int = 0
 var _checks: int = 0
@@ -236,6 +273,7 @@ func _run() -> void:
 	await _check_cloth()
 	await _check_mirror()
 	await _check_loading()
+	await _check_switching()
 	await _check_prepared()
 	await _check_main()
 	var worst := ""
@@ -1414,6 +1452,127 @@ func _check_loading() -> void:
 		"an avatar too far from a person's build is refused and Kenbu's own body stays on: %s" % [heard])
 	avatar.queue_free()
 	await process_frame
+
+
+## Avatars switched SWITCH_ROUNDS times through SWITCHED, on a body driven every frame and beside the
+## menu (avatar/showroom.gd: shown, hidden while one loads, asked for again before the last arrived):
+## no error is logged; after each switch every modifier under the avatar, the Dynamic Bones and the
+## bones they move are the worn skeleton's; no skeleton updates once its model is taken off; every
+## frame a body is drawn it was posed; and the objects made come back to what they were.
+func _check_switching() -> void:
+	var content := _work.path_join("switch_content")
+	var kept := Loader.content_dir
+	Loader.content_dir = content
+	Avatars.refresh()
+	var md5s: Array[String] = []
+	for id in SWITCHED:
+		if id.is_empty():
+			md5s.append("")
+			continue
+		var bundle := ""
+		for f in DirAccess.get_files_at(_store.path_join(id)):
+			if f.get_extension() == "avatar":
+				bundle = _store.path_join(id).path_join(f)
+		md5s.append(String(Loader.install(bundle).get("md5", "")))
+	var catch := Catch.new()
+	OS.add_logger(catch)
+	var body: Node3D = Avatar.new()
+	get_root().add_child(body)
+	var room: Showroom = Showroom.new()
+	get_root().add_child(room)
+	room.size_for(EYES, 0.0)
+	var driver := Driver.new()
+	driver.targets = [body, room]
+	get_root().add_child(driver)
+	# Per skeleton seen: the updates it ran once no longer worn, and the drawn frames not posed.
+	var stale := [0]
+	var unposed := [0]
+	var watched: Dictionary = {}
+	var watch := func(avatar: Node3D) -> void:
+		var skeleton: Skeleton3D = avatar.skeleton
+		if skeleton == null or watched.has(skeleton):
+			return
+		watched[skeleton] = true
+		skeleton.skeleton_updated.connect(func() -> void:
+			if not is_instance_valid(avatar) or avatar.skeleton != skeleton:
+				stale[0] += 1
+			elif skeleton.is_visible_in_tree() and not avatar.body_solver.has_targets:
+				unposed[0] += 1)
+	var mismatched: Array[String] = []
+	var matches := func(avatar: Node3D, what: String) -> void:
+		var skeleton: Skeleton3D = avatar.skeleton
+		for node in avatar.find_children("*", "SkeletonModifier3D", true, false):
+			var on := (node as SkeletonModifier3D).get_skeleton()
+			if on != skeleton and (on == null or not avatar.model.is_ancestor_of(on) or node is DynamicBones):
+				mismatched.append("%s: %s" % [what, avatar.get_path_to(node)])
+		var dynamic_bones: DynamicBones = avatar.extras.dynamic_bones if avatar.extras != null else null
+		if avatar.imported != null and (avatar.imported as Model).sidecar.get("components", []).any(
+				func(c: Dictionary) -> bool: return String(c.get("class", "")) == "DynamicBone") and dynamic_bones == null:
+			mismatched.append("%s: no Dynamic Bones" % what)
+		if dynamic_bones == null:
+			return
+		if dynamic_bones.get_skeleton() != skeleton or not dynamic_bones.active:
+			mismatched.append("%s: Dynamic Bones on another skeleton" % what)
+		for component: NodeBone in dynamic_bones.components:
+			for k in component.particle_count():
+				var holding := component._skeleton_holding(component.particle_node(k))
+				if holding != null and holding != skeleton:
+					mismatched.append("%s: a particle on another skeleton" % what)
+	var objects := -1
+	var switches := 0
+	var settle := func() -> void:
+		for f in SWITCH_SETTLE:
+			watch.call(body)
+			watch.call(room.avatar)
+			await process_frame
+	for round in SWITCH_ROUNDS:
+		for i in md5s.size():
+			var md5 := md5s[i]
+			var dir := Avatars.dir_of(md5) if not md5.is_empty() else ""
+			# One model read at a time: the headless renderer's mesh store (servers/rendering/dummy)
+			# is not thread-safe, and two models built on workers at once race in it.
+			if md5.is_empty():
+				body.wear_default()
+			else:
+				body.wear_imported(dir)
+			await _until(func() -> bool:
+				watch.call(body)
+				return body.model != null and not body.pending and body.imported_dir == dir, 900)
+			if round % 2 == 0:
+				# Hidden while it loads, then asked for Kenbu's own and this one again before either lands.
+				room.show_avatar(md5)
+				room.hide_avatar()
+				await settle.call()
+				room.show_avatar("" if not md5.is_empty() else md5s[0])
+			room.show_avatar(md5)
+			await _until(func() -> bool:
+				watch.call(room.avatar)
+				return room.is_showing() and not room.avatar.pending, 900)
+			if i % 2 == 1:
+				room.hide_avatar()
+			await settle.call()
+			switches += 1
+			matches.call(body, "%s worn" % SWITCHED[i])
+			matches.call(room.avatar, "%s beside the menu" % SWITCHED[i])
+			if i == 0 and round == 1:
+				objects = int(Performance.get_monitor(Performance.OBJECT_COUNT))
+			elif i == 0 and round == SWITCH_ROUNDS - 1:
+				var now := int(Performance.get_monitor(Performance.OBJECT_COUNT))
+				_expect(now <= objects, "switching avatars %d times leaves nothing behind: %d objects, %d before" % [switches, now, objects])
+	OS.remove_logger(catch)
+	var errors := catch.errors
+	print("avatars_test: %d avatar switches, %d errors, %d stale skeleton updates, %d frames drawn unposed" % [
+		switches, errors.size(), stale[0], unposed[0]])
+	_expect(errors.is_empty(), "switching avatars %d times logs no error: %s" % [switches, errors.slice(0, 4)])
+	_expect(mismatched.is_empty(), "after each switch the modifiers and Dynamic Bones are the worn skeleton's: %s" % [mismatched.slice(0, 4)])
+	_expect(stale[0] == 0, "no skeleton updates once its model is taken off: %d did" % stale[0])
+	_expect(unposed[0] == 0, "no frame draws a body its solver has not posed: %d did" % unposed[0])
+	driver.free()
+	room.free()
+	body.free()
+	await process_frame
+	Loader.content_dir = kept
+	Avatars.refresh()
 
 
 ## Worn from a worker (avatar.gd `wear_imported`), the body's shape is measured on the worker that

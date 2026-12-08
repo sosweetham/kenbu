@@ -96,6 +96,11 @@ var refused: String = ""
 var extras: Node = null
 
 var _last_eyes: Vector3 = Vector3.INF
+## The head and grips of the last `drive` (global), which a model put on later starts from: one put
+## on after this frame's drive would otherwise be drawn in its rest pose.
+var _driven: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _driven_delta: float = 0.0
+var _has_driven: bool = false
 ## Per side: the wrist in its grip's frame, metres of the model.
 var _grip_to_wrist: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 ## The bones between each shoulder joint and its wrist (the elbow, the wrist and any twist bones a
@@ -302,6 +307,7 @@ func set_model(scene: Node3D, bone_map: Dictionary = {}, avatar_settings: Settin
 	_apply_layers(model)
 	if eye_height > 0.0:
 		calibrate(eye_height, arm_span)
+	_target_as_driven()
 	return true
 
 
@@ -332,6 +338,7 @@ func calibrate(eye_height_: float, arm_span_: float) -> void:
 	if extras != null:
 		extras.call(&"resize", size)
 	reset()
+	_target_as_driven()
 
 
 ## How much higher the hips, and so the eyes, stand when the solver stands the feet `foot_distance`
@@ -579,6 +586,11 @@ func held_forearm(side: int) -> Vector3:
 ## Poses the body for this frame. `head` is the headset (eyes, -Z forward), `left_grip` and
 ## `right_grip` the OpenXR grip poses the blades hang from, all global; `delta` the frame time.
 func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, delta: float) -> void:
+	_driven[0] = head
+	_driven[1] = left_grip
+	_driven[2] = right_grip
+	_driven_delta = delta
+	_has_driven = true
 	if body_solver == null:
 		return
 	var eyes := global_transform.affine_inverse() * head.origin
@@ -590,10 +602,20 @@ func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, d
 	# TORSO_TURN_LIMIT, half a turn when the player faces away from where the model faces at rest.
 	if not body_solver.has_targets and guard != null:
 		guard.reset()
-	var to_model := model_global().affine_inverse()
-	body_solver.set_targets(_into(to_model, head), _into(to_model, left_grip), _into(to_model, right_grip), delta)
+	_target(head, left_grip, right_grip, delta)
 	if extras != null:
 		extras.call(&"follow", head, left_grip, right_grip)
+
+
+func _target(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, delta: float) -> void:
+	var to_model := model_global().affine_inverse()
+	body_solver.set_targets(_into(to_model, head), _into(to_model, left_grip), _into(to_model, right_grip), delta)
+
+
+## Gives a model just put on or sized the targets of the last `drive`, in its own space.
+func _target_as_driven() -> void:
+	if _has_driven and body_solver != null:
+		_target(_driven[0], _driven[1], _driven[2], _driven_delta)
 
 
 ## The model's global transform; before the avatar is in the tree (a tool setting up in
@@ -630,10 +652,13 @@ func set_closed_hand(rotations: Dictionary) -> void:
 ## Lets go of the model being worn and of what an imported one brought with it.
 func _take_off() -> void:
 	if extras != null:
-		extras.queue_free()
+		extras.call(&"take_off")
+		extras.free()
 		extras = null
+	# Freed now, not at the frame's end: a skeleton taken out of the tree still runs the update it
+	# has pending, and with it its modifiers, on a model released below.
 	if model != null:
-		model.queue_free()
+		model.free()
 	if imported != null:
 		imported.scene = null
 		imported.release()

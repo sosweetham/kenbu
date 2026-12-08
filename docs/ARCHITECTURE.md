@@ -1898,6 +1898,17 @@ The rules below are what the code does about the avatar's requirements, and `tes
   (and not processed) on every other page, screen and state, and kept loaded to show again at once.
   `tools/showroom_shot.gd` pictures both ways; `tools/preview_shot.gd` pictures it as the headset
   draws it (multiview, the project's MSAA) at given distances, from the front, side and back.
+  It is drawn only once driven (`drive` shows it), so an avatar put on or shown after the frame's
+  drive is never drawn at rest or in the pose it was hidden in.
+- Taking a model off (`avatar.gd` `_take_off`, when another is put on) frees it at once, not at the
+  frame's end: a skeleton taken out of the tree still runs its pending update, and with it the old
+  Dynamic Bones on a model already released (whose node list they share), which logged out-of-bounds
+  errors on every switch. The Dynamic Bones are stopped first (`worn.gd` `take_off`,
+  `dynamic_bones.gd` `release`). A model put on after the frame's drive starts from the last drive's
+  head and grips (`_target_as_driven`), so it is never drawn in its rest pose.
+  `tests/avatars_test.gd` `_check_switching` switches the worn and the shown avatar 16 times (hidden
+  while loading, asked again before the last arrived) and checks no error, no stale skeleton update,
+  no unposed frame drawn, the modifiers on the worn skeleton and nothing left behind.
 - An imported avatar's Dynamic Bones (`content/avatars/dynamic_bones.gd`, a SkeletonModifier3D
   after the solver's) run as Dynamic Bone computes them (`content/dynamic_bone.gd`, the maths the
   sabers use), one per DynamicBone component, run while it is enabled and active, with every

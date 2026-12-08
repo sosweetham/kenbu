@@ -113,6 +113,7 @@ func hide_avatar() -> void:
 	visible = false
 	if avatar != null and _worn:
 		avatar.process_mode = Node.PROCESS_MODE_DISABLED
+		avatar.visible = false
 
 
 ## The installed avatar asked for ("" for Kenbu's own), or NONE.
@@ -158,17 +159,20 @@ func size_for(eyes: float, span: float) -> void:
 		avatar.call(&"calibrate", _eyes, _span)
 
 
-## Poses the avatar for this frame from the player's head and grips (global poses).
+## Poses the avatar for this frame from the player's head and grips (global poses). The avatar is
+## drawn from its first pose on: shown or put on after a frame's drive, it would be drawn in its
+## rest pose or the one it had when last hidden.
 func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, delta: float) -> void:
 	if not visible or not _worn:
 		return
 	if mirror:
 		avatar.call(&"drive", reflect(head), reflect(right_grip), reflect(left_grip), delta)
-		return
-	_turn = fmod(_turn + delta * TAU / TURN_SECONDS, TAU)
-	var facing := _spot.basis * Basis(Vector3.UP, _turn)
-	var eyes := Transform3D(facing, _spot.origin + Vector3.UP * _eyes)
-	avatar.call(&"drive", eyes, _resting(eyes, -1.0), _resting(eyes, 1.0), delta)
+	else:
+		_turn = fmod(_turn + delta * TAU / TURN_SECONDS, TAU)
+		var facing := _spot.basis * Basis(Vector3.UP, _turn)
+		var eyes := Transform3D(facing, _spot.origin + Vector3.UP * _eyes)
+		avatar.call(&"drive", eyes, _resting(eyes, -1.0), _resting(eyes, 1.0), delta)
+	avatar.visible = true
 
 
 ## `pose` seen in the mirror: its place reflected in the mirror's plane and its axes with it,
@@ -206,7 +210,6 @@ func _on_worn(ok: bool, _message: String) -> void:
 	_worn = true
 	if _eyes > 0.0:
 		avatar.call(&"calibrate", _eyes, _span)
-	avatar.visible = true
 	if not visible:
 		avatar.process_mode = Node.PROCESS_MODE_DISABLED
 
