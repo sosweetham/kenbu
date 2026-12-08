@@ -36,6 +36,13 @@ enum Mode { NORMAL, ANIMATE_PHYSICS, UNSCALED_TIME, DEFAULT }
 const MIN_LEVER: float = 0.25
 ## A guarded segment is pushed out of the guard's shapes at most this many times a step.
 const GUARD_ROUNDS: int = 2
+## `bounded`: every segment stays within the cone this stiffness gives about its rest direction (Dynamic
+## Bone's own stiffness limit: within 1.4 of its length of its rest place, about 89 degrees), however
+## little stiffness its author gave it.
+const BOUND_STIFFNESS: float = 0.3
+## `bounded`: no particle moves faster than this beyond the way from staying put to going rigidly
+## with its rest shape (m/s).
+const BOUND_SPEED: float = 4.0
 enum Freeze { NONE, X, Y, Z }
 
 
@@ -361,6 +368,15 @@ var shares_colliders: bool = false
 ## (their rest pose comes from `_init_local`) and writes each of them, so it needs them reset only
 ## where something reads them between steps, as nothing does on an avatar.
 var reset_roots_only: bool = false
+## Set (before the first step) to keep the motion bounded on top of Dynamic Bone, for a body whose
+## limbs sweep through its hair far faster than an author's test pose did: a push out of a collider
+## or a guard moves a particle without giving it speed (Dynamic Bone's Verlet step turns the whole
+## push into velocity, so an arm swept through a twintail with no stiffness flung it over the head),
+## no particle moves faster than BOUND_SPEED beyond what it would staying put or carried rigidly with
+## its rest shape (lagging is free), every segment stays within BOUND_STIFFNESS's cone of its rest
+## direction, elasticity never overshoots on a long frame, and a particle that is not a number puts
+## its tree back on its rest shape. Calm motion is left as Dynamic Bone moves it.
+var bounded: bool = false
 
 var _parents: PackedInt32Array = PackedInt32Array()
 var _children: Array[PackedInt32Array] = []
@@ -452,6 +468,13 @@ var _local_v: PackedVector3Array = PackedVector3Array()
 var _rest_offset: PackedVector3Array = PackedVector3Array()
 var _rest_len: PackedFloat32Array = PackedFloat32Array()
 var _rest_origin: PackedVector3Array = PackedVector3Array()
+## `bounded`: each particle's rest place this step and as of the last step (or reset), and whether
+## that is known yet.
+var _rest_at: PackedVector3Array = PackedVector3Array()
+var _rest_was: PackedVector3Array = PackedVector3Array()
+var _rest_known: bool = false
+## `bounded`: the sum of every particle's place this frame, which is not a number when one is not.
+var _sum: Vector3 = Vector3.ZERO
 ## The freeze axis' normal at each particle's parent this step (with m_FreezeAxis only).
 var _freeze_normal: PackedVector3Array = PackedVector3Array()
 ## 1 where the particle's transform is turned towards its only child particle (not pinned).
@@ -713,6 +736,9 @@ func setup() -> void:
 	_rest_offset.resize(count)
 	_rest_len.resize(count)
 	_rest_origin.resize(count)
+	_rest_at.resize(count)
+	_rest_was.resize(count)
+	_rest_known = false
 	_freeze_normal.resize(count if _freeze != Freeze.NONE else 0)
 	_turns.resize(count)
 	for k in count:
@@ -832,10 +858,12 @@ func step(delta: float) -> void:
 	_stepped = true
 	var loop := 1
 	var time_var := 1.0
+	var seconds := delta
 	if _mode == Mode.DEFAULT:
 		if _rate > 0.0:
 			time_var = delta * _rate
 	elif _rate > 0.0:
+		seconds = 1.0 / _rate
 		var frame_time := 1.0 / _rate
 		_time += delta
 		loop = 0
@@ -846,15 +874,23 @@ func step(delta: float) -> void:
 				_time = 0.0
 				break
 	_guard_count = 0
+	_sum = Vector3.ZERO
 	if loop > 0:
 		if _guard != null:
 			_find_live_guards()
 		for i in loop:
-			_update(time_var, i, i == loop - 1)
+			_update(time_var, i, i == loop - 1, seconds)
+		if bounded:
+			# The rest places become the last step's; `_prepare` writes the next ones over the old.
+			var was := _rest_was
+			_rest_was = _rest_at
+			_rest_at = was
 	else:
 		if _guard != null:
 			_find_live_guards()
 		_skip()
+	if bounded and not _sum.is_finite():
+		_settle_lost()
 	if _fast:
 		_apply_fast()
 	else:
@@ -874,6 +910,7 @@ func reset() -> void:
 		_prev[k] = _pos[k]
 		_collide[k] = 0
 	_object_prev = _scene_world(owner_index).origin
+	_rest_known = false
 
 
 ## The body under the component jumped (a recentre, a teleport, a new size): each tree's particles
@@ -894,6 +931,7 @@ func carry() -> void:
 			_pos[k] = moved * _pos[k]
 			_prev[k] = moved * _prev[k]
 	_object_prev = _scene_world(owner_index).origin
+	_rest_known = false
 
 
 ## OnDisable: the transforms back in their rest pose.
@@ -933,13 +971,18 @@ func _prepare() -> void:
 		_rest[root] = world
 		_rest_origin[root] = world.origin
 		_rest_gravity[t] = (world.basis.orthonormalized() if _fast else _unity_rotation(_index[root])) * _local_gravity[t]
+	var bound := bounded
 	for k in _index.size():
 		var p0 := _parent[k]
 		if p0 < 0:
+			if bound:
+				_rest_at[k] = _rest_origin[k]
 			continue
 		var parent_rest := _rest[p0]
 		var offset := parent_rest.basis * _local_v[k]
 		_rest_offset[k] = offset
+		if bound:
+			_rest_at[k] = parent_rest.origin + offset
 		if _index[k] >= 0:
 			var at := parent_rest * _init_local[k]
 			_rest[k] = at
@@ -949,6 +992,9 @@ func _prepare() -> void:
 		if _freeze != Freeze.NONE:
 			var basis := parent_rest.basis
 			_freeze_normal[k] = (basis.x if _freeze == Freeze.X else (basis.y if _freeze == Freeze.Y else basis.z)).normalized()
+	if bound and not _rest_known:
+		_rest_known = true
+		_rest_was = _rest_at.duplicate()
 	if not shares_colliders:
 		for s in _slots:
 			_prepare_collider(s)
@@ -1037,7 +1083,7 @@ func _guard_core_near(i: int, k: int, p0: int, p: Vector3, rest_length: float) -
 ## UpdateParticles1 then UpdateParticles2, particle by particle: both read a particle and the
 ## parent before it, which is final by then. A collider is tried only when the particle reaches into
 ## its bounding sphere.
-func _update(time_var: float, loop_index: int, guarding: bool = false) -> void:
+func _update(time_var: float, loop_index: int, guarding: bool = false, seconds: float = 0.0) -> void:
 	var move := _object_move if loop_index == 0 else Vector3.ZERO
 	var fdir := _gravity.normalized()
 	var weight := _weight
@@ -1055,6 +1101,11 @@ func _update(time_var: float, loop_index: int, guarding: bool = false) -> void:
 	var guard_from := _guard_from
 	var guard_all := _guard_all
 	var guard_all_center := _guard.all_center if guards > 0 else Vector3.ZERO
+	var bound := bounded
+	var most_move := BOUND_SPEED * seconds
+	var most2 := most_move * most_move
+	var cone_share := (1.0 - BOUND_STIFFNESS) * 2.0
+	var elastic_most := 1.0 if bound else INF
 	for k in _index.size():
 		var p0 := _parent[k]
 		if p0 < 0:
@@ -1066,6 +1117,7 @@ func _update(time_var: float, loop_index: int, guarding: bool = false) -> void:
 			continue
 		var p := _pos[k]
 		var v := p - _prev[k]
+		var start := p
 		var rmove := move * _inert_of[k]
 		_prev[k] = p + rmove
 		var damping := _damp[k]
@@ -1079,7 +1131,7 @@ func _update(time_var: float, loop_index: int, guarding: bool = false) -> void:
 		var elasticity := _elast[k]
 		if stiffness > 0.0 or elasticity > 0.0:
 			var rest_pos := _rest_offset[k] + parent_pos
-			p += (rest_pos - p) * (elasticity * time_var)
+			p += (rest_pos - p) * minf(elasticity * time_var, elastic_most)
 			if stiffness > 0.0:
 				var d := rest_pos - p
 				var length := d.length()
@@ -1088,11 +1140,14 @@ func _update(time_var: float, loop_index: int, guarding: bool = false) -> void:
 					p += d * ((length - most) / length)
 		if has_slots:
 			var particle_radius := _rad[k] * _object_scale
+			var unpushed := p
 			for s in slots:
 				var reach := bound_radius[s] + particle_radius
 				if reach > 0.0 and (p - bound_center[s]).length_squared() < reach * reach and shapes.collide(s, p, particle_radius):
 					p = shapes.pushed
 					_collide[k] = 1
+			if bound:
+				_prev[k] += p - unpushed
 		if freezes:
 			var normal := _freeze_normal[k]
 			p -= normal * normal.dot(p - parent_pos)
@@ -1107,9 +1162,62 @@ func _update(time_var: float, loop_index: int, guarding: bool = false) -> void:
 					continue
 				var near := guard_near[i] + rest_length
 				if (p - guard_center[i]).length_squared() < near * near and _guard_core_near(i, k, p0, p, rest_length):
+					var unguarded := p
 					p = _guarded(i, k, p0, p, parent_pos, rest_length)
+					if bound:
+						_prev[k] += p - unguarded
 					break
+		if bound:
+			# Within BOUND_STIFFNESS's cone of the rest direction, then within `most_move` of the way
+			# from where it was to where the rest shape's motion alone carries it this step (lagging is
+			# free; nothing on a frame's later steps, as for the root), then at its length again. The
+			# step's velocity is what it moved, so that bounds the next step's too.
+			var bounded_moved := false
+			var off := _rest_offset[k] + parent_pos - p
+			var off2 := off.length_squared()
+			var cone := rest_length * cone_share
+			if off2 > cone * cone:
+				var off_length := sqrt(off2)
+				p += off * ((off_length - cone) / off_length)
+				bounded_moved = true
+			var step_move := p - start
+			# Within `most_move` of where it was is within `most_move` of the way.
+			if step_move.length_squared() > most2:
+				var carried := _rest_at[k] - _rest_was[k] if loop_index == 0 else Vector3.ZERO
+				var carried2 := carried.length_squared()
+				var within := start + (carried * clampf(step_move.dot(carried) / carried2, 0.0, 1.0) if carried2 > 0.0 else Vector3.ZERO)
+				var moved := p - within
+				var moved2 := moved.length_squared()
+				if moved2 > most2:
+					p = within + moved * (most_move / sqrt(moved2))
+					bounded_moved = true
+			if bounded_moved:
+				var d := p - parent_pos
+				var d_length := d.length()
+				if d_length > 0.0:
+					p = parent_pos + d * (rest_length / d_length)
+			_sum += p
 		_pos[k] = p
+
+
+## `bounded`, when `_sum` is not a number: a tree with a particle that is not a number (a transform
+## or a frame time that was not) starts again on its rest shape.
+func _settle_lost() -> void:
+	for t in _tree_start.size():
+		var first := _tree_start[t]
+		var last := _tree_start[t + 1] if t + 1 < _tree_start.size() else _index.size()
+		var lost := false
+		for k in range(first, last):
+			if not _pos[k].is_finite():
+				lost = true
+				break
+		if not lost:
+			continue
+		for k in range(first, last):
+			_pos[k] = _rest_at[k]
+			_prev[k] = _rest_at[k]
+			_collide[k] = 0
+		_rest_known = false
 
 
 ## SkipUpdateParticles: a frame between steps carries the particles with their object; a guarded
@@ -1127,6 +1235,9 @@ func _skip() -> void:
 		var parent_pos := _pos[p0]
 		var rest_length := _rest_len[k]
 		var stiffness := lerpf(1.0, _stiff[k], weight)
+		if bounded:
+			stiffness = maxf(stiffness, BOUND_STIFFNESS)
+			_rest_was[k] += _object_move
 		if stiffness > 0.0:
 			var d := _rest_offset[k] + parent_pos - p
 			var length := d.length()
@@ -1142,8 +1253,12 @@ func _skip() -> void:
 				continue
 			var near := _guard_near[i] + rest_length
 			if (p - _guard_center[i]).length_squared() < near * near and _guard_core_near(i, k, p0, p, rest_length):
+				var unguarded := p
 				p = _guarded(i, k, p0, p, parent_pos, rest_length)
+				if bounded:
+					_prev[k] += p - unguarded
 				break
+		_sum += p
 		_pos[k] = p
 
 
