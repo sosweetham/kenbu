@@ -867,8 +867,12 @@ Kenbu's own look; nothing is taken from any other game:
   Chroma strobe; a boost at a light event's own beat, a gradient of no length, the halo's ring-by-ring
   arcs (Dragons' 62); no frame waiting for Fatal's own lights or Collider's event boxes; 600 frames
   of 33321's densest second without allocating, with their cost; and no script error in the run.
-- `env_presets_test.gd`: environment presets: Kenbu's load cleanly within budget with their
-  previews and no kind shader reads depth or screen; a preset takes Eclipse's roles and gives them
+- `env_presets_test.gd`: environment presets: Kenbu's load cleanly within budget (30 draws,
+  120 000 triangles, 6 additive) with their previews and portals, are open, and no kind shader
+  reads depth or screen; a player's portal is kept far and still, hidden when nearer than 200 m,
+  doubled or of another kind, its drives left out; the portal's feed keeps its rates, flow, swirl
+  and colours and its material holds the sight line's caps, the outer one lowered under
+  reduce_flashing; a preset takes Eclipse's roles and gives them
   back; a platform's flags hide its holders; ring spins, zooms, laser speeds, light sides, the beat
   and the bands move it, reduce_flashing slower, calmly at idle; 600 frames in play allocate
   nothing; a player's preset is found, one in the runway, of an unknown format or missing a light
@@ -1071,8 +1075,8 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   Chroma map's environment commands (removal hides, the moon moves), a platform's hide flags, a
   video screen. While a preset stands, its holders answer for Moon, Fans, Halo, BladesLeft,
   BladesRight, Strips, ShardsLeft, ShardsRight and the preset-only Aurora, Spectrum, SmallRings,
-  Decor and Shell (a hall's walls, roof and floor: static and dark, the one part allowed to stand
-  in the view ahead); `scenery_parts()` lists them for a clearing map. Eclipse's own parts are hidden while it
+  Decor, Shell (a hall's walls, roof and floor: static and dark, allowed to stand in the view
+  ahead) and Portal (the lit disc at the lanes' end, below); `scenery_parts()` lists them for a clearing map. Eclipse's own parts are hidden while it
   stands, except those it keeps (`keep`: `moon`, `aurora`, `motes`). The stand, runway, mirror,
   cinema screen, platforms, Vivify and spectator layers are untouched; a Chroma map's moon scale is
   measured against the preset's `focal_size`.
@@ -1083,8 +1087,12 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   and allocates nothing. Materials are drawn by kind (`kinds/`, all unshaded, none reading depth
   or screen textures, so they run on GLES and in the headset's passes): `body` dark machinery with
   a rim and a spill of its light, `light` a lamp, `glow` an additive billboard, `beam` additive
-  crossed quads fading along their length, `panel` a lit front and a dark back. Distant vertices
-  are pulled inside the far plane (`far`).
+  crossed quads fading along their length, `panel` a lit front and a dark back, `portal` the
+  portal's disc (below). A `light` material with `flow` (0 to 1) runs bands along its strips, one
+  a bar locked to the song's beat (`flow_duty` their share lit); a `body` material with
+  `portal_glow` takes the portal's light on the faces turned to it (`glow_from`, falling off over
+  1.8 portal radii). Distant vertices are pulled inside the far plane (`far`); everything Kenbu's
+  presets draw lies within 450 m of the eye, inside the sky's dome.
 - Signals (`signals.gd`, filled by `world.gd` each frame). Light colours per type, per light ID
   when the map plays IDs, crossed with the idle look in the menus; ring spins (8) and spacing (9)
   and laser speeds (12, 13) through a `game/env/chroma_motion.gd` fed with the map's events (Kenbu's
@@ -1104,7 +1112,10 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   it hides the Shell nodes named `FarWall*`), `atmosphere` (`background`, `zenith`, `haze`, `fog`
   [begin, end], `floor_line`, `floor_base`, `floor` (false takes Kenbu's floor away, for space),
   `floor_react` (0 to 1, how much the floor ripples and pulses with the show; Eclipse's is 1),
-  `clear_cone` (default true: the sky's veil and pulse and the motes leave the view ahead clear)),
+  `clear_cone` (default true: the sky's veil and pulse and the motes leave the view ahead clear;
+  the sky then wears `sky_lane.gdshader`, Eclipse keeping its own `sky.gdshader` untouched)),
+  `portal` (`{style` 0 to 3, `light: {core, rim}` the light types its interior and rim follow,
+  `flow: bar|beat`, `swirl` degrees a second up to 4`}`),
   `attachments` (fixings for tools and tests, below), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
   ...}`) and `parts`: rows of `{nodes` (a name pattern, or a path pattern with `/`), `part`
   (`"A"` or `"Left|Right"`, split by side), `rings`, `per_ring`, `light: {type` (one type or
@@ -1112,7 +1123,34 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   to 4, 6 and 7 must each be shown somewhere.
 - Coordinates: glTF metres, -Z ahead, the player's feet at the origin, the ground 10 m below.
   Limits: 32 MiB a folder, 2000 nodes, 200 000 triangles, 48 draws, 4096 elements, 64 parts and
-  materials. A preset over them, or with an unknown format, is refused with the reason.
+  materials. A preset over them, or with an unknown format, is refused with the reason. Kenbu's
+  own keep to 30 draws, 120 000 triangles and 6 additive draws (the tests hold them to it).
+- Portal (`kinds/portal.gdshader`, `gltf_preset.gd` `_feed_portal`). At the lanes' end a lit disc
+  the notes seem to come out of: the one exception to the sight line. Only the portal-kind surfaces
+  of one part row in the Portal holder may stand in the view, every point at least 200 m deep
+  (notes appear within about 40 m), in at most 2 draws of 4096 triangles; they stand still (any
+  drives are left out with a warning), and a second portal row, a nearer disc or another kind
+  there is hidden like any intrusion, the warning saying why. The shader works in the eye's angles
+  and holds its light, in linear units before the linear tonemap (glow starts at 1.0), under caps
+  set from `sight_line.gd`: where notes appear (8° either side, 5° up, 9° down) at most 0.030 and
+  a quarter of the darker note colour's luminance, half saturated; elsewhere in the promised view
+  0.050, rising to 0.080 at the guard's edge and, 3° past it, to 0.60 (0.35 with reduce_flashing)
+  for the rim. Inside the view no pattern finer than 4°, none moving faster than 4°/s or above a
+  quarter of the level, radial streaks gone within 7° of the axis, brightness changing by at most
+  0.04 a second; a dither breaks banding. Styles: 0 a throat of light (Foundry), 1 a nebula's
+  spiral arms (Orrery), 2 curtains of a veil (Nave), 3 streaks streaming past outside the view
+  (Transit). The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
+  with reduce_flashing), the colours round the colour wheel the short way (never through grey) over
+  0.6 s, a rim flash when the rim light rises, the flow (one band a bar, the period doubling until
+  at most one a second, locked to the beat) and the swirl (with the mids, at most 4°/s, 2 with
+  reduce_flashing); calm in the menus. `tools/env_shot.gd --portal-meter` measures it on screen.
+- Openness (`tools/env_presets.gd` `openness`, Kenbu's own only). Every preset feels vast, by rays
+  from the eye every 5°, all round and from 10° under the horizon to 85° up: nothing within 25 m
+  (O1); overhead nothing within 60 m and at least half the rays open past 150 m (O2); around, a
+  median distance of at least 120 m (O3); ahead, a quarter of the rays open past 300 m (O4). Nothing
+  but the stand and runway stands within 25 m across the ground from 6 m under the feet to 60 m up. Structures stand 80 to 400 m
+  off, decks fall away into a chasm down the lanes (`floor: false`), and the portal shows whole
+  over it.
 - Sight line (`sight_line.gd`). The view down the lanes stays clear: nothing but the floor, the
   runway and stand, the sky and a preset's dark static Shell may stand within 18° either side of
   straight ahead, 14° up and 12° down from the eye (1.7 m up), out to the far plane. A frame may
@@ -1136,21 +1174,25 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   tests force every drive to 0, ¼, ½, ¾ and 1 of its travel (`drives.gd` `force`) and require each
   point to stay in its box. The game does not read them.
 - Kenbu's four are original designs, authored reproducibly by `tools/env_presets.gd` (meshes from
-  `tools/env_builder.gd`; it checks each one's sight line and fixings and writes nothing on a
-  problem): Foundry (an enclosed iron hall: presses on the walls slamming their rams on the beat,
-  flywheels turning on ring spins, crane bridges running on zooms with trolleys and work lights on
-  the lasers, furnace doors rising with the light, a steam engine and governor, gauges with the
-  bands; the dark far wall and its door ahead), Loom (a weaving shed under a sawtooth roof: rows of
-  looms with heddles, battens and shuttles on the beat, glazing louvres flipping with the lights and
-  shafts of light through them on the lasers, line-shaft pulleys on ring spins, creel bobbins with
-  the bands), Orrery (an open observatory terrace: planets on telescoping arms circling a column
-  behind the player on ring events, telescopes slewing with the lasers and beaming into the sky, a
-  dial of rods rising with the bands, a graduated meridian circle framing the view far ahead) and
-  Berth (a station pier in orbit: robot arms welding a freighter alongside with the left lasers, a
-  solar wing tilting its panels with the bands, a docking collar framing the view that turns on
-  ring spins with clamps reaching out on zooms, the spine and a habitat wheel overhead, a planet
-  below). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
-  promised view on the eye shots, `--extremes` forces every drive to both ends);
+  `tools/env_builder.gd`; it checks each one's sight line, portal, fixings, reach and openness and
+  writes nothing on a problem). Each stands the player on a pier over a chasm, with a machine at
+  the lanes' end framing its own portal: Foundry (a roofless iron hall over an abyss: towers of
+  hammers slamming on the beat with gears turning on ring spins, flues rising with the bands, crane
+  bridges with trolleys on the lasers, a flywheel and governor behind, a river of iron far below;
+  the Furnace Gate's refractory lip and three machined collars receding into a throat of light, its
+  rams pressing on the beat), Orrery (deep space: five planets on lattice arms wheeling round the
+  sun's armillary cage overhead, ten masts on a 680 m hoop below with lanterns, rings and lasers,
+  band bars on the hoop, two astrolabe wheels; the Armillary Aperture's three graduated rings in
+  gimbals, rolling on ring spins and tipping on zooms, round a nebula), Nave (a cyber cathedral
+  over still water: a pointed rib vault 330 m high with light flowing along its ribs, an organ's
+  pipes rising with the bands and its bellows pumping on the beat, searchlights crossing the vault,
+  tracery wheels and hanging coronas on ring spins, the west rose behind; the Rose Iris's 24 glass
+  petals flipping in waves in tracery past the chancel arch) and Transit (a skyport over a night
+  city: shuttles running the maglev viaducts, signal gantries overhead with lamps, rings and
+  lasers, the city's towers rising with the bands; the Launch Ring's coils round a stream of
+  light). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
+  promised view on the eye shots, `--extremes` forces every drive to both ends, `--wide` looks from
+  far off to judge their scale, `--portal-meter` measures the light in the view);
   `SHOT_ENVIRONMENT` picks one in `game_shot`, `vr_shot`, `platforms_shot` and `chroma_shot`.
 
 ## Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`)

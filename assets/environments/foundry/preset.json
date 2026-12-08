@@ -1,608 +1,1252 @@
 {
-  "about": "A forge hall: presses slam on the beat, cranes ride the ring zooms, furnaces open on the back lights.",
+  "about": "A forge megastructure: towers' hammers land on the beat along a chasm of molten iron to the Crucible Gate.",
   "atmosphere": {
-    "background": "#090605",
+    "background": "#120a08",
     "clear_cone": true,
-    "floor_base": "#0b0706",
-    "floor_line": "#2a1a10",
-    "floor_react": 0.0,
+    "floor": false,
     "fog": [
-      60.0,
-      260.0
+      80.0,
+      650.0
     ],
-    "haze": "#1d130d",
-    "zenith": "#050302"
+    "haze": "#21150f",
+    "zenith": "#040203"
   },
   "attachments": [
     {
       "box": [
-        -1.1,
-        17.0,
-        -1.1,
-        2.2,
-        14.6,
-        2.2
+        -93.3,
+        20.0,
+        -80.3,
+        2.6,
+        26.0,
+        2.6
       ],
-      "in": "Press_L1",
-      "node": "Ram_L1",
+      "in": "Hall",
+      "node": "Hammer_L80",
       "point": [
         0.0,
-        30.8,
+        33.7,
         0.0
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        -3.24,
-        0.8,
-        21.0,
-        0.6
+        -93.5,
+        -4.1,
+        -85.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_L1",
-      "node": "Ram_L1",
+      "in": "Hall",
+      "node": "Hammer_L80",
       "point": [
         0.0,
-        14.6,
-        -2.94
+        3.0,
+        -4.6
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        2.64,
-        0.8,
-        21.0,
-        0.6
+        -93.5,
+        -4.1,
+        -85.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_L1",
-      "node": "Ram_L1",
+      "in": "Hall",
+      "node": "Hammer_L80",
       "point": [
         0.0,
-        14.6,
-        2.94
+        3.0,
+        4.6
       ]
     },
     {
       "box": [
-        -1.1,
-        17.0,
-        -1.1,
-        2.2,
-        14.6,
-        2.2
+        90.7,
+        20.0,
+        -80.3,
+        2.6,
+        26.0,
+        2.6
       ],
-      "in": "Press_L2",
-      "node": "Ram_L2",
+      "in": "Hall",
+      "node": "Hammer_R80",
       "point": [
         0.0,
-        30.8,
+        33.7,
         0.0
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        -3.24,
-        0.8,
-        21.0,
-        0.6
+        90.5,
+        -4.1,
+        -85.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_L2",
-      "node": "Ram_L2",
+      "in": "Hall",
+      "node": "Hammer_R80",
       "point": [
         0.0,
-        14.6,
-        -2.94
+        3.0,
+        -4.6
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        2.64,
-        0.8,
-        21.0,
-        0.6
+        90.5,
+        -4.1,
+        -85.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_L2",
-      "node": "Ram_L2",
+      "in": "Hall",
+      "node": "Hammer_R80",
       "point": [
         0.0,
-        14.6,
-        2.94
+        3.0,
+        4.6
       ]
     },
     {
       "box": [
-        -1.1,
-        17.0,
-        -1.1,
-        2.2,
-        14.6,
-        2.2
+        -141.3,
+        20.0,
+        -160.3,
+        2.6,
+        26.0,
+        2.6
       ],
-      "in": "Press_L3",
-      "node": "Ram_L3",
+      "in": "Hall",
+      "node": "Hammer_L160",
       "point": [
         0.0,
-        30.8,
+        33.7,
         0.0
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        -3.24,
-        0.8,
-        21.0,
-        0.6
+        -141.5,
+        -4.1,
+        -165.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_L3",
-      "node": "Ram_L3",
+      "in": "Hall",
+      "node": "Hammer_L160",
       "point": [
         0.0,
-        14.6,
-        -2.94
+        3.0,
+        -4.6
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        2.64,
-        0.8,
-        21.0,
-        0.6
+        -141.5,
+        -4.1,
+        -165.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_L3",
-      "node": "Ram_L3",
+      "in": "Hall",
+      "node": "Hammer_L160",
       "point": [
         0.0,
-        14.6,
-        2.94
+        3.0,
+        4.6
       ]
     },
     {
       "box": [
-        -1.1,
-        17.0,
-        -1.1,
-        2.2,
-        14.6,
-        2.2
+        138.7,
+        20.0,
+        -160.3,
+        2.6,
+        26.0,
+        2.6
       ],
-      "in": "Press_R1",
-      "node": "Ram_R1",
+      "in": "Hall",
+      "node": "Hammer_R160",
       "point": [
         0.0,
-        30.8,
+        33.7,
         0.0
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        -3.24,
-        0.8,
-        21.0,
-        0.6
+        138.5,
+        -4.1,
+        -165.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_R1",
-      "node": "Ram_R1",
+      "in": "Hall",
+      "node": "Hammer_R160",
       "point": [
         0.0,
-        14.6,
-        -2.94
+        3.0,
+        -4.6
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        2.64,
-        0.8,
-        21.0,
-        0.6
+        138.5,
+        -4.1,
+        -165.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_R1",
-      "node": "Ram_R1",
+      "in": "Hall",
+      "node": "Hammer_R160",
       "point": [
         0.0,
-        14.6,
-        2.94
+        3.0,
+        4.6
       ]
     },
     {
       "box": [
-        -1.1,
-        17.0,
-        -1.1,
-        2.2,
-        14.6,
-        2.2
+        -189.3,
+        20.0,
+        -240.3,
+        2.6,
+        26.0,
+        2.6
       ],
-      "in": "Press_R2",
-      "node": "Ram_R2",
+      "in": "Hall",
+      "node": "Hammer_L240",
       "point": [
         0.0,
-        30.8,
+        33.7,
         0.0
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        -3.24,
-        0.8,
-        21.0,
-        0.6
+        -189.5,
+        -4.1,
+        -245.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_R2",
-      "node": "Ram_R2",
+      "in": "Hall",
+      "node": "Hammer_L240",
       "point": [
         0.0,
-        14.6,
-        -2.94
+        3.0,
+        -4.6
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        2.64,
-        0.8,
-        21.0,
-        0.6
+        -189.5,
+        -4.1,
+        -245.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_R2",
-      "node": "Ram_R2",
+      "in": "Hall",
+      "node": "Hammer_L240",
       "point": [
         0.0,
-        14.6,
-        2.94
+        3.0,
+        4.6
       ]
     },
     {
       "box": [
-        -1.1,
-        17.0,
-        -1.1,
-        2.2,
-        14.6,
-        2.2
+        186.7,
+        20.0,
+        -240.3,
+        2.6,
+        26.0,
+        2.6
       ],
-      "in": "Press_R3",
-      "node": "Ram_R3",
+      "in": "Hall",
+      "node": "Hammer_R240",
       "point": [
         0.0,
-        30.8,
+        33.7,
         0.0
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        -3.24,
-        0.8,
-        21.0,
-        0.6
+        186.5,
+        -4.1,
+        -245.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_R3",
-      "node": "Ram_R3",
+      "in": "Hall",
+      "node": "Hammer_R240",
       "point": [
         0.0,
-        14.6,
-        -2.94
+        3.0,
+        -4.6
       ]
     },
     {
       "box": [
-        -0.4,
-        3.5,
-        2.64,
-        0.8,
-        21.0,
-        0.6
+        186.5,
+        -4.1,
+        -245.0,
+        3.0,
+        24.6,
+        12.0
       ],
-      "in": "Press_R3",
-      "node": "Ram_R3",
+      "in": "Hall",
+      "node": "Hammer_R240",
       "point": [
         0.0,
-        14.6,
-        2.94
+        3.0,
+        4.6
       ]
     },
     {
       "box": [
-        -1.4,
-        1.7,
-        -0.5,
-        1.0,
-        8.3,
-        1.0
-      ],
-      "in": "Furnace_L1",
-      "node": "Door_L1",
-      "point": [
-        -0.9,
+        -256.5,
+        24.0,
+        167.5,
         5.0,
-        0.0
-      ]
-    },
-    {
-      "box": [
-        -1.4,
-        1.7,
-        -0.5,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L00",
+      "point": [
+        0.0,
         1.0,
-        8.3,
-        1.0
-      ],
-      "in": "Furnace_L2",
-      "node": "Door_L2",
-      "point": [
-        -0.9,
-        5.0,
         0.0
       ]
     },
     {
       "box": [
-        -1.4,
-        1.7,
-        -0.5,
+        -256.5,
+        24.0,
+        148.63,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L01",
+      "point": [
+        0.0,
         1.0,
-        8.3,
-        1.0
-      ],
-      "in": "Furnace_R1",
-      "node": "Door_R1",
-      "point": [
-        -0.9,
-        5.0,
         0.0
       ]
     },
     {
       "box": [
-        -1.4,
-        1.7,
-        -0.5,
+        -256.5,
+        24.0,
+        129.761,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L02",
+      "point": [
+        0.0,
         1.0,
-        8.3,
-        1.0
-      ],
-      "in": "Furnace_R2",
-      "node": "Door_R2",
-      "point": [
-        -0.9,
-        5.0,
         0.0
       ]
     },
     {
       "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
+        -256.5,
+        24.0,
+        110.891,
+        5.0,
+        56.0,
+        5.0
       ],
-      "in": "Bridge_1",
-      "node": "Trolley_L1",
+      "in": "Hall",
+      "node": "Flue_L03",
       "point": [
-        -1.5,
-        23.2,
-        1.4
+        0.0,
+        1.0,
+        0.0
       ]
     },
     {
       "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
+        -256.5,
+        24.0,
+        92.022,
+        5.0,
+        56.0,
+        5.0
       ],
-      "in": "Bridge_1",
-      "node": "Trolley_L1",
+      "in": "Hall",
+      "node": "Flue_L04",
       "point": [
-        1.5,
-        23.2,
-        1.4
+        0.0,
+        1.0,
+        0.0
       ]
     },
     {
       "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
+        -256.5,
+        24.0,
+        73.152,
+        5.0,
+        56.0,
+        5.0
       ],
-      "in": "Bridge_1",
-      "node": "Trolley_R1",
+      "in": "Hall",
+      "node": "Flue_L05",
       "point": [
-        -1.5,
-        23.2,
-        1.4
+        0.0,
+        1.0,
+        0.0
       ]
     },
     {
       "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
+        -256.5,
+        24.0,
+        54.283,
+        5.0,
+        56.0,
+        5.0
       ],
-      "in": "Bridge_1",
-      "node": "Trolley_R1",
+      "in": "Hall",
+      "node": "Flue_L06",
       "point": [
-        1.5,
-        23.2,
-        1.4
+        0.0,
+        1.0,
+        0.0
       ]
     },
     {
       "box": [
-        28.2,
-        19.9,
-        -46.0,
-        0.4,
-        0.5,
-        70.0
+        -256.5,
+        24.0,
+        35.413,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L07",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        16.543,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L08",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -2.326,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L09",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -21.196,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L10",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -40.065,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L11",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -58.935,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L12",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -77.804,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L13",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -96.674,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L14",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -115.543,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L15",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -134.413,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L16",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -153.283,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L17",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -172.152,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L18",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -191.022,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L19",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -209.891,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L20",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -228.761,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L21",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -247.63,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L22",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -256.5,
+        24.0,
+        -266.5,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_L23",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        167.5,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R00",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        148.63,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R01",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        129.761,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R02",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        110.891,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R03",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        92.022,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R04",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        73.152,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R05",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        54.283,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R06",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        35.413,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R07",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        16.543,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R08",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -2.326,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R09",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -21.196,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R10",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -40.065,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R11",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -58.935,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R12",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -77.804,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R13",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -96.674,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R14",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -115.543,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R15",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -134.413,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R16",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -153.283,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R17",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -172.152,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R18",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -191.022,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R19",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -209.891,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R20",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -228.761,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R21",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -247.63,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R22",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        251.5,
+        24.0,
+        -266.5,
+        5.0,
+        56.0,
+        5.0
+      ],
+      "in": "Hall",
+      "node": "Flue_R23",
+      "point": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        265.0,
+        189.0,
+        -284.0,
+        6.0,
+        4.0,
+        474.0
       ],
       "in": "Hall",
       "node": "Bridge_1",
       "point": [
-        28.4,
-        20.2,
-        -2.2
+        268.0,
+        191.0,
+        0.0
       ]
     },
     {
       "box": [
-        28.2,
-        19.9,
-        -46.0,
-        0.4,
-        0.5,
-        70.0
+        -268.0,
+        205.0,
+        -5.0,
+        536.0,
+        2.0,
+        10.0
       ],
-      "in": "Hall",
-      "node": "Bridge_1",
+      "in": "Bridge_1",
+      "node": "Trolley1_L",
       "point": [
-        28.4,
-        20.2,
-        2.2
+        0.0,
+        206.0,
+        0.0
       ]
     },
     {
       "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
+        -268.0,
+        205.0,
+        -5.0,
+        536.0,
+        2.0,
+        10.0
       ],
-      "in": "Bridge_2",
-      "node": "Trolley_L2",
+      "in": "Bridge_1",
+      "node": "Trolley1_R",
       "point": [
-        -1.5,
-        23.2,
-        1.4
+        0.0,
+        206.0,
+        0.0
       ]
     },
     {
       "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
-      ],
-      "in": "Bridge_2",
-      "node": "Trolley_L2",
-      "point": [
-        1.5,
-        23.2,
-        1.4
-      ]
-    },
-    {
-      "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
-      ],
-      "in": "Bridge_2",
-      "node": "Trolley_R2",
-      "point": [
-        -1.5,
-        23.2,
-        1.4
-      ]
-    },
-    {
-      "box": [
-        -27.4,
-        22.9,
-        -1.8,
-        54.8,
-        0.6,
-        3.6
-      ],
-      "in": "Bridge_2",
-      "node": "Trolley_R2",
-      "point": [
-        1.5,
-        23.2,
-        1.4
-      ]
-    },
-    {
-      "box": [
-        28.2,
-        19.9,
-        -46.0,
-        0.4,
-        0.5,
-        70.0
+        265.0,
+        189.0,
+        -284.0,
+        6.0,
+        4.0,
+        474.0
       ],
       "in": "Hall",
       "node": "Bridge_2",
       "point": [
-        28.4,
-        20.2,
-        -2.2
+        268.0,
+        191.0,
+        0.0
       ]
     },
     {
       "box": [
-        28.2,
-        19.9,
-        -46.0,
-        0.4,
-        0.5,
-        70.0
+        -268.0,
+        205.0,
+        -5.0,
+        536.0,
+        2.0,
+        10.0
+      ],
+      "in": "Bridge_2",
+      "node": "Trolley2_L",
+      "point": [
+        0.0,
+        206.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -268.0,
+        205.0,
+        -5.0,
+        536.0,
+        2.0,
+        10.0
+      ],
+      "in": "Bridge_2",
+      "node": "Trolley2_R",
+      "point": [
+        0.0,
+        206.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        35.0,
+        21.0,
+        139.0,
+        2.0,
+        2.0,
+        2.0
       ],
       "in": "Hall",
-      "node": "Bridge_2",
-      "point": [
-        28.4,
-        20.2,
-        2.2
-      ]
-    },
-    {
-      "box": [
-        -0.3,
-        4.9,
-        -0.45,
-        0.6,
-        0.6,
-        0.9
-      ],
-      "in": "Governor",
-      "node": "Flyball_1",
+      "node": "Governor",
       "point": [
         0.0,
         0.0,
@@ -611,77 +1255,201 @@
     },
     {
       "box": [
-        -0.3,
-        4.9,
-        -0.45,
-        0.6,
-        0.6,
-        0.9
+        234.057,
+        -2.0,
+        54.0,
+        30.0,
+        4.0,
+        4.0
       ],
-      "in": "Governor",
-      "node": "Flyball_2",
+      "in": "GateFrame",
+      "node": "Shoe_0",
       "point": [
         0.0,
+        29.7,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        116.029,
+        202.432,
+        54.0,
+        17.0,
+        26.517,
+        4.0
+      ],
+      "in": "GateFrame",
+      "node": "Shoe_1",
+      "point": [
         0.0,
+        29.7,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -133.029,
+        202.432,
+        54.0,
+        17.0,
+        26.517,
+        4.0
+      ],
+      "in": "GateFrame",
+      "node": "Shoe_2",
+      "point": [
+        0.0,
+        29.7,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -264.057,
+        -2.0,
+        54.0,
+        30.0,
+        4.0,
+        4.0
+      ],
+      "in": "GateFrame",
+      "node": "Shoe_3",
+      "point": [
+        0.0,
+        29.7,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -133.029,
+        -228.948,
+        54.0,
+        17.0,
+        26.517,
+        4.0
+      ],
+      "in": "GateFrame",
+      "node": "Shoe_4",
+      "point": [
+        0.0,
+        29.7,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        116.029,
+        -228.948,
+        54.0,
+        17.0,
+        26.517,
+        4.0
+      ],
+      "in": "GateFrame",
+      "node": "Shoe_5",
+      "point": [
+        0.0,
+        29.7,
         0.0
       ]
     }
   ],
   "author": "Kenbu",
-  "far_wall": 72.0,
-  "focal_size": 20.0,
+  "focal_size": 90.0,
   "format": 1,
-  "keep": [],
+  "keep": [
+    "aurora"
+  ],
   "materials": {
-    "Bloom": {
-      "gain": 0.35,
-      "kind": "glow"
-    },
-    "Brick": {
+    "Deck": {
       "kind": "body",
-      "rim": 0.25,
-      "rim_color": "#4a2a18",
-      "spill": 0.0,
-      "tone": "#2c1f18"
+      "portal_glow": 0.6,
+      "rim": 0.08,
+      "rim_color": "#3a2418",
+      "spill": 0.02,
+      "tone": "#0d0a09"
     },
-    "Fire": {
-      "gain": 2.2,
+    "Edge": {
+      "fog_end": 900.0,
+      "gain": 1.4,
       "kind": "light",
-      "rest": "#1c0703"
+      "rest": "#2a1006"
+    },
+    "Gate": {
+      "kind": "body",
+      "portal_glow": 1.0,
+      "rim": 0.55,
+      "rim_color": "#e09050",
+      "spill": 0.2,
+      "tone": "#241b16"
     },
     "Glass": {
-      "gain": 0.75,
-      "kind": "light",
-      "rest": "#0b0c11"
-    },
-    "Hot": {
-      "gain": 1.9,
-      "kind": "light",
-      "rest": "#1a0904"
-    },
-    "Iron": {
       "kind": "body",
-      "rim": 0.45,
-      "rim_color": "#8a4a22",
-      "spill": 0.025,
-      "tone": "#2f2822"
+      "rim": 0.7,
+      "rim_color": "#e09060",
+      "spill": 0.3,
+      "tone": "#141012"
+    },
+    "Haze": {
+      "billboard": 0.0,
+      "fog_end": 900.0,
+      "gain": 0.22,
+      "kind": "glow"
     },
     "Lamp": {
+      "fog_end": 650.0,
       "gain": 1.6,
       "kind": "light",
-      "rest": "#120c08"
+      "rest": "#120906"
+    },
+    "Molten": {
+      "flow": 0.3,
+      "flow_duty": 0.6,
+      "fog_end": 900.0,
+      "gain": 0.7,
+      "kind": "light",
+      "rest": "#2a0e04"
+    },
+    "Neon": {
+      "flow": 0.75,
+      "flow_duty": 0.4,
+      "fog_end": 700.0,
+      "gain": 2.4,
+      "kind": "light",
+      "rest": "#140a06"
+    },
+    "Plate": {
+      "kind": "body",
+      "portal_glow": 0.4,
+      "rim": 0.3,
+      "rim_color": "#6a4430",
+      "spill": 0.05,
+      "tone": "#17120f"
+    },
+    "PortalGlow": {
+      "kind": "portal"
     },
     "Ray": {
-      "gain": 0.32,
+      "fog_end": 600.0,
+      "gain": 0.35,
       "kind": "beam",
-      "taper": 1.3
+      "taper": 1.2
     },
-    "Wall": {
+    "Refractory": {
+      "fog_end": 900.0,
+      "gain": 1.6,
+      "kind": "light",
+      "rest": "#3a1606"
+    },
+    "Trim": {
       "kind": "body",
-      "rim": 0.18,
-      "rim_color": "#2e1d12",
-      "spill": 0.0,
-      "tone": "#17120f"
+      "portal_glow": 0.5,
+      "rim": 0.5,
+      "rim_color": "#b07040",
+      "spill": 0.14,
+      "tone": "#2b231e"
     }
   },
   "name": "Foundry",
@@ -691,77 +1459,28 @@
       "part": "Shell"
     },
     {
-      "nodes": "FarWall",
-      "part": "Shell"
+      "nodes": "Throat",
+      "part": "Portal"
     },
     {
-      "light": {
-        "order": "near",
-        "type": [
-          10,
-          11
-        ]
-      },
-      "nodes": "Window_*",
-      "part": "Aurora"
+      "nodes": "GateFrame",
+      "part": "Decor"
     },
     {
-      "light": {
-        "order": "near",
-        "type": [
-          10,
-          11
-        ]
-      },
-      "nodes": "Skylight_*",
-      "part": "Aurora"
-    },
-    {
-      "drives": [
-        {
-          "channel": "light",
-          "range": [
-            0.55,
-            1.15
-          ],
-          "shape": "sin",
-          "source": "bar_phase",
-          "spread": 0.09
-        }
-      ],
-      "light": {
-        "order": "near",
-        "type": 4
-      },
-      "nodes": "TrussLamp_*",
-      "part": "Strips"
-    },
-    {
-      "light": {
-        "order": "near",
-        "type": 4
-      },
-      "nodes": "WallLamp_*",
-      "part": "Strips"
-    },
-    {
-      "drives": [
-        {
-          "channel": "light",
-          "range": [
-            0.35,
-            1.0
-          ],
-          "source": "bass",
-          "spring": 0.1
-        }
-      ],
       "light": {
         "ids": "group",
         "type": 4
       },
-      "nodes": "Channel_*",
+      "nodes": "Lines",
       "part": "Strips"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 0
+      },
+      "nodes": "Furnaces",
+      "part": "Fans"
     },
     {
       "drives": [
@@ -769,21 +1488,26 @@
           "channel": "light",
           "flash": true,
           "range": [
-            1.6,
-            0.55
+            0.85,
+            1.0
           ],
-          "source": "beat_slam"
+          "source": "bass"
         }
       ],
       "light": {
-        "order": "near",
-        "type": [
-          6,
-          7
-        ]
+        "ids": "group",
+        "type": 4
       },
-      "nodes": "Press_*",
-      "part": "ShardsLeft|ShardsRight"
+      "nodes": "River",
+      "part": "Strips"
+    },
+    {
+      "light": {
+        "order": "near",
+        "type": 4
+      },
+      "nodes": "Bridge_*",
+      "part": "Strips"
     },
     {
       "drives": [
@@ -793,26 +1517,49 @@
             1,
             0
           ],
+          "bar_accent": 1.0,
           "channel": "translate",
           "idle": {
-            "gain": 0.25,
+            "gain": 0.125,
             "range": [
-              -0.6,
-              0.0
+              12.0,
+              13.0
             ],
             "shape": "sin",
             "source": "clock",
-            "spread": 0.13
+            "spread": 0.08
           },
           "range": [
-            -7.1,
-            0.0
+            0.6,
+            14.0
           ],
-          "shape": "abs",
-          "source": "beat_slam"
+          "source": "beat_slam",
+          "spread": 0.0
         }
       ],
-      "nodes": "Ram_*",
+      "nodes": "Hammer_*",
+      "part": "Decor"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "range": [
+            0.9,
+            1.1
+          ],
+          "source": "treble"
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Billet_*",
       "part": "ShardsLeft|ShardsRight"
     },
     {
@@ -824,188 +1571,86 @@
             0
           ],
           "channel": "rotate",
+          "gain": 0.6,
           "idle": {
-            "gain": 5.0,
+            "gain": 3.0,
             "ratio": "alternate",
             "source": "clock"
           },
-          "max_rate": 60.0,
+          "max_rate": 30.0,
           "ratio": "alternate",
           "source": "ring:spin",
-          "spring": 0.25
+          "spring": 0.5
         }
       ],
-      "light": {
-        "order": "near",
-        "type": 1
-      },
-      "nodes": "Wheel_*",
-      "part": "Halo",
+      "nodes": "Gear_*",
+      "part": "SmallRings",
       "rings": true
     },
     {
       "drives": [
         {
           "axis": [
+            1,
             0,
-            0,
-            1
+            0
           ],
-          "channel": "translate",
-          "clamp": true,
-          "gain": 2.0,
+          "channel": "rotate",
+          "gain": -1.8,
           "idle": {
-            "gain": 0.02,
-            "range": [
-              0.0,
-              -4.0
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.5
+            "gain": -9.0,
+            "ratio": "alternate",
+            "source": "clock"
           },
-          "range": [
-            0.0,
-            -14.0
-          ],
-          "source": "ring:zoom",
-          "spring": 0.6
+          "max_rate": 90.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.5
         }
       ],
-      "nodes": "Bridge_*",
-      "part": "Halo"
+      "nodes": "Pinion_*",
+      "part": "SmallRings",
+      "rings": true
     },
     {
       "drives": [
-        {
-          "axis": [
-            0,
-            0,
-            -1.0
-          ],
-          "channel": "translate",
-          "clamp": true,
-          "gain": 2.0,
-          "idle": {
-            "gain": 0.02,
-            "range": [
-              0.0,
-              -4.0
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.5
-          },
-          "range": [
-            0.0,
-            -14.0
-          ],
-          "source": "ring:zoom",
-          "spring": 0.6
-        },
         {
           "axis": [
             1,
             0,
             0
           ],
-          "channel": "translate",
+          "channel": "rotate",
           "gain": 0.0028,
           "idle": {
             "gain": 0.03,
             "range": [
-              -2.0,
-              2.0
+              -12.0,
+              12.0
             ],
             "shape": "sin",
             "source": "clock",
-            "spread": 0.3
+            "spread": 0.21
           },
+          "max_rate": 45.0,
           "range": [
-            -5.5,
-            5.0
+            -20.0,
+            20.0
           ],
           "shape": "sin",
           "source": "laser",
-          "spring": 0.2
+          "spring": 0.25
         }
       ],
       "light": {
         "order": "near",
-        "type": 2
+        "type": [
+          2,
+          3
+        ]
       },
-      "nodes": "Trolley_L*",
-      "part": "BladesLeft"
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
-            0,
-            1.0
-          ],
-          "channel": "translate",
-          "clamp": true,
-          "gain": 2.0,
-          "idle": {
-            "gain": 0.02,
-            "range": [
-              0.0,
-              -4.0
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.5
-          },
-          "range": [
-            0.0,
-            -14.0
-          ],
-          "source": "ring:zoom",
-          "spring": 0.6
-        },
-        {
-          "axis": [
-            1,
-            0,
-            0
-          ],
-          "channel": "translate",
-          "gain": 0.0028,
-          "idle": {
-            "gain": 0.03,
-            "range": [
-              -2.0,
-              2.0
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.3
-          },
-          "range": [
-            -5.5,
-            5.0
-          ],
-          "shape": "sin",
-          "source": "laser",
-          "spring": 0.2
-        }
-      ],
-      "light": {
-        "order": "near",
-        "type": 3
-      },
-      "nodes": "Trolley_R*",
-      "part": "BladesRight"
-    },
-    {
-      "light": {
-        "order": "near",
-        "type": 0
-      },
-      "nodes": "Furnace_*",
-      "part": "Fans"
+      "nodes": "Laser_*",
+      "part": "BladesLeft|BladesRight"
     },
     {
       "drives": [
@@ -1016,67 +1661,32 @@
             0
           ],
           "channel": "translate",
-          "clamp": true,
           "idle": {
-            "gain": 0.06,
+            "gain": 0.08,
             "range": [
-              0.0,
-              1.2
+              -22.0,
+              -12.0
             ],
             "shape": "sin",
             "source": "clock",
-            "spread": 0.27
+            "spread": 0.031
           },
           "range": [
-            0.0,
-            4.4
-          ],
-          "source": "light",
-          "spring": 0.14
-        }
-      ],
-      "light": {
-        "order": "near",
-        "type": 0
-      },
-      "nodes": "Door_*",
-      "part": "Fans"
-    },
-    {
-      "drives": [
-        {
-          "axis": [
-            0,
-            1,
-            0
-          ],
-          "channel": "scale",
-          "idle": {
-            "gain": 0.1,
-            "range": [
-              0.1,
-              0.35
-            ],
-            "shape": "sin",
-            "source": "clock",
-            "spread": 0.04
-          },
-          "range": [
-            0.08,
-            1.0
+            -25.0,
+            0.0
           ],
           "source": "band:spread",
-          "spring": 0.06
+          "spring": 0.07
         }
       ],
       "light": {
         "ids": "group",
         "type": [
-          6,
-          7
+          10,
+          11
         ]
       },
-      "nodes": "Gauge_*",
+      "nodes": "Flue_*",
       "part": "Spectrum"
     },
     {
@@ -1088,19 +1698,31 @@
             0
           ],
           "channel": "rotate",
-          "gain": -14.0,
+          "gain": 4.0,
           "idle": {
-            "gain": -5.0,
+            "gain": 2.0,
             "source": "clock"
           },
           "source": "clock"
+        },
+        {
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 8.0,
+          "integrate": true,
+          "max_rate": 12.0,
+          "source": "mids"
         }
       ],
       "light": {
         "ids": "group",
         "type": 1
       },
-      "nodes": "Engine",
+      "nodes": "Flywheel",
       "part": "Moon"
     },
     {
@@ -1112,18 +1734,14 @@
             0
           ],
           "channel": "rotate",
-          "gain": 70.0,
+          "gain": 40.0,
           "idle": {
-            "gain": 30.0,
+            "gain": 20.0,
             "source": "clock"
           },
           "source": "clock"
         }
       ],
-      "light": {
-        "ids": "group",
-        "type": 4
-      },
       "nodes": "Governor",
       "part": "SmallRings"
     },
@@ -1136,29 +1754,232 @@
             1
           ],
           "channel": "rotate",
+          "gain": 0.2,
           "idle": {
-            "range": [
-              12.0,
-              12.0
-            ],
-            "source": "const"
+            "gain": 1.5,
+            "source": "clock"
           },
-          "range": [
-            8.0,
-            38.0
-          ],
-          "source": "mids",
-          "spring": 0.25
+          "max_rate": 10.0,
+          "source": "ring:spin",
+          "spring": 0.5
         }
       ],
-      "nodes": "Flyball_*",
-      "part": "SmallRings"
+      "nodes": "Lip",
+      "part": "Halo",
+      "rings": true
     },
     {
-      "nodes": "Fixtures",
+      "light": {
+        "type": 1
+      },
+      "nodes": "LipSeg_*",
+      "part": "Halo"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.3,
+          "idle": {
+            "gain": 1.0,
+            "source": "clock"
+          },
+          "max_rate": 8.0,
+          "source": "ring:spin",
+          "spring": 0.7
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Collar_1",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": -0.5,
+          "idle": {
+            "gain": -1.6,
+            "source": "clock"
+          },
+          "max_rate": 12.0,
+          "source": "ring:spin",
+          "spring": 0.7
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Collar_2",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.8,
+          "idle": {
+            "gain": 2.4,
+            "source": "clock"
+          },
+          "max_rate": 16.0,
+          "source": "ring:spin",
+          "spring": 0.7
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Collar_3",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            -1,
+            0
+          ],
+          "bar_accent": 1.0,
+          "channel": "translate",
+          "idle": {
+            "gain": 0.1,
+            "range": [
+              0.0,
+              1.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.17
+          },
+          "range": [
+            0.0,
+            5.0
+          ],
+          "source": "beat_slam"
+        }
+      ],
+      "nodes": "Shoe_*",
       "part": "Decor"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Corona",
+      "part": "Halo"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "channel": "translate",
+          "gain": 0.0007,
+          "idle": {
+            "gain": 0.01,
+            "range": [
+              0.0,
+              20.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.3
+          },
+          "max_rate": 20.0,
+          "mirror": "x",
+          "range": [
+            0.0,
+            70.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.6
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 0
+      },
+      "nodes": "Trolley1_*",
+      "part": "Fans"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "channel": "translate",
+          "gain": 0.0007,
+          "idle": {
+            "gain": 0.01,
+            "range": [
+              0.0,
+              20.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.3
+          },
+          "max_rate": 20.0,
+          "mirror": "x",
+          "range": [
+            0.0,
+            70.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.6
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 0
+      },
+      "nodes": "Trolley2_*",
+      "part": "Fans"
     }
   ],
+  "portal": {
+    "flow": "bar",
+    "light": {
+      "core": 4,
+      "rim": 1
+    },
+    "style": 0,
+    "swirl": 1.0
+  },
   "preview": "preview.png",
   "scene": "scene.glb"
 }

@@ -26,7 +26,10 @@ const Drives = preload("res://game/env/presets/drives.gd")
 const SCRATCH: String = "user://env_presets_test"
 const STEP: float = 1.0 / 90.0
 const KINDS_DIR: String = "res://game/env/presets/kinds"
-const MOST_DRAWS: int = 40
+## Kenbu's own presets' budget on the headset.
+const MOST_DRAWS: int = 30
+const MOST_TRIANGLES: int = 120000
+const MOST_ADDITIVE: int = 6
 ## The busy show the sight line is held to: how long, and how often its draws are looked at.
 const SHOW_SECONDS: float = 24.0
 const SHOW_LOOK: float = 0.5
@@ -77,7 +80,10 @@ func _process(_delta: float) -> bool:
 	_check_shaders()
 	_check_extents()
 	_check_attachments()
+	_check_openness()
 	_check_sight_in_play()
+	_check_portal_rules()
+	_check_portal_feed()
 	_check_swap()
 	_check_platform_hides()
 	_check_rings()
@@ -118,8 +124,9 @@ func _check_built_in() -> void:
 		_expect((preset.get(&"warnings") as PackedStringArray).is_empty(), "%s builds without warnings: %s"
 			% [id, preset.get(&"warnings")])
 		var cost: Dictionary = preset.call(&"cost")
-		_expect(int(cost.draws) <= MOST_DRAWS and int(cost.triangles) <= 200000 and int(cost.elements) <= 4096
-			and int(cost.live) > 0, "%s keeps to its budget: %s" % [id, cost])
+		_expect(int(cost.draws) <= MOST_DRAWS and int(cost.triangles) <= MOST_TRIANGLES and int(cost.additive) <= MOST_ADDITIVE
+			and int(cost.elements) <= 4096 and int(cost.live) > 0, "%s keeps to its budget: %s" % [id, cost])
+		_expect(bool(preset.call(&"has_portal")), "%s has its portal at the lanes' end" % id)
 		_expect(int(preset.call(&"rings")) > 0, "%s turns rings on ring events" % id)
 		var colored := true
 		for node in preset.find_children("*", "MultiMeshInstance3D", true, false):
@@ -180,8 +187,18 @@ func _check_attachments() -> void:
 		_expect(declared > 0 and problems.is_empty(), "%s's %d fixings hold: %s" % [folder, declared, problems])
 
 
+## Every built preset leaves the player room: nothing near, the sky open overhead and ahead
+## (tools/env_presets.gd `openness`).
+func _check_openness() -> void:
+	for folder in Catalog.BUILT_IN:
+		var prepared := GltfPreset.prepare(Catalog.dir_of("kenbu/" + folder), false, false)
+		var open := Generator.openness(prepared)
+		_expect((open.problems as PackedStringArray).is_empty(), "%s is open: %s %s" % [folder, open.summary, open.problems])
+
+
 ## Through a busy show (ring spins and zooms, lasers at speed, every light flashing, the beat and
-## swelling bands) no draw of a built preset enters the view down the lanes, but for its dark shell.
+## swelling bands) no draw of a built preset enters the view down the lanes, but for its dark shell
+## and its portal far off.
 func _check_sight_in_play() -> void:
 	var events: Array = []
 	var t := 0.1
@@ -215,7 +232,7 @@ func _check_sight_in_play() -> void:
 		var seen := {}
 		var found: Array = []
 		var looks := 0
-		var tally := {"tests": 0, "coarse": false}
+		var tally := {"tests": 0, "coarse": false, "portal": {"draws": 0, "triangles": 0, "nearest": INF}}
 		while clock[0] < SHOW_SECONDS - 0.0001 and found.is_empty():
 			var next := clock[0] + SHOW_LOOK
 			while clock[0] < next - 0.0001:
@@ -228,14 +245,19 @@ func _check_sight_in_play() -> void:
 				var mesh: Mesh = preset.call(&"draw_mesh", d)
 				if not surfaces.has(mesh):
 					surfaces[mesh] = SightLine._surfaces(mesh, sidecar.materials, cap)
+					# The drawn mesh's materials are the kinds' own, nameless: its portal's is known by its shader.
+					for s in mesh.get_surface_count():
+						var material := mesh.surface_get_material(s) as ShaderMaterial
+						(surfaces[mesh][s] as Array)[2] = material != null and material.shader.resource_path.ends_with("portal.gdshader")
 				var shell: bool = preset.call(&"draw_holder", d) == &"Shell"
+				var portal: bool = preset.call(&"draw_holder", d) == StringName(SightLine.PORTAL_HOLDER)
 				for j in int(preset.call(&"draw_size", d)):
 					var place: Transform3D = preset.call(&"draw_place", d, j)
 					var key := Vector2i(d, j)
 					if seen.has(key) and (seen[key] as Transform3D).is_equal_approx(place):
 						continue
 					seen[key] = place
-					var hit := SightLine._test(mesh, surfaces[mesh], place, regions, shell, tally, 0)
+					var hit := SightLine._test(mesh, surfaces[mesh], place, regions, shell, portal, tally, 0)
 					if not hit.is_empty():
 						found.append("draw %d (%s) at %.1f s: %.0f m out, %.1f° inside" % [d,
 							preset.call(&"draw_holder", d), clock[0], float(hit.depth), float(hit.degrees)])
@@ -247,6 +269,115 @@ func _check_sight_in_play() -> void:
 		world.free()
 
 
+## A player's portal is kept only when it is a portal-kind disc of one part row in the Portal
+## holder at least SightLine.PORTAL_NEAREST deep, otherwise hidden with the warning saying why; it
+## always stands still, any drives it was given left out.
+func _check_portal_rules() -> void:
+	var cases: Array = [
+		["portal_far", {"depth": 250.0}, ""],
+		["portal_near", {"depth": 120.0}, "nearer than %d m" % int(SightLine.PORTAL_NEAREST)],
+		["portal_turning", {"depth": 250.0, "drive": true}, "drives are left out"],
+		["portal_body", {"depth": 250.0, "kind": "body"}, "view down the lanes"],
+		["portal_twice", {"depth": 250.0, "second": true}, "a second portal"],
+	]
+	for case: Array in cases:
+		var dir := Catalog.user_dir.path_join(String(case[0]))
+		_write_tiny(dir, Vector3(30.0, 2.0, -60.0), {"portal": case[1]})
+		var preset := Catalog.load_now("user/" + String(case[0]))
+		if preset == null:
+			_fail("%s stands: %s" % [case[0], Catalog.describe("user/" + String(case[0])).problem])
+			continue
+		var reason := String(case[2])
+		var said := ""
+		for text: String in preset.get(&"warnings"):
+			said += text + "; "
+		if reason == "drives are left out":
+			_expect(int(preset.get(&"hidden_parts")) == 0 and reason in said,
+				"a turning portal stands still, its drives left out: %d hidden, %s" % [int(preset.get(&"hidden_parts")), said])
+		elif reason.is_empty():
+			_expect(int(preset.get(&"hidden_parts")) == 0 and bool(preset.call(&"has_portal")),
+				"a still portal %d m deep is kept: %d hidden, %s" % [int(case[1].depth), int(preset.get(&"hidden_parts")), said])
+		else:
+			_expect(int(preset.get(&"hidden_parts")) >= 1 and reason in said,
+				"%s is hidden because \"%s\": %d hidden, %s" % [case[0], reason, int(preset.get(&"hidden_parts")), said])
+		preset.free()
+
+
+## What the portal's feed gives its shader through a busy show stays within its limits: the level
+## and breath move no faster than their rates, the flow at most one band a second and locked to
+## the beat, the swirl within its most, the colours never through grey; the caps it was given are
+## SightLine's, the one where notes appear lowered by dark notes, and reduce_flashing lowers the
+## outer cap.
+func _check_portal_feed() -> void:
+	var events: Array = []
+	for k in 40:
+		events.append([0.25 * k, [1, 4][k % 2], [1, 5, 2, 6][k % 4]])
+	for soft: bool in [false, true]:
+		var world := _world()
+		var preset := Catalog.load_now("kenbu/foundry")
+		world.set_preset(preset)
+		var clock := _begin(world, _map(events), soft)
+		var state := {}
+		_play(world, clock, 0.5)
+		preset.call(&"portal_state", state)
+		var last := state.duplicate()
+		var fastest := {"level": 0.0, "breath": 0.0, "flow": 0.0, "swirl": 0.0}
+		var greyest := 1.0
+		var bands := world.spectrum.bands
+		while clock[0] < 9.5:
+			bands.fill(0.5 + 0.5 * sin(clock[0] * 11.0))
+			world.spectrum.bands = bands
+			_play(world, clock, clock[0] + STEP)
+			preset.call(&"portal_state", state)
+			fastest.level = maxf(fastest.level, absf(float(state.level) - float(last.level)) / STEP)
+			fastest.breath = maxf(fastest.breath, absf(float(state.breath) - float(last.breath)) / STEP)
+			fastest.flow = maxf(fastest.flow, float(state.flow_rate))
+			fastest.swirl = maxf(fastest.swirl, float(state.swirl_rate))
+			var core: Color = state.core
+			if core.v > 0.05:
+				greyest = minf(greyest, core.s)
+			last = state.duplicate()
+		var label := " with reduce_flashing" if soft else ""
+		_expect(fastest.level <= GltfPreset.PORTAL_LEVEL_RATE + 0.001 and fastest.breath <= GltfPreset.PORTAL_BREATH_RATE + 0.001,
+			"the portal's level and breath ease%s: %.3f and %.3f a second" % [label, fastest.level, fastest.breath])
+		_expect(fastest.flow > 0.0 and fastest.flow <= GltfPreset.PORTAL_MOST_FLOW + 0.1,
+			"its flow runs at most a band a second%s: %.2f" % [label, fastest.flow])
+		_expect(fastest.swirl <= (GltfPreset.PORTAL_SOFT_SWIRL if soft else Sidecar.PORTAL_MOST_SWIRL) + 0.001,
+			"its swirl keeps within its most%s: %.2f°/s" % [label, fastest.swirl])
+		_expect(greyest > 0.2, "its colour passes round the wheel, not through grey%s: least saturation %.2f" % [label, greyest])
+		var material := _portal_material(preset)
+		_expect(material != null, "the portal's material is found")
+		if material != null:
+			var cap_s := float(material.get_shader_parameter(&"cap_s"))
+			_expect(cap_s > 0.0 and cap_s <= SightLine.CAP_S + 0.0001
+				and is_equal_approx(float(material.get_shader_parameter(&"cap_s_rest")), SightLine.CAP_S)
+				and is_equal_approx(float(material.get_shader_parameter(&"cap_n")), SightLine.CAP_N)
+				and is_equal_approx(float(material.get_shader_parameter(&"cap_g")), SightLine.CAP_G)
+				and is_equal_approx(float(material.get_shader_parameter(&"rate")), SightLine.RATE)
+				and is_equal_approx(float(material.get_shader_parameter(&"speed")), SightLine.SPEED)
+				and is_equal_approx(float(material.get_shader_parameter(&"wavelength")), SightLine.WAVELENGTH)
+				and is_equal_approx(float(material.get_shader_parameter(&"streak_clear")), SightLine.STREAK_CLEAR),
+				"the portal holds SightLine's caps: where notes appear %.3f" % cap_s)
+			_expect(is_equal_approx(float(material.get_shader_parameter(&"cap_out")),
+				SightLine.CAP_OUT_SOFT if soft else SightLine.CAP_OUT), "its outer cap is %s%s" % [
+				material.get_shader_parameter(&"cap_out"), label])
+		world.end_song()
+		world.free()
+
+
+func _portal_material(preset: Node3D) -> ShaderMaterial:
+	var holder := preset.call(&"holder", &"Portal") as Node3D
+	if holder == null:
+		return null
+	for node in holder.find_children("*", "MultiMeshInstance3D", true, false):
+		var mesh := (node as MultiMeshInstance3D).multimesh.mesh
+		for s in mesh.get_surface_count():
+			var material := mesh.surface_get_material(s) as ShaderMaterial
+			if material != null and material.get_shader_parameter(&"cap_n") != null:
+				return material
+	return null
+
+
 # --- Standing in the world ------------------------------------------------------------------------
 
 func _check_swap() -> void:
@@ -255,7 +386,7 @@ func _check_swap() -> void:
 	var eclipse := _eclipse_look(world)
 	_expect(eclipse == [1.0, 0.0, 0.0, true], "Eclipse's floor ripples and its sky and motes keep no clear cone: %s"
 		% [eclipse])
-	world.set_preset(Catalog.load_now("kenbu/berth"))
+	world.set_preset(Catalog.load_now("kenbu/nave"))
 	_expect(_eclipse_look(world) == [0.0, 1.0, 1.0, false], "a preset in space sets its own floor and clear cone: %s"
 		% [_eclipse_look(world)])
 	var preset := Catalog.load_now("kenbu/orrery")
@@ -282,9 +413,11 @@ func _check_swap() -> void:
 	world.free()
 
 
-## The floor's ripple, the sky's and the motes' clear cone, and whether the floor shows.
+## The floor's ripple, the sky's and the motes' clear cone (none while the sky wears Eclipse's own
+## shader), and whether the floor shows.
 func _eclipse_look(world: World) -> Array:
-	return [_uniform(world.get(&"_floor"), &"react"), _uniform(world.get(&"_sky"), &"clear_cone"),
+	var sky := world.get(&"_sky") as ShaderMaterial
+	return [_uniform(world.get(&"_floor"), &"react"), 0.0 if sky.shader == World.SKY_SHADER else _uniform(sky, &"clear_cone"),
 		_uniform(world.get(&"_motes"), &"clear_cone"), (world.get(&"_floor_part") as Node3D).visible]
 
 
@@ -325,34 +458,25 @@ func _check_rings() -> void:
 	var spins: Array = []
 	for k in 4:
 		spins.append([0.5 + 0.5 * k, 8, 0])
-	var turned := _turn("kenbu/foundry", "Wheel_*", _map(spins), 2.5, false)
+	var turned := _turn("kenbu/foundry", "Gear_*", _map(spins), 2.5, false)
 	# A ring event long after keeps the map's own motion rather than Kenbu's automatic one.
-	var still := _turn("kenbu/foundry", "Wheel_*", _map([[100.0, 8, 0]]), 2.5, false)
-	var soft := _turn("kenbu/foundry", "Wheel_*", _map(spins), 2.5, true)
+	var still := _turn("kenbu/foundry", "Gear_*", _map([[100.0, 8, 0]]), 2.5, false)
+	var soft := _turn("kenbu/foundry", "Gear_*", _map(spins), 2.5, true)
 	_expect(turned > still + 20.0, "ring spins turn the rings: %.1f° against %.1f° without" % [turned, still])
 	_expect(soft < turned * 0.8 and soft > still, "reduce_flashing turns them slower: %.1f° against %.1f°" % [soft, turned])
 
 
 func _check_zoom() -> void:
-	var dir := Catalog.dir_of("kenbu/foundry")
-	var world := _world()
-	var preset := Catalog.load_now("kenbu/foundry")
-	world.set_preset(preset)
-	var bridges := _elements(preset, dir, "Bridge_*")
-	var clock := _begin(world, _map([[0.5, 9, 0]]), false)
-	_play(world, clock, 0.4)
-	var before := (preset.call(&"element_pose", bridges[0]) as Transform3D).origin
-	_play(world, clock, 2.0)
-	var after := (preset.call(&"element_pose", bridges[0]) as Transform3D).origin
-	_expect(absf(after.z - before.z) > 1.0, "a ring zoom runs the crane bridges along: %s -> %s" % [before, after])
-	world.end_song()
-	world.free()
+	var zoomed := _turn("kenbu/orrery", "RingIII", _map([[0.5, 9, 0]]), 2.5, false)
+	var still := _turn("kenbu/orrery", "RingIII", _map([[100.0, 9, 0]]), 2.5, false)
+	_expect(zoomed > still + 1.0, "a ring zoom tips the Aperture's outer ring on its trunnions: %.1f° against %.1f°"
+		% [zoomed, still])
 
 
 func _check_lasers() -> void:
-	var fast := _turn("kenbu/orrery", "Mount_*", _map([[0.0, 12, 8], [0.0, 13, 8]]), 1.5, false, 0.3)
-	var slow := _turn("kenbu/orrery", "Mount_*", _map([[0.0, 12, 0], [0.0, 13, 0]]), 1.5, false, 0.3)
-	_expect(fast > slow + 5.0, "laser speed slews the telescopes: %.1f° at speed 8, %.1f° at 0" % [fast, slow])
+	var fast := _turn("kenbu/orrery", "Laser_*", _map([[0.0, 12, 8], [0.0, 13, 8]]), 1.5, false, 0.3)
+	var slow := _turn("kenbu/orrery", "Laser_*", _map([[0.0, 12, 0], [0.0, 13, 0]]), 1.5, false, 0.3)
+	_expect(fast > slow + 5.0, "laser speed sweeps the masts' lasers: %.1f° at speed 8, %.1f° at 0" % [fast, slow])
 
 
 func _check_light_sides() -> void:
@@ -364,14 +488,14 @@ func _check_light_sides() -> void:
 	_play(world, clock, 1.5)
 	var left := 0.0
 	var right := 0.0
-	for e in _elements(preset, dir, "Scope_*"):
+	for e in _elements(preset, dir, "Laser_*"):
 		var glow: Color = preset.call(&"element_light", e)
 		var amount := glow.r + glow.g + glow.b
 		if int(preset.call(&"element_light_type", e)) == 2:
 			left = maxf(left, amount)
 		else:
 			right = maxf(right, amount)
-	_expect(left > 0.2 and right < 0.02, "the left lasers light the left telescope only: %.2f, %.2f" % [left, right])
+	_expect(left > 0.2 and right < 0.02, "the left lasers light the left masts' only: %.2f, %.2f" % [left, right])
 	world.end_song()
 	world.free()
 
@@ -381,7 +505,7 @@ func _check_beat() -> void:
 	var world := _world()
 	var preset := Catalog.load_now("kenbu/foundry")
 	world.set_preset(preset)
-	var rams := _elements(preset, dir, "Ram_*")
+	var rams := _elements(preset, dir, "Hammer_*")
 	var clock := _begin(world, _map([[0.1, 6, 1]]), false)
 	_play(world, clock, 1.0)
 	var low := INF
@@ -391,7 +515,7 @@ func _check_beat() -> void:
 		var y := (preset.call(&"element_pose", rams[0]) as Transform3D).origin.y
 		low = minf(low, y)
 		high = maxf(high, y)
-	_expect(high - low > 3.0, "the presses slam within a beat: %.2f m of travel" % (high - low))
+	_expect(high - low > 3.0, "the hammers slam within a beat: %.2f m of travel" % (high - low))
 	world.end_song()
 	world.free()
 
@@ -399,17 +523,17 @@ func _check_beat() -> void:
 func _check_bands() -> void:
 	var tall := _rod_height(1.0)
 	var short := _rod_height(0.05)
-	_expect(tall > short + 2.0, "loud bands raise the dial's rods: %.2f m against %.2f m" % [tall, short])
+	_expect(tall > short + 2.0, "loud bands raise the hoop's bars: %.2f m against %.2f m" % [tall, short])
 
 
-## How high, on average, the orrery's dial rods stand above their rest after three seconds of every
+## How high, on average, the orrery's band bars stand above their rest after three seconds of every
 ## band at `level`.
 func _rod_height(level: float) -> float:
 	var dir := Catalog.dir_of("kenbu/orrery")
 	var world := _world()
 	var preset := Catalog.load_now("kenbu/orrery")
 	world.set_preset(preset)
-	var rods := _elements(preset, dir, "Rod_*")
+	var rods := _elements(preset, dir, "Bar_*")
 	var rest: Array[float] = []
 	for e in rods:
 		rest.append((preset.call(&"element_pose", e) as Transform3D).origin.y)
@@ -456,7 +580,7 @@ func _check_idle() -> void:
 
 func _check_allocation() -> void:
 	var world := _world()
-	world.set_preset(Catalog.load_now("kenbu/loom"))
+	world.set_preset(Catalog.load_now("kenbu/transit"))
 	var events: Array = []
 	for k in 20:
 		events.append([0.25 * k, 8, 0])
@@ -540,7 +664,8 @@ func _check_user_presets() -> void:
 
 ## A preset of one lamp per required light type, off to the right (or along `lamps_at`), and a
 ## block at `block`; `change` alters it: "format", "drop_type" to leave a type out, "frame" adds a
-## ring far ahead whose hole holds the view, "ray" a beam across the lanes.
+## ring far ahead whose hole holds the view, "ray" a beam across the lanes, "portal" a disc at
+## the lanes' end ({depth, and "drive" to turn it, "kind" for its material's, "second" for two}).
 func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 	var root := Node3D.new()
 	root.name = "Root"
@@ -588,8 +713,26 @@ func _write_tiny(dir: String, block: Vector3, change: Dictionary) -> Error:
 		root.add_child(ray)
 		ray.owner = root
 		parts.append({"nodes": "Ray", "part": "BladesLeft"})
+	var materials := {"Lamp": {"kind": "light"}}
+	if change.has("portal"):
+		var spec: Dictionary = change.portal
+		var depth := float(spec.depth)
+		var frame := Generator._portal_frame(depth)
+		var disc := Builder.new()
+		disc.disc("Glow", Transform3D.IDENTITY, depth * 0.45, 64, 6)
+		var mesh := disc.commit("Throat")
+		materials["Glow"] = {"kind": String(spec.get("kind", "portal"))}
+		for k in (2 if spec.has("second") else 1):
+			var throat := MeshInstance3D.new()
+			throat.name = "Throat%d" % k
+			throat.mesh = mesh
+			throat.position = (frame.centre as Vector3) + Vector3(0.0, 0.0, -10.0 * k)
+			root.add_child(throat)
+			throat.owner = root
+			parts.append({"nodes": throat.name, "part": "Portal",
+				"drives": [{"channel": "rotate", "axis": [0, 0, 1], "source": "clock", "gain": 5.0}] if spec.has("drive") else []})
 	var sidecar := {"format": int(change.get("format", 1)), "name": dir.get_file().capitalize(), "author": "Test",
-		"scene": "scene.glb", "materials": {"Lamp": {"kind": "light"}}, "parts": parts}
+		"scene": "scene.glb", "materials": materials, "parts": parts}
 	var err := Generator.write(dir, root, sidecar)
 	root.free()
 	return err

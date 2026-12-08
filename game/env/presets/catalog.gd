@@ -12,7 +12,7 @@ const ECLIPSE: String = "kenbu/eclipse"
 const BUILT_IN_DIR: String = "res://assets/environments"
 const USER_ROOT: String = "user://environments"
 ## Kenbu's own presets in the order they are offered, after Eclipse.
-const BUILT_IN: PackedStringArray = ["foundry", "loom", "orrery", "berth"]
+const BUILT_IN: PackedStringArray = ["foundry", "orrery", "nave", "transit"]
 const ECLIPSE_INFO: Dictionary = {
 	"id": ECLIPSE, "name": "Eclipse", "author": "Kenbu", "preview": "",
 	"about": "A still night under an eclipsed moon: fans of light, halo arcs and blades of light.",
