@@ -226,12 +226,25 @@ func _preview(id: String, dir: String) -> Image:
 		var bytes := FileAccess.get_file_as_bytes(path)
 		if bytes.is_empty():
 			continue
-		var loaders: Dictionary = {"jpg": image.load_jpg_from_buffer, "jpeg": image.load_jpg_from_buffer,
-			"webp": image.load_webp_from_buffer}
-		var decode: Callable = loaders.get(path.get_extension().to_lower(), image.load_png_from_buffer)
-		if decode.call(bytes) == OK:
+		if _decode(image, bytes):
 			return image
 	return null
+
+
+## Decodes `bytes` into `image` by what they start with, not the file's extension: ModelSaber
+## previews are often a PNG named .jpg or the other way round. Returns whether it worked.
+static func _decode(image: Image, bytes: PackedByteArray) -> bool:
+	var png := bytes.size() >= 4 and bytes.slice(0, 4) == PackedByteArray([0x89, 0x50, 0x4E, 0x47])
+	var jpg := bytes.size() >= 3 and bytes.slice(0, 3) == PackedByteArray([0xFF, 0xD8, 0xFF])
+	var webp := bytes.size() >= 12 and bytes.slice(0, 4).get_string_from_ascii() == "RIFF" \
+		and bytes.slice(8, 12).get_string_from_ascii() == "WEBP"
+	if png:
+		return image.load_png_from_buffer(bytes) == OK
+	if jpg:
+		return image.load_jpg_from_buffer(bytes) == OK
+	if webp:
+		return image.load_webp_from_buffer(bytes) == OK
+	return false
 
 
 func _drop(dir: String) -> void:

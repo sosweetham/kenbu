@@ -1625,7 +1625,10 @@ below.
   that mostly carry free vertices (maxDistance > 0) become DynamicBone chains from the pinned bone
   above them, appended to the components with `"from"`: the Cloth's index. Gravity and external
   acceleration become m_Force, Cloth's damping and m_WorldVelocityScale the damping and inertia,
-  its Capsule and Sphere colliders DynamicBoneColliders, and elasticity 0.2 with stiffness 0.6 keep
+  its Capsule and Sphere colliders DynamicBoneColliders (each once per model and once per chain;
+  a sphere pair on one node whose centres part along one of its axes one capsule between them
+  with the larger radius, as Unity sweeps a pair into a tapered capsule; other pairs stay two
+  spheres), and elasticity 0.2 with stiffness 0.6 keep
   each segment within about 47 degrees of its rest shape (a sleeve's drapes are never thrown over
   the head). Humanoid bones, the bones above them and bones another drawn skinned mesh uses stay
   with the body, so a cape or coat skinned to the spine keeps its skinning (listed in `warnings`).
@@ -1649,7 +1652,12 @@ below.
   bundle's bytes, the others are made from it (a cut-out alpha scaled per level to keep the share
   of texels passing 0.5) and compressed in the source's DXT format, and the sidecar entry's `mips`
   is raised so that its samplers filter between levels; single-mip alpha-cut hair broke into specks
-  at a distance. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
+  at a distance. The alpha histograms read at most about 65,536 texels a level (a 4096-texel
+  cut-out took about a second in GDScript, now about 50 ms) and only the levels below the first
+  are compressed again. A DXT texture that cannot be given levels (no S3TC compressor in the
+  build, a DXT1 one with cut-out alpha, whose levels come back DXT5) keeps its one level, logged
+  once a run; `tests/content_test.gd` checks a cut-out RGBA8, a cut-out DXT5, an opaque DXT1 and
+  a cut-out DXT1 texture. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
   Dynamic Bone's maths, shared by sabers and avatars.
 - `content/model.gd` (the result): `root`, `extra_roots` (prefabs components reference, kept
   hidden under `prefabs`), lookups by glTF node index and Unity id, `component(i)`,
@@ -1952,7 +1960,10 @@ The rules below are what the code does about the avatar's requirements, and `tes
   Hz). Bounded, a push out of a collider or a guard moves a particle without giving it speed; no
   particle moves more than 4 m/s beyond the way from staying put to going rigidly with its rest
   shape (lagging is free); every segment stays within about 89 degrees of its rest direction
-  (Dynamic Bone's stiffness limit at 0.3, applied last); elasticity never overshoots on a long
+  (Dynamic Bone's stiffness limit at 0.3, applied last, over the colliders: given the last word, a
+  collider swept fast through a chain carries it at the sweep's speed); where a bound pulls a
+  particle back, only what the step still moves along a collider's or guard's push is kept out
+  of its speed, so the next step does not head back into it; elasticity never overshoots on a long
   frame; and a tree with a particle that is not a number starts again on its rest shape. Through
   the same sweep the twintails' tips now stay 0.2 to 0.7 m below their roots; through autoplay,
   cuts, turns, spins, hitches and one-frame body or wrist jumps the chains' worst departure from

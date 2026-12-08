@@ -1098,7 +1098,7 @@ impl Converter<'_> {
                 }
             }
         }
-        let mut colliders: HashMap<usize, usize> = HashMap::new();
+        let mut colliders: HashMap<(usize, usize), usize> = HashMap::new();
         for ci in 0..self.components.len() {
             if self.components[ci]["class"] != "Cloth" {
                 continue;
@@ -1170,7 +1170,7 @@ impl Converter<'_> {
         ci: usize,
         node: usize,
         body: &HashSet<usize>,
-        colliders: &mut HashMap<usize, usize>,
+        colliders: &mut HashMap<(usize, usize), usize>,
     ) -> Result<usize> {
         let renderer = self.node_meta[node]["components"]
             .as_array()
@@ -1234,31 +1234,32 @@ impl Converter<'_> {
         let world = self.world(node);
         let lossy = (world[0] * world[0] + world[1] * world[1] + world[2] * world[2]).sqrt();
         let force = cloth::force(cloth["m_UseGravity"].as_bool().unwrap_or(true), external, lossy);
-        let mut shapes = Vec::new();
-        let pairs =
-            cloth["m_SphereColliders"].as_array().into_iter().flatten().flat_map(|p| [&p["first"], &p["second"]]);
-        for r in cloth["m_CapsuleColliders"].as_array().into_iter().flatten().chain(pairs) {
-            let Some(source) = r["component"].as_u64().map(|c| c as usize) else { continue };
-            if let Some(&made) = colliders.get(&source) {
+        // Each collider once, however many of the cloth's capsules and pairs name it.
+        let mut shapes: Vec<usize> = Vec::new();
+        let add = |shapes: &mut Vec<usize>, made: Option<usize>| {
+            if let Some(made) = made
+                && !shapes.contains(&made)
+            {
                 shapes.push(made);
+            }
+        };
+        for r in cloth["m_CapsuleColliders"].as_array().into_iter().flatten() {
+            let made = r["component"].as_u64().and_then(|c| self.cloth_collider(c as usize, colliders));
+            add(&mut shapes, made);
+        }
+        for pair in cloth["m_SphereColliders"].as_array().into_iter().flatten() {
+            let first = pair["first"]["component"].as_u64().map(|c| c as usize);
+            let second = pair["second"]["component"].as_u64().map(|c| c as usize);
+            if let (Some(a), Some(b)) = (first, second)
+                && let Some(made) = self.cloth_pair(a, b, colliders)
+            {
+                add(&mut shapes, Some(made));
                 continue;
             }
-            let class = self.components[source]["class"].as_str().unwrap_or("");
-            if class != "CapsuleCollider" && class != "SphereCollider" {
-                continue;
+            for source in [first, second].into_iter().flatten() {
+                let made = self.cloth_collider(source, colliders);
+                add(&mut shapes, made);
             }
-            let f = &self.components[source]["fields"];
-            let fields = json!({
-                "m_Center": f["m_Center"], "m_Radius": f["m_Radius"],
-                "m_Height": if class == "CapsuleCollider" { f["m_Height"].clone() } else { json!(0.0) },
-                "m_Direction": if class == "CapsuleCollider" { f["m_Direction"].clone() } else { json!(1) },
-                "m_Bound": 0,
-            });
-            let at = self.components[source]["node"].clone();
-            let enabled = self.components[source]["enabled"].as_bool().unwrap_or(true);
-            let made = self.push_made(at, "DynamicBoneCollider", enabled, source, fields);
-            colliders.insert(source, made);
-            shapes.push(made);
         }
         let enabled = self.components[ci]["enabled"].as_bool().unwrap_or(true);
         let inert = (1.0 - number("m_WorldVelocityScale", 0.5)).clamp(0.0, 1.0);
@@ -1283,6 +1284,64 @@ impl Converter<'_> {
             self.push_made(json!(node), "DynamicBone", enabled, ci, fields);
         }
         Ok(made)
+    }
+
+    /// The DynamicBoneCollider made for Cloth collider component `source` (a capsule or a sphere),
+    /// made the first time it is asked for; None for anything else.
+    fn cloth_collider(&mut self, source: usize, colliders: &mut HashMap<(usize, usize), usize>) -> Option<usize> {
+        if let Some(&made) = colliders.get(&(source, source)) {
+            return Some(made);
+        }
+        let class = self.components.get(source)?["class"].as_str().unwrap_or("").to_string();
+        if class != "CapsuleCollider" && class != "SphereCollider" {
+            return None;
+        }
+        let f = &self.components[source]["fields"];
+        let fields = json!({
+            "m_Center": f["m_Center"], "m_Radius": f["m_Radius"],
+            "m_Height": if class == "CapsuleCollider" { f["m_Height"].clone() } else { json!(0.0) },
+            "m_Direction": if class == "CapsuleCollider" { f["m_Direction"].clone() } else { json!(1) },
+            "m_Bound": 0,
+        });
+        let at = self.components[source]["node"].clone();
+        let enabled = self.components[source]["enabled"].as_bool().unwrap_or(true);
+        let made = self.push_made(at, "DynamicBoneCollider", enabled, source, fields);
+        colliders.insert((source, source), made);
+        Some(made)
+    }
+
+    /// The one DynamicBoneCollider capsule made for a Cloth sphere-collider pair (cloth.rs
+    /// `pair_capsule`), when both are SphereColliders on one node, alike enabled, whose centres part
+    /// along one of its axes; None otherwise, and the spheres are made apart.
+    fn cloth_pair(&mut self, a: usize, b: usize, colliders: &mut HashMap<(usize, usize), usize>) -> Option<usize> {
+        if a == b {
+            return self.cloth_collider(a, colliders);
+        }
+        if let Some(&made) = colliders.get(&(a, b)).or(colliders.get(&(b, a))) {
+            return Some(made);
+        }
+        let (ca, cb) = (self.components.get(a)?, self.components.get(b)?);
+        if ca["class"] != "SphereCollider" || cb["class"] != "SphereCollider" || ca["node"] != cb["node"] {
+            return None;
+        }
+        let enabled = ca["enabled"].as_bool().unwrap_or(true);
+        if cb["enabled"].as_bool().unwrap_or(true) != enabled {
+            return None;
+        }
+        let centre = |c: &Value| {
+            let m = &c["fields"]["m_Center"];
+            [m["x"].as_f64().unwrap_or(0.0), m["y"].as_f64().unwrap_or(0.0), m["z"].as_f64().unwrap_or(0.0)]
+        };
+        let radius = |c: &Value| c["fields"]["m_Radius"].as_f64().unwrap_or(0.0);
+        let (middle, r, height, axis) = cloth::pair_capsule(centre(ca), radius(ca), centre(cb), radius(cb))?;
+        let at = ca["node"].clone();
+        let fields = json!({
+            "m_Center": {"x": middle[0], "y": middle[1], "z": middle[2]}, "m_Radius": r,
+            "m_Height": height, "m_Direction": axis, "m_Bound": 0,
+        });
+        let made = self.push_made(at, "DynamicBoneCollider", enabled, a, fields);
+        colliders.insert((a, b), made);
+        Some(made)
     }
 
     /// Turns the moved bones below `root` that point up to hang in the rest pose (cloth.rs `hang`),

@@ -209,8 +209,36 @@ fn normalized(v: [f64; 3]) -> [f64; 3] {
     if len > 0.0 { v.map(|x| x / len) } else { v }
 }
 
+/// One Dynamic Bone capsule for a Cloth sphere-collider pair on one node, whose spheres at `a` and
+/// `b` (centres in the node's space) with radii `ra` and `rb` Unity sweeps into a tapered capsule:
+/// (centre, radius, height, direction axis), the larger radius all along, so nothing slips through
+/// between the two spheres. None when the centres part along more than one of the node's axes, which
+/// a Dynamic Bone capsule cannot follow; the spheres are kept apart then.
+pub fn pair_capsule(a: [f64; 3], ra: f64, b: [f64; 3], rb: f64) -> Option<([f64; 3], f64, f64, u8)> {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let radius = ra.max(rb);
+    let centre = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5];
+    let axis = (0..3).max_by(|&i, &j| d[i].abs().total_cmp(&d[j].abs())).unwrap_or(1);
+    let across = (0..3).filter(|&i| i != axis).map(|i| d[i] * d[i]).sum::<f64>().sqrt();
+    if length > 1e-6 && across > 1e-3 * length.max(radius) {
+        return None;
+    }
+    Some((centre, radius, length + 2.0 * radius, if length > 1e-6 { axis as u8 } else { 1 }))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pair_capsule_spans_both_spheres() {
+        let (centre, radius, height, axis) = pair_capsule([0.0, 0.1, 0.0], 0.02, [0.0, 0.3, 0.0], 0.03).unwrap();
+        assert!((centre[1] - 0.2).abs() < 1e-9 && centre[0] == 0.0 && centre[2] == 0.0);
+        assert!((radius - 0.03).abs() < 1e-9 && (height - 0.26).abs() < 1e-9 && axis == 1);
+        let (_, _, height, axis) = pair_capsule([0.1, 0.0, 0.0], 0.05, [0.1, 0.0, 0.0], 0.04).unwrap();
+        assert!((height - 0.1).abs() < 1e-9 && axis == 1, "one place: a sphere");
+        assert!(pair_capsule([0.0, 0.0, 0.0], 0.02, [0.1, 0.1, 0.0], 0.02).is_none(), "a slanted pair stays two spheres");
+    }
+
     use super::*;
 
     #[test]

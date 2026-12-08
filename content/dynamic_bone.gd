@@ -1138,6 +1138,9 @@ func _update(time_var: float, loop_index: int, guarding: bool = false, seconds: 
 				var most := rest_length * (1.0 - stiffness) * 2.0
 				if length > most:
 					p += d * ((length - most) / length)
+		# Bounded, what the colliders and guards push is left out of the step's velocity, as far as
+		# the bounds below keep it.
+		var pushed := Vector3.ZERO
 		if has_slots:
 			var particle_radius := _rad[k] * _object_scale
 			var unpushed := p
@@ -1146,8 +1149,7 @@ func _update(time_var: float, loop_index: int, guarding: bool = false, seconds: 
 				if reach > 0.0 and (p - bound_center[s]).length_squared() < reach * reach and shapes.collide(s, p, particle_radius):
 					p = shapes.pushed
 					_collide[k] = 1
-			if bound:
-				_prev[k] += p - unpushed
+			pushed += p - unpushed
 		if freezes:
 			var normal := _freeze_normal[k]
 			p -= normal * normal.dot(p - parent_pos)
@@ -1164,8 +1166,7 @@ func _update(time_var: float, loop_index: int, guarding: bool = false, seconds: 
 				if (p - guard_center[i]).length_squared() < near * near and _guard_core_near(i, k, p0, p, rest_length):
 					var unguarded := p
 					p = _guarded(i, k, p0, p, parent_pos, rest_length)
-					if bound:
-						_prev[k] += p - unguarded
+					pushed += p - unguarded
 					break
 		if bound:
 			# Within BOUND_STIFFNESS's cone of the rest direction, then within `most_move` of the way
@@ -1196,6 +1197,15 @@ func _update(time_var: float, loop_index: int, guarding: bool = false, seconds: 
 				var d_length := d.length()
 				if d_length > 0.0:
 					p = parent_pos + d * (rest_length / d_length)
+				# A bound that pulled the particle back took back some of what the colliders and
+				# guards pushed: only what the step still moves along the push stays out of the
+				# velocity (all of it would point the next step's velocity back into them). The
+				# bound has the last word over the push: given it, a collider swept fast through a
+				# chain carries its particles at the sweep's speed, which is the fling bounding stops.
+				var push2 := pushed.length_squared()
+				if push2 > 0.0:
+					pushed *= clampf((p - start - rmove).dot(pushed) / push2, 0.0, 1.0)
+			_prev[k] += pushed
 			_sum += p
 		_pos[k] = p
 

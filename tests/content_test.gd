@@ -24,6 +24,7 @@ extends SceneTree
 
 const Loader = preload("res://content/loader.gd")
 const Materials = preload("res://content/materials.gd")
+const Mips = preload("res://content/mips.gd")
 const Model = preload("res://content/model.gd")
 const Shaders = preload("res://content/shaders.gd")
 const Space = preload("res://content/space.gd")
@@ -48,6 +49,10 @@ const WATCH_FRAMES: int = 90
 ## fit in memory).
 const FRAME_MODELS: int = 48
 const FAILURES_SHOWN: int = 8
+## How far a mip level's share of texels passing an alpha test at 128 may be from the first level's.
+const MIPS_COVERAGE_TOLERANCE: float = 0.05
+## Smaller levels have too few texels, and too many alike, for a share to be met that closely.
+const MIPS_COVERAGE_SIDE: int = 32
 
 var _failures: int = 0
 ## Failures of the bundle being checked; only the first FAILURES_SHOWN of each are printed.
@@ -70,6 +75,7 @@ func _process(_delta: float) -> bool:
 func _run() -> void:
 	_check_space()
 	_check_material_rules()
+	_check_mips()
 	var importer := Loader.importer_path()
 	_expect(FileAccess.file_exists(importer), "kenbu-import is built at %s (scripts/build-tools.sh)" % importer)
 	if not FileAccess.file_exists(importer):
@@ -96,6 +102,82 @@ func _run() -> void:
 	await _check_frames()
 	_remove_work(_work)
 	_finish()
+
+
+## content/mips.gd on small made-up textures: a cut-out RGBA8 one, a DXT5 one with cut-out alpha and
+## an opaque DXT1 one get a full chain whose first level is their own bytes, and every level of a
+## cut-out lets as large a share of its texels through an alpha test at 128 as the first does
+## (within MIPS_COVERAGE_TOLERANCE). A DXT1 texture with cut-out alpha, which the S3TC compressor
+## turns into DXT5, keeps its one level and its bytes.
+func _check_mips() -> void:
+	var cut := Image.create_empty(256, 256, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var cells := PackedFloat32Array()
+	for c in 64 * 64:
+		cells.append(1.0 if rng.randf() < 0.3 else 0.0)
+	for y in 256:
+		for x in 256:
+			# Specks: a random three in ten of the 4 by 4 cells solid, the rest clear.
+			cut.set_pixel(x, y, Color(x / 255.0, y / 255.0, 0.5, cells[(y / 4) * 64 + x / 4]))
+	var rgba := cut.duplicate() as Image
+	_check_mips_of("an RGBA8 cut-out", rgba, Image.FORMAT_RGBA8, true)
+	var dxt5 := cut.duplicate() as Image
+	dxt5.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_SRGB)
+	_expect(dxt5.get_format() == Image.FORMAT_DXT5, "the made-up cut-out compresses as DXT5")
+	_check_mips_of("a DXT5 cut-out", dxt5, Image.FORMAT_DXT5, true)
+	var opaque := Image.create_empty(256, 256, false, Image.FORMAT_RGBA8)
+	opaque.fill(Color(0.2, 0.5, 0.8, 1.0))
+	opaque.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_SRGB)
+	_expect(opaque.get_format() == Image.FORMAT_DXT1, "an opaque texture compresses as DXT1")
+	_check_mips_of("an opaque DXT1", opaque, Image.FORMAT_DXT1, false)
+	# DXT1 blocks in their three-colour mode (first colour not above the second), every other
+	# column of texels index 3: clear.
+	var blocks := PackedByteArray()
+	for b in 64 * 64:
+		blocks.append_array(PackedByteArray([0x00, 0x00, 0xFF, 0xFF, 0xCC, 0xCC, 0xCC, 0xCC]))
+	var punched := Image.create_from_data(256, 256, false, Image.FORMAT_DXT1, blocks)
+	var info := {"kind": "2d", "mips": 1, "filter": 1, "width": 256, "height": 256}
+	Mips.complete(punched, info)
+	_expect(not punched.has_mipmaps() and int(info["mips"]) == 1 and punched.get_data() == blocks,
+		"a DXT1 texture with cut-out alpha keeps its one level and its bytes (its levels would be DXT5)")
+
+
+func _check_mips_of(what: String, image: Image, format: Image.Format, cut_out: bool) -> void:
+	var first := image.get_data()
+	var info := {"kind": "2d", "mips": 1, "filter": 1, "width": 256, "height": 256}
+	Mips.complete(image, info)
+	_expect(image.has_mipmaps() and image.get_format() == format and int(info["mips"]) == 9,
+		"%s gets nine levels in its own format: %d, format %d" % [what, int(info["mips"]), image.get_format()])
+	_expect(image.get_data().slice(0, first.size()) == first, "%s keeps its own bytes as its first level" % what)
+	if not cut_out or not image.has_mipmaps():
+		return
+	var plain := image.duplicate() as Image
+	if plain.is_compressed():
+		plain.decompress()
+	plain.convert(Image.FORMAT_RGBA8)
+	var data := plain.get_data()
+	var base := _alpha_share(data, 0, 256 * 256)
+	var worst := 0.0
+	var shares := PackedStringArray()
+	for level in range(1, 6):
+		var side := 256 >> level
+		var share := _alpha_share(data, plain.get_mipmap_offset(level), side * side)
+		shares.append("%.3f" % share)
+		if side >= MIPS_COVERAGE_SIDE:
+			worst = maxf(worst, absf(share - base))
+	print("content_test: %s, share through alpha 128 by level: %.3f, %s" % [what, base, ", ".join(shares)])
+	_expect(worst <= MIPS_COVERAGE_TOLERANCE,
+		"%s: the share of texels at alpha 128 or more stays %.3f on levels of %d texels a side or more, off by %.3f at most (at most %.2f)" % [
+			what, base, MIPS_COVERAGE_SIDE, worst, MIPS_COVERAGE_TOLERANCE])
+
+
+static func _alpha_share(data: PackedByteArray, start: int, count: int) -> float:
+	var through := 0
+	for i in count:
+		if data[start + i * 4 + 3] >= Mips.CUT:
+			through += 1
+	return float(through) / count
 
 
 func _finish() -> void:
