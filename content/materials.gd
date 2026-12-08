@@ -412,9 +412,10 @@ static func _standard(mat: ShaderMaterial, p: Props, main: String) -> String:
 	var emits := p.keyword("_EMISSION") or not p.has("_EmissionMap")
 	mat.set_shader_parameter(&"emission_color", p.color("_EmissionColor", Color.BLACK) if emits else Color.BLACK)
 	mat.set_shader_parameter(&"emission_map", p.texture("_EmissionMap"))
-	mat.set_shader_parameter(&"mode", int(p.number("_Mode", 0.0)))
+	var mode := int(p.number("_Mode", 0.0))
+	mat.set_shader_parameter(&"mode", mode)
 	mat.set_shader_parameter(&"cutoff", p.number("_Cutoff", 0.5))
-	return Shaders.standard(slots)
+	return Shaders.standard(slots, mode)
 
 
 ## A shader without public source, read from what it declares: its main texture and colour, a glow

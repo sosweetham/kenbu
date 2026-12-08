@@ -359,8 +359,10 @@ void fragment() {
 ## set, else _Metallic and _Glossiness; _BumpMap unpacked as UnpackScaleNormal does (x from alpha
 ## times red, so DXT5nm and RGB maps both work); occlusion from the map's green; emission
 ## _EmissionColor x _EmissionMap when _EMISSION is on; `mode` 1 cuts out below _Cutoff, 2 fades
-## (alpha blend), 3 is transparent (premultiplied diffuse).
-static func standard(slots: Dictionary) -> String:
+## (alpha blend), 3 is transparent (premultiplied diffuse). Only a fade or transparent `mode` writes
+## ALPHA: Godot draws a shader that writes it at all, under a uniform that never asks, in its
+## transparent pass, sorted by object and writing no depth.
+static func standard(slots: Dictionary, mode: int) -> String:
 	var code := "uniform vec4 color : source_color = vec4(1.0);\n" + sampler("main_tex", slots.main)
 	code += """uniform vec4 main_st = vec4(1.0, 1.0, 0.0, 0.0);
 uniform float metallic = 0.0;
@@ -405,15 +407,12 @@ void fragment() {
 	AO = mix(1.0, texture(occlusion_map, uv).g, occlusion_strength);
 	EMISSION = emission_color.rgb * texture(emission_map, uv).rgb;
 	ALBEDO = albedo.rgb;
-	if (mode == 2) {
-		ALPHA = albedo.a;
-	} else if (mode == 3) {
-		ALBEDO *= albedo.a;
-		ALPHA = albedo.a;
-	}
-}
 """
-	return code
+	if mode == 2:
+		code += "\tALPHA = albedo.a;\n"
+	elif mode == 3:
+		code += "\tALBEDO *= albedo.a;\n\tALPHA = albedo.a;\n"
+	return code + "}\n"
 
 
 ## Unity's legacy and standard particle shaders (DefaultResourcesExtra Particle*.shader):

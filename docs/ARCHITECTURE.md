@@ -1685,7 +1685,11 @@ below.
   (`ports`), one of the SDK families in `content/shaders.gd`, the translation of the shader's own
   compiled program, and last a guess from its declared properties, marked approximate. A blended
   material keeps Unity's queue order through `Materials.order` (`Translated.priority`: queue -
-  3000, the lowest below 2501).
+  3000, the lowest below 2501). Every loader registers the hand ports before it reads a model
+  (avatars too: `avatar.gd` `wear_imported`), so a material is built alike whatever was read first.
+  An opaque pass's shader never writes `ALPHA`, not even under a condition that is never true:
+  Godot draws any shader that writes it in its transparent pass, sorted by object and writing no
+  depth, and an avatar's hair behind its face was drawn over the face.
 
 ### Translated shaders (`tools/kenbu-shader/`, `content/translated/`)
 - `tools/kenbu-shader/` (Rust, uses `kenbu-import` as a library) reads every Shader object in a
@@ -1892,7 +1896,8 @@ The rules below are what the code does about the avatar's requirements, and `tes
   stay right-handed), the left grip driving its right hand. It is sized as the player wears it
   (their eye height times that avatar's height setting, at once when it changes), hidden
   (and not processed) on every other page, screen and state, and kept loaded to show again at once.
-  `tools/showroom_shot.gd` pictures both ways.
+  `tools/showroom_shot.gd` pictures both ways; `tools/preview_shot.gd` pictures it as the headset
+  draws it (multiview, the project's MSAA) at given distances, from the front, side and back.
 - An imported avatar's Dynamic Bones (`content/avatars/dynamic_bones.gd`, a SkeletonModifier3D
   after the solver's) run as Dynamic Bone computes them (`content/dynamic_bone.gd`, the maths the
   sabers use), one per DynamicBone component, run while it is enabled and active, with every

@@ -149,8 +149,10 @@ static func _result(entry: Dictionary, mat: ShaderMaterial, state: Dictionary, c
 	var shader: Dictionary = entry.get("shader", {}) if entry.get("shader") is Dictionary else {}
 	var queue := Materials.render_queue(entry, shader)
 	var blended := int(state.blend) != Shaders.Blend.OPAQUE
-	var finish := "\nconst int GLOW_MODE = %d;\nconst bool BLENDED = %s;\nconst bool ALPHA_ONE = %s;\n" % [
-		int(state.get("glow_mode", 0)), "true" if blended else "false",
+	# Godot draws a shader that writes ALPHA at all, under a condition that is never true too, in its
+	# transparent pass, sorted by object and writing no depth: an opaque pass leaves it unwritten.
+	var finish := "\n#define KENBU_BLENDED\n" if blended else "\n"
+	finish += "const int GLOW_MODE = %d;\nconst bool ALPHA_ONE = %s;\n" % [int(state.get("glow_mode", 0)),
 		"true" if int(state.blend) == Shaders.Blend.ADD and int(state.src) == 1 else "false"]
 	finish += FINISH
 	mat.shader = Shaders.shader(Shaders.assemble(state, finish + code))
@@ -181,9 +183,9 @@ vec4 finish_color(vec4 c, out float alpha) {
 const OUT: String = """	float out_alpha;
 	vec4 shown = finish_color(col, out_alpha);
 	ALBEDO = shown.rgb;
-	if (BLENDED) {
-		ALPHA = out_alpha;
-	}
+#ifdef KENBU_BLENDED
+	ALPHA = out_alpha;
+#endif
 """
 
 
