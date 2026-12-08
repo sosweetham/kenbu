@@ -11,6 +11,7 @@
 extends RefCounted
 
 const Materials = preload("res://content/materials.gd")
+const Mips = preload("res://content/mips.gd")
 const Model = preload("res://content/model.gd")
 const Translated = preload("res://content/translated/translated.gd")
 
@@ -407,6 +408,7 @@ static func _decode(dir: String, info: Dictionary) -> Variant:
 			return null
 		if not path.ends_with(".dds") and int(info.get("mips", 1)) > 1:
 			image.generate_mipmaps()
+		Mips.complete(image, info)
 		images.append(image)
 	if String(info.get("kind", "2d")) == "cube":
 		return images if images.size() == 6 else null

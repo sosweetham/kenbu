@@ -7,12 +7,14 @@
 ##     --script res://tools/avatars_shot.gd -- <out dir> <BeatMods avatar id>...
 ## Writes <out dir>/<id>.png: standing (Side), mid-swing (Over the shoulder), mid-swing (Side), the
 ## preview. Avatars come from MODELSABER_DIR/avatar/<id> (default ~/projs/modelsaber); each is
-## converted into AVATARS_WORK (default: the system's temp folder) and removed after its picture.
+## converted and its shaders translated (as content/loader.gd `install` does) into AVATARS_WORK
+## (default: the system's temp folder) and removed after its picture.
 extends SceneTree
 
 const Avatar = preload("res://avatar/avatar.gd")
 const Loader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
+const Translated = preload("res://content/translated/translated.gd")
 const Wear = preload("res://content/avatars/wear.gd")
 const Synthetic = preload("res://avatar/synthetic.gd")
 const Playback = preload("res://avatar/playback.gd")
@@ -70,6 +72,9 @@ func _shoot(id: String) -> void:
 	if not bool(summary.get("ok", false)):
 		print("avatars_shot: %s does not convert: %s" % [id, summary.get("error")])
 		return
+	var translated := Translated.translate(bundle, dir)
+	if not bool(translated.get("ok", false)):
+		print("avatars_shot: %s keeps its fallback materials: %s" % [id, translated.get("error")])
 	var model := Loader.load_model(dir)
 	if model == null:
 		print("avatars_shot: %s does not load" % id)
@@ -221,9 +226,11 @@ func _preview(id: String, dir: String) -> Image:
 		var bytes := FileAccess.get_file_as_bytes(path)
 		if bytes.is_empty():
 			continue
-		for loader: Callable in [image.load_png_from_buffer, image.load_jpg_from_buffer, image.load_webp_from_buffer]:
-			if loader.call(bytes) == OK:
-				return image
+		var loaders: Dictionary = {"jpg": image.load_jpg_from_buffer, "jpeg": image.load_jpg_from_buffer,
+			"webp": image.load_webp_from_buffer}
+		var decode: Callable = loaders.get(path.get_extension().to_lower(), image.load_png_from_buffer)
+		if decode.call(bytes) == OK:
+			return image
 	return null
 
 

@@ -25,6 +25,7 @@
 ## or hips, the solver's bones are left as it
 ## posed them, a component turned off by an event or an inactive object rests, and the colliders are
 ## the size the author made them.
+## YoRHa No.2 Type A's Cloth sword tassel, run as Dynamic Bone, hangs under its pommel through the cuts.
 ## Checks failing by a known issue (docs/ARCHITECTURE.md, "Known issues (deferred)") print as KNOWN
 ## every run and are left out of the exit code.
 ## A bounded Dynamic Bone (content/dynamic_bone.gd `bounded`, as avatars run them) never flings: a
@@ -80,6 +81,12 @@ const NO_RIG: String = "3938"
 ## chains) hangs over her legs' and hips' colliders.
 const TIE: String = "6349"
 const SKIRT: String = "6350"
+## Unity Cloth carried over as Dynamic Bones (tools/kenbu-import/src/cloth.rs): YoRHa No.2 Type
+## A's back sword has a cloth tassel pinned at its pommel, skinned to Weapon1_back_strand_2..7, which
+## Kenbu left standing up from the pommel. It hangs below the pommel through the cuts, by at least
+## CLOTH_HANG (metres) once settled. Her hair textures ship with one mip level (content/mips.gd).
+const CLOTH: String = "6369"
+const CLOTH_HANG: float = 0.05
 ## Rigs too far from a person's build to be fitted (avatar/avatar.gd FIT_SHARE): the duck's arms are
 ## too short even stretched, 4025's shoulders and arms too wide. Each is refused, and the real path
 ## then wears Kenbu's own body.
@@ -225,6 +232,7 @@ func _run() -> void:
 	_check_data()
 	await _check_tie()
 	await _check_skirt()
+	await _check_cloth()
 	await _check_mirror()
 	await _check_loading()
 	await _check_prepared()
@@ -752,6 +760,44 @@ func _drive_real(avatar: Node3D, take: Take, span: float, measure: Callable, at:
 	await process_frame
 	_per_frame = Callable()
 	skeleton.skeleton_updated.disconnect(on_updated)
+
+
+## YoRHa A2's sword tassel (CLOTH) is a Dynamic Bone chain made from its Cloth that hangs under the
+## pommel through the grid's cuts; her single-mip hair has mipmaps that keep its cut-out coverage.
+func _check_cloth() -> void:
+	var worn := _wear_real(CLOTH)
+	if worn.is_empty():
+		return
+	var avatar: Node3D = worn[0]
+	var model: Model = worn[1]
+	var made := 0
+	for c: Dictionary in model.sidecar.get("components", []):
+		if String(c.get("class", "")) == "DynamicBone" and c.get("from") != null:
+			made += 1
+	_expect(made == 1, "%s: one Dynamic Bone chain is made from the sword's Cloth: %d" % [CLOTH, made])
+	for info: Dictionary in model.sidecar.get("textures", []):
+		if String(info.get("name", "")) == "A2_Hair1_D":
+			_expect(int(info.get("mips", 1)) > 1, "%s: the one-level hair texture gets mipmaps: %d" % [CLOTH, int(info.get("mips", 1))])
+	var skeleton: Skeleton3D = avatar.skeleton
+	var pommel := skeleton.find_bone("Weapon1_back_strand_1")
+	var tip := skeleton.find_bone("Weapon1_back_strand_7")
+	_expect(pommel >= 0 and tip >= 0, "%s: the tassel's bones are there" % CLOTH)
+	if pommel < 0 or tip < 0:
+		_drop(avatar, model, CLOTH)
+		return
+	var span := TPose.span_of(Avatar.PERSON_GRIPS_PER_HEIGHT * TPose.standing_height(EYES), EYES)
+	var highest: Array[float] = [-INF, -INF]
+	var measure := func(frame: int) -> void:
+		var to_world := skeleton.global_transform
+		var rise := (to_world * skeleton.get_bone_global_pose(tip).origin).y \
+			- (to_world * skeleton.get_bone_global_pose(pommel).origin).y
+		highest[0 if frame < SETTLE_FRAMES else 1] = maxf(highest[0 if frame < SETTLE_FRAMES else 1], rise)
+	await _drive_real(avatar, Synthetic.grid_cuts(EYES), span, measure)
+	_expect(highest[0] < 0.0, "%s: the tassel starts under the pommel: its tip at most %.3f m above it" % [CLOTH, highest[0]])
+	_expect(highest[1] < -CLOTH_HANG, "%s: through the cuts the tassel's tip stays %.2f m under the pommel: at most %.3f m" % [
+		CLOTH, CLOTH_HANG, highest[1]])
+	print("avatars_test: %s tassel tip at most %.3f m from the pommel (start), %.3f m (cuts)" % [CLOTH, highest[0], highest[1]])
+	_drop(avatar, model, CLOTH)
 
 
 ## Puts avatar `id` on for the real-frame checks; null when it is not worn.

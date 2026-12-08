@@ -18,6 +18,7 @@ use std::time::Instant;
 use crate::animation;
 use crate::builtin;
 use crate::bundle::Bundle;
+use crate::cloth;
 use crate::container;
 use crate::gltf::{self, Builder};
 use crate::materials::{self, Tables};
@@ -249,6 +250,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         }
     }
     c.resolve_components();
+    c.cloth_as_dynamic_bones(&humanoids);
     c.bind_animators();
     let by_path = c.container_assets(&container_entries(&b)?);
     let content_type = content_type(&container_names, &c.components, package.is_some());
@@ -1076,6 +1078,293 @@ impl Converter<'_> {
         }
         let shapes: Vec<String> = self.decoded.values().flat_map(|d| d.blend_channels.iter().map(|c| c.name.clone())).collect();
         animation::Names::new(material.iter().map(String::as_str), shapes.iter().map(String::as_str))
+    }
+
+    /// Each Cloth on a skinned mesh as DynamicBone chains of the bones its free vertices follow
+    /// (cloth.rs), with its colliders as DynamicBoneColliders; appended to the components, each
+    /// entry's "from" naming the component it was made from. A bone stays with the body, and its
+    /// vertices with their skinning, when it is a humanoid bone or above one, or when another
+    /// skinned mesh uses it: a cape or coat skinned to the spine and arms must not take the body.
+    fn cloth_as_dynamic_bones(&mut self, humanoids: &[Value]) {
+        let mut kept: HashSet<usize> = HashSet::new();
+        for h in humanoids {
+            for n in h["bones"].as_object().into_iter().flat_map(|b| b.values()).filter_map(Value::as_u64) {
+                let mut walk = Some(n as usize);
+                while let Some(i) = walk {
+                    if !kept.insert(i) {
+                        break;
+                    }
+                    walk = self.parent.get(i).copied().flatten();
+                }
+            }
+        }
+        let mut colliders: HashMap<usize, usize> = HashMap::new();
+        for ci in 0..self.components.len() {
+            if self.components[ci]["class"] != "Cloth" {
+                continue;
+            }
+            let Some(node) = self.components[ci]["node"].as_u64().map(|n| n as usize) else { continue };
+            let name = self.node_meta[node]["name"].as_str().unwrap_or("?").to_string();
+            let mut body = kept.clone();
+            body.extend(self.bones_skinned_outside(node));
+            match self.cloth_chains(ci, node, &body, &mut colliders) {
+                Ok(0) => self.warnings.push(format!(
+                    "{name}: Cloth's free vertices follow the body's bones or its pinned ones, so they keep their skinned shape"
+                )),
+                Ok(_) => {}
+                Err(e) => self.warnings.push(format!("{name}: Cloth: {e:#}")),
+            }
+        }
+    }
+
+    /// The bones that some skinned mesh other than the one on `node`, drawn as the prefab is saved,
+    /// gives weight to. A hidden variant (YoRHa's long sword, off until an event shows it) leaves its
+    /// bones to the chain.
+    fn bones_skinned_outside(&self, node: usize) -> HashSet<usize> {
+        let mut out = HashSet::new();
+        for c in &self.components {
+            if c["class"] != "SkinnedMeshRenderer" || c["node"].as_u64() == Some(node as u64) {
+                continue;
+            }
+            let Some(at) = c["node"].as_u64().map(|n| n as usize) else { continue };
+            if !c["enabled"].as_bool().unwrap_or(true) || !self.active_in_hierarchy(at) {
+                continue;
+            }
+            let Some(mi) = c["fields"]["m_Mesh"]["mesh"].as_u64().map(|m| m as usize) else { continue };
+            let Some(key) = self.mesh_index.iter().find(|(_, i)| **i == mi).map(|(k, _)| *k) else { continue };
+            let Some(d) = self.decoded.get(&key) else { continue };
+            let (Some(joints), Some(weights)) = (&d.joints, &d.weights) else { continue };
+            let bones: Vec<Option<u64>> =
+                c["fields"]["m_Bones"].as_array().into_iter().flatten().map(|b| b["node"].as_u64()).collect();
+            let mut used = vec![false; bones.len()];
+            for (j, w) in joints.iter().zip(weights) {
+                for k in 0..4 {
+                    if w[k] > 0.0
+                        && let Some(u) = used.get_mut(j[k] as usize)
+                    {
+                        *u = true;
+                    }
+                }
+            }
+            out.extend(bones.iter().zip(&used).filter(|(_, u)| **u).filter_map(|(b, _)| b.map(|b| b as usize)));
+        }
+        out
+    }
+
+    fn active_in_hierarchy(&self, node: usize) -> bool {
+        let mut walk = Some(node);
+        let mut guard = 0;
+        while let Some(n) = walk {
+            if !self.node_meta[n]["active"].as_bool().unwrap_or(true) || guard > self.parent.len() {
+                return false;
+            }
+            walk = self.parent[n];
+            guard += 1;
+        }
+        true
+    }
+
+    /// The chains made from Cloth component `ci` on `node`, leaving the `body` bones alone; how many.
+    fn cloth_chains(
+        &mut self,
+        ci: usize,
+        node: usize,
+        body: &HashSet<usize>,
+        colliders: &mut HashMap<usize, usize>,
+    ) -> Result<usize> {
+        let renderer = self.node_meta[node]["components"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .map(|c| c as usize)
+            .find(|&c| self.components[c]["class"] == "SkinnedMeshRenderer")
+            .ok_or_else(|| anyhow!("no SkinnedMeshRenderer beside it"))?;
+        let mi = self.components[renderer]["fields"]["m_Mesh"]["mesh"]
+            .as_u64()
+            .ok_or_else(|| anyhow!("its renderer has no mesh"))? as usize;
+        let key =
+            *self.mesh_index.iter().find(|(_, i)| **i == mi).map(|(k, _)| k).ok_or_else(|| anyhow!("mesh {mi}"))?;
+        let d = &self.decoded[&key];
+        let (Some(joints), Some(weights)) = (&d.joints, &d.weights) else { bail!("its mesh is not skinned") };
+        let cloth = &self.components[ci]["fields"];
+        let free: Vec<bool> = cloth["m_Coefficients"]
+            .as_array()
+            .ok_or_else(|| anyhow!("no m_Coefficients"))?
+            .iter()
+            .map(|c| c["maxDistance"].as_f64().unwrap_or(0.0) > 0.0)
+            .collect();
+        let (particle, count) = cloth::weld(&d.positions);
+        if count != free.len() {
+            bail!("{} coefficients for {count} welded vertices", free.len());
+        }
+        let bones: Vec<Option<usize>> = self.components[renderer]["fields"]["m_Bones"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|b| b["node"].as_u64().map(|n| n as usize))
+            .collect();
+        let per_bone = cloth::bone_weights(&particle, &free, joints, weights, bones.len());
+        let mut moved = HashSet::new();
+        let mut weighted = HashSet::new();
+        for (b, w) in bones.iter().zip(&per_bone) {
+            let Some(b) = *b else { continue };
+            if w.1 > 0.0 {
+                weighted.insert(b);
+            }
+            if cloth::moved(*w) && !body.contains(&b) {
+                moved.insert(b);
+            }
+        }
+        let chains: Vec<cloth::Chain> = cloth::chains(&moved, &weighted, &self.parent, &self.children)
+            .into_iter()
+            .filter(|c| !self.dynamic_bone_moves(c.root))
+            .collect();
+        if chains.is_empty() {
+            return Ok(if moved.is_empty() { 0 } else { 1 });
+        }
+
+        let cloth = self.components[ci]["fields"].clone();
+        let number = |k: &str, d: f64| cloth[k].as_f64().filter(|x| x.is_finite()).unwrap_or(d);
+        let external = [
+            cloth["m_ExternalAcceleration"]["x"].as_f64().unwrap_or(0.0),
+            cloth["m_ExternalAcceleration"]["y"].as_f64().unwrap_or(0.0),
+            cloth["m_ExternalAcceleration"]["z"].as_f64().unwrap_or(0.0),
+        ];
+        let world = self.world(node);
+        let lossy = (world[0] * world[0] + world[1] * world[1] + world[2] * world[2]).sqrt();
+        let force = cloth::force(cloth["m_UseGravity"].as_bool().unwrap_or(true), external, lossy);
+        let mut shapes = Vec::new();
+        let pairs =
+            cloth["m_SphereColliders"].as_array().into_iter().flatten().flat_map(|p| [&p["first"], &p["second"]]);
+        for r in cloth["m_CapsuleColliders"].as_array().into_iter().flatten().chain(pairs) {
+            let Some(source) = r["component"].as_u64().map(|c| c as usize) else { continue };
+            if let Some(&made) = colliders.get(&source) {
+                shapes.push(made);
+                continue;
+            }
+            let class = self.components[source]["class"].as_str().unwrap_or("");
+            if class != "CapsuleCollider" && class != "SphereCollider" {
+                continue;
+            }
+            let f = &self.components[source]["fields"];
+            let fields = json!({
+                "m_Center": f["m_Center"], "m_Radius": f["m_Radius"],
+                "m_Height": if class == "CapsuleCollider" { f["m_Height"].clone() } else { json!(0.0) },
+                "m_Direction": if class == "CapsuleCollider" { f["m_Direction"].clone() } else { json!(1) },
+                "m_Bound": 0,
+            });
+            let at = self.components[source]["node"].clone();
+            let enabled = self.components[source]["enabled"].as_bool().unwrap_or(true);
+            let made = self.push_made(at, "DynamicBoneCollider", enabled, source, fields);
+            colliders.insert(source, made);
+            shapes.push(made);
+        }
+        let enabled = self.components[ci]["enabled"].as_bool().unwrap_or(true);
+        let inert = (1.0 - number("m_WorldVelocityScale", 0.5)).clamp(0.0, 1.0);
+        let damping = number("m_Damping", 0.0).clamp(cloth::MIN_DAMPING, 1.0);
+        let made = chains.len();
+        for chain in &chains {
+            self.hang_chain(chain.root, &chain.exclusions, &moved);
+        }
+        for chain in chains {
+            let fields = json!({
+                "m_Root": {"node": chain.root},
+                "m_UpdateRate": cloth::RATE, "m_UpdateMode": 0,
+                "m_Damping": damping, "m_Elasticity": cloth::ELASTICITY, "m_Stiffness": cloth::STIFFNESS, "m_Inert": inert,
+                "m_Friction": number("m_Friction", 0.0), "m_Radius": 0.0,
+                "m_EndLength": 0.0, "m_EndOffset": {"x": 0.0, "y": 0.0, "z": 0.0},
+                "m_Gravity": {"x": 0.0, "y": 0.0, "z": 0.0},
+                "m_Force": {"x": force[0], "y": force[1], "z": force[2]},
+                "m_FreezeAxis": 0,
+                "m_Colliders": shapes.iter().map(|&s| json!({"node": self.components[s]["node"], "component": s})).collect::<Vec<_>>(),
+                "m_Exclusions": chain.exclusions.iter().map(|&e| json!({"node": e})).collect::<Vec<_>>(),
+            });
+            self.push_made(json!(node), "DynamicBone", enabled, ci, fields);
+        }
+        Ok(made)
+    }
+
+    /// Turns the moved bones below `root` that point up to hang in the rest pose (cloth.rs `hang`),
+    /// parents first. Runs after the skins are built, so the meshes follow their bones down.
+    fn hang_chain(&mut self, root: usize, exclusions: &[usize], moved: &HashSet<usize>) {
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            let kids: Vec<usize> = self.children[n].iter().copied().filter(|c| !exclusions.contains(c)).collect();
+            if moved.contains(&n)
+                && self.unbranched(n, moved)
+                && let Some(&child) = kids.iter().find(|c| moved.contains(c)).or(kids.first())
+                && let Some(p) = self.parent[n]
+                && let Some(inv) = gltf::inverse(&self.world(p))
+            {
+                let (bone, below) = (self.world(n), self.world(child));
+                let offset = [below[12] - bone[12], below[13] - bone[13], below[14] - bone[14]];
+                let local = |v: [f64; 3]| -> [f64; 3] {
+                    std::array::from_fn(|r| inv[r] * v[0] + inv[4 + r] * v[1] + inv[8 + r] * v[2])
+                };
+                let get = |k: usize, d: f64| self.g.nodes[n]["rotation"].get(k).and_then(Value::as_f64).unwrap_or(d);
+                let rotation = [get(0, 0.0), get(1, 0.0), get(2, 0.0), get(3, 1.0)];
+                let hung = cloth::hang(rotation, local(offset), local([0.0, -1.0, 0.0]));
+                if hung != rotation {
+                    self.g.nodes[n]["rotation"] = json!(hung.map(|x| x as f32));
+                }
+            }
+            stack.extend(kids);
+        }
+    }
+
+    /// Whether the `moved` bones from `node` down form one line (a tassel, a strand), not a garment.
+    fn unbranched(&self, node: usize, moved: &HashSet<usize>) -> bool {
+        let mut n = node;
+        loop {
+            let mut next = self.children[n].iter().filter(|c| moved.contains(c));
+            match (next.next(), next.next()) {
+                (None, _) => return true,
+                (Some(&c), None) => n = c,
+                _ => return false,
+            }
+        }
+    }
+
+    /// Whether a DynamicBone already moves `node`: one of its roots is `node` or above it with no
+    /// exclusion between.
+    fn dynamic_bone_moves(&self, node: usize) -> bool {
+        self.components.iter().filter(|c| c["class"] == "DynamicBone").any(|c| {
+            let f = &c["fields"];
+            let roots: HashSet<u64> = std::iter::once(&f["m_Root"])
+                .chain(f["m_Roots"].as_array().into_iter().flatten())
+                .filter_map(|r| r["node"].as_u64())
+                .collect();
+            let excluded: HashSet<u64> =
+                f["m_Exclusions"].as_array().into_iter().flatten().filter_map(|r| r["node"].as_u64()).collect();
+            let mut walk = Some(node);
+            let mut guard = 0;
+            while let Some(n) = walk {
+                if excluded.contains(&(n as u64)) || guard > self.parent.len() {
+                    return false;
+                }
+                if roots.contains(&(n as u64)) {
+                    return true;
+                }
+                walk = self.parent[n];
+                guard += 1;
+            }
+            false
+        })
+    }
+
+    /// Appends a component the importer made from component `from`; its index.
+    fn push_made(&mut self, node: Value, class: &str, enabled: bool, from: usize, fields: Value) -> usize {
+        let index = self.components.len();
+        if let Some(n) = node.as_u64()
+            && let Some(list) = self.node_meta[n as usize]["components"].as_array_mut()
+        {
+            list.push(json!(index));
+        }
+        self.components.push(json!({
+            "node": node, "unity_id": Value::Null, "class": class, "enabled": enabled, "from": from, "fields": fields,
+        }));
+        index
     }
 
     /// Per Animator component: `paths`, the nodes its controller's clips name, by the CRC-32 of

@@ -14,6 +14,7 @@
 mod animation;
 mod builtin;
 mod bundle;
+mod cloth;
 mod container;
 mod convert;
 #[cfg(test)]

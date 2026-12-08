@@ -1620,6 +1620,18 @@ below.
   (Godot 4.7 rejects sparse indices that do not end their view, gltf_accessor.cpp L589), with
   node weights weight / last frame weight; hierarchies deeper than 1,000 levels are refused
   (Godot's loader overflows its worker's stack near 4,500).
+  Unity's Cloth has no solver in Kenbu, so the importer carries a Cloth on a skinned mesh over as
+  Dynamic Bone (`src/cloth.rs`): its m_Coefficients are per position-welded vertex, and the bones
+  that mostly carry free vertices (maxDistance > 0) become DynamicBone chains from the pinned bone
+  above them, appended to the components with `"from"`: the Cloth's index. Gravity and external
+  acceleration become m_Force, Cloth's damping and m_WorldVelocityScale the damping and inertia,
+  its Capsule and Sphere colliders DynamicBoneColliders, and elasticity 0.2 with stiffness 0.6 keep
+  each segment within about 47 degrees of its rest shape (a sleeve's drapes are never thrown over
+  the head). Humanoid bones, the bones above them and bones another drawn skinned mesh uses stay
+  with the body, so a cape or coat skinned to the spine keeps its skinning (listed in `warnings`).
+  An unbranched chain's bones that point more than 30 degrees up are turned to hang in the rest
+  pose. YoRHa No.2 Type A and Type B's sword tassels stood 0.4 m up from the pommel without it;
+  23 of the 463 mirrored avatars have a Cloth, 13 become chains.
 - Development-time oracles, never shipped: `tools/kenbu-import/compare.py` (UnityPy, element by
   element) and `gltf_rules.py` (glTF 2.0 rules with spec sections).
 - Installed content lives in `user://content/<type>/<md5>/`, keyed by the file's MD5 and stamped
@@ -1632,7 +1644,12 @@ below.
   builds Kenbu materials from the sidecar (`content/materials.gd`, shader families in
   `content/shaders.gd`; a ColorMask 0 pass never draws; community shaders without source are
   approximated from their properties and marked so) and applies the node weights GLTFDocument
-  ignores. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
+  ignores. A 2D texture that ships with one mip level, at least 64 texels a side and not
+  point-filtered gets a full chain on the worker (`content/mips.gd`): the first level keeps the
+  bundle's bytes, the others are made from it (a cut-out alpha scaled per level to keep the share
+  of texels passing 0.5) and compressed in the source's DXT format, and the sidecar entry's `mips`
+  is raised so that its samplers filter between levels; single-mip alpha-cut hair broke into specks
+  at a distance. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
   Dynamic Bone's maths, shared by sabers and avatars.
 - `content/model.gd` (the result): `root`, `extra_roots` (prefabs components reference, kept
   hidden under `prefabs`), lookups by glTF node index and Unity id, `component(i)`,
