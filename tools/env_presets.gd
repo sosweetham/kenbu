@@ -1817,7 +1817,8 @@ func _transit() -> Dictionary:
 	_begin()
 	var gate := _portal_frame(TRANSIT_GATE)
 	var shape := SightLine.SHAPES.find("squircle")
-	var hole := _fit_aperture(gate, shape, Vector3(1.0, 1.0, 1.0), 4.0, 4.0)
+	var round := Vector3(1.0, SightLine.SIDE * 2.0 / (SightLine.UP + SightLine.DOWN), SightLine.SIDE * 2.0 / (SightLine.UP + SightLine.DOWN))
+	var hole := _fit_aperture(gate, shape, round, 2.2, 4.0)
 	var centre: Vector3 = gate.centre
 	var end := _z(TRANSIT_GATE - 20.0)
 	_node(null, "Hall", Transform3D.IDENTITY, _mesh("Hall", func(b: Builder) -> void:

@@ -74,11 +74,14 @@ const PORTAL_MOST_TRIANGLES: int = 4096
 ## elsewhere in the promised view CAP_N and in the guard's margin CAP_G. The shader draws those caps
 ## as round regions about the hole rather than as these boxes (kinds/portal.gdshader), so no box
 ## shows in it, and lets its light rise to CAP_OUT (CAP_OUT_SOFT with reduce_flashing) only on its
-## lip, outside the guard. The notes stand out from it by being four times brighter.
-const CAP_S: float = 0.030
-const NOTE_SHARE: float = 0.25
-const CAP_N: float = 0.050
-const CAP_G: float = 0.080
+## lip, outside the guard. The caps are high enough for the throat to read as light (any hue at the
+## level of a dim room turns to mud); the notes stand out from it by being about twice as bright,
+## fully saturated against its pale colour, and moving against its stillness. RATE and GRADIENT
+## grow with the caps but less than they do, so it is calmer for its light than it was dim.
+const CAP_S: float = 0.150
+const NOTE_SHARE: float = 0.47
+const CAP_N: float = 0.260
+const CAP_G: float = 0.340
 const CAP_OUT: float = 0.60
 const CAP_OUT_SOFT: float = 0.35
 const SPAWN_YAW: float = 8.0
@@ -93,8 +96,8 @@ const WAVELENGTH: float = 4.0
 const SPEED: float = 4.0
 const PATTERN_SHARE: float = 0.25
 const STREAK_CLEAR: float = 7.0
-const RATE: float = 0.04
-const GRADIENT: float = 0.016
+const RATE: float = 0.10
+const GRADIENT: float = 0.035
 
 ## The shapes a portal's hole may have (the sidecar's portal `shape`, `aperture_radius`): an ellipse,
 ## an octagon (a rectangle with its corners cut), a lancet (a pointed arch over straight sides) and a

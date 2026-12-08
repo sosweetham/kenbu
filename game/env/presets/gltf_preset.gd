@@ -86,11 +86,14 @@ const PORTAL_REACH: float = 1.8
 ## Beats a dash runs along a light's `flow` line in the menus, a second.
 const FLOW_IDLE: float = 1.0
 ## The glow at the turned lanes' end (kinds/lane_end.gdshaderinc): each portal style's own hue
-## (kinds/portal.gdshader, its first), at LANE_GLOW_SHARE of the cap where notes appear and never
-## past LANE_GLOW_ROOM of that cap with the haze it adds to, paled LANE_GLOW_PALE towards white as
-## the portal is where notes appear (sight_line.gd NOTES_SATURATION); none without a portal.
-const LANE_GLOW_HUES: Array[Color] = [Color(1.0, 0.55, 0.14), Color(0.05, 0.75, 0.7), Color(1.0, 0.3, 0.5),
-	Color(0.1, 0.8, 1.0)]
+## (kinds/portal.gdshader, its bright one), at LANE_GLOW_SHARE of LANE_GLOW_CAP (dimmed as the cap
+## where notes appear is for dark note colours) and never past LANE_GLOW_ROOM of it with the haze it
+## adds to, paled LANE_GLOW_PALE towards white as the portal is where notes appear (sight_line.gd
+## NOTES_SATURATION); none without a portal. It is a soft stand-in round the whole turned view, not
+## the portal's throat, so it keeps the faint cap it was shaped for rather than the throat's.
+const LANE_GLOW_HUES: Array[Color] = [Color(1.0, 0.17, 0.0), Color(0.04, 0.8, 0.72), Color(1.0, 0.3, 0.58),
+	Color(0.04, 0.78, 1.0)]
+const LANE_GLOW_CAP: float = 0.03
 const LANE_GLOW_SHARE: float = 0.6
 const LANE_GLOW_PALE: float = 0.5
 const LANE_GLOW_ROOM: float = 0.9
@@ -959,8 +962,8 @@ func lane_glow() -> Vector3:
 		return Vector3.ZERO
 	var hue: Color = LANE_GLOW_HUES[clampi(int(_portal.get("style", 0)), 0, LANE_GLOW_HUES.size() - 1)].lerp(Color.WHITE, LANE_GLOW_PALE)
 	var luminance := hue.r * 0.2126 + hue.g * 0.7152 + hue.b * 0.0722
-	var level := minf(LANE_GLOW_SHARE * minf(SightLine.CAP_S, SightLine.NOTE_SHARE * _note_luminance),
-		maxf(LANE_GLOW_ROOM * SightLine.CAP_S - _haze_luminance, 0.0)) / luminance
+	var cap := LANE_GLOW_CAP * minf(1.0, SightLine.NOTE_SHARE * _note_luminance / SightLine.CAP_S)
+	var level := minf(LANE_GLOW_SHARE * cap, maxf(LANE_GLOW_ROOM * LANE_GLOW_CAP - _haze_luminance, 0.0)) / luminance
 	return Vector3(hue.r * level, hue.g * level, hue.b * level)
 
 

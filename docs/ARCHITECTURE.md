@@ -1144,27 +1144,36 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   lip's lights (still, their light driven), which are kept out of the view like any part. The
   shader works in the eye's angles and holds its light, in linear units before the linear tonemap
   (glow starts at 1.0), under caps set from `sight_line.gd`: where notes appear (8° either side, 5°
-  up, 9° down) at most 0.030 and a quarter of the darker note colour's luminance, and at most half
-  saturated (as shown, 8-bit), so a note never sits on its own colour (readability comes from the
-  luminance, at least 4:1 under the notes); elsewhere in the promised view 0.050 and in the guard
-  0.080. The caps follow the hole, not those boxes, so no box shows in it: an ellipse round where
-  notes appear (its corners on the box) easing to the view's cap over 6°, the view's cap all
-  through the hole, rising to 0.60 (0.35 with reduce_flashing) only across the last 0.4° before
-  the lip, which a fitted hole keeps outside the guard (a hole that is not fitted is still held to
-  the view's and the guard's caps). Its light is brightest in a heart on the axis and dimmer round
-  it, as light at a tunnel's end, rising again by the lip. Inside the view no pattern finer than
-  4°, none moving faster than 4°/s or above a quarter of the level, the rings gone within 5° of
-  the axis and radial streaks within 7°, brightness changing by at most 0.04 a second; a dither
-  breaks banding. Styles: 0 a throat of light (Foundry), 1 a nebula's
-  spiral arms (Orrery), 2 curtains of a veil (Nave), 3 shells rushing out (Transit), each in its own
-  hues: amber, teal and gold, rose and blue, cyan. The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
+  up, 9° down) at most 0.15 and 0.47 of the darker note colour's luminance (Kenbu's default notes
+  stand out about twice as bright), and at most half saturated (as shown, 8-bit), so a note never
+  sits on its own colour and stands out by its saturation and hue as well as its light; elsewhere
+  in the promised view 0.26 and in the guard 0.34. Lit like this the throat reads as light: at the
+  old caps (0.03 under the notes) every hue tonemapped to mud. The caps follow the hole, not those
+  boxes, so no box shows in it: an ellipse round where notes appear (its corners on the box, a
+  little dimmer still at its middle) easing to the view's cap over 8°, the view's cap out to the
+  lip, rising to 0.60 (0.35 with reduce_flashing) only across the last 0.4° before the lip, which a
+  fitted hole keeps outside the guard (a hole that is not fitted is still held to the view's and
+  the guard's caps). Its light is a smooth gradient, brightening from the calm middle to a glowing
+  lip, never darker in a ring and never mottled; its colour runs from a deep, low-saturation hue in
+  the middle (rose, indigo, violet, cobalt: the hues that stay clean when dim, never brown or grey)
+  to the style's own bright hue outwards, and a colour too bright for the glow threshold near the
+  guard is paled rather than dimmed, so its light never moves with its hue. Its pattern lives only
+  in the hole's outer band, round where notes appear: rings of light flowing out to the lip that
+  only add to the light, shown most as the style's second hue. Inside the view no pattern finer
+  than 4°, none moving faster than 4°/s or above a quarter of the level, radial streaks gone within
+  7° of the axis, brightness changing by at most 0.10 a second and 0.035 a degree; a fixed dither
+  of under one 8-bit step breaks banding. Styles: 0 a furnace's rings (Foundry, rose to orange),
+  1 a nebula's eye of three spiral arms (Orrery, indigo to teal with gold arms), 2 a rose window's
+  rings and petals (Nave, violet to rose with blue rings), 3 warp rings rushing out (Transit,
+  cobalt to cyan with blue rings). The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
   with reduce_flashing), the colours round the colour wheel the short way (never through grey) over
   0.6 s, a rim flash when the rim light rises, the flow (one band a bar, the period doubling until
   at most one a second, locked to the beat) and the swirl (with the mids, at most 4°/s, 2 with
   reduce_flashing); calm in the menus. The hole's outline is drawn by the same function in
   GDScript and the shader (`sight_line.gd` `aperture_radius`, the shape and size `gltf_preset.gd`
-  `_place_portal` reads from the disc's bounds about its pivot); each style leans 85% to its own
-  two hues and 15% to the map's lights, so every portal keeps its own colours.
+  `_place_portal` reads from the disc's bounds about its pivot); each style's hues turn 8% of the
+  way round the colour wheel to the map's lights' (keeping their saturation), so every portal keeps
+  its own colours.
   `tools/env_shot.gd --portal-meter` measures every pixel of the view on screen, two captures
   0.1 s apart, against the caps, the saturation where notes appear, the rate and the gradient over
   a degree; with `--turn=<degrees>` along turned lanes.
@@ -1225,10 +1234,10 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   330 m high with light flowing along its ribs, an organ's pipes rising with the bands,
   searchlights crossing the vault, tracery wheels and hanging coronas
   on ring spins, the west rose behind; the Rose Iris, a lancet arch of tracery ringed by 24 petals
-  turning on ring spins, round a veil) and Transit (a skyport over a night city: shuttles running
+  turning on ring spins, round a rose window of light) and Transit (a skyport over a night city: shuttles running
   the maglev viaducts, signal gantries overhead with lamps, rings and lasers, the city's towers
-  rising with the bands; the Launch Ring, a rounded square of coils with prongs, round a stream of
-  light). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
+  rising with the bands; the Launch Ring, a near-round ring of coils with prongs, round warp rings
+  of light). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
   promised view on the eye shots, `--extremes` forces every drive to both ends, `--wide` looks from
   far off to judge their scale, `--portal-meter` measures the light in the view);
   `SHOT_ENVIRONMENT` picks one in `game_shot`, `vr_shot`, `platforms_shot` and `chroma_shot`.

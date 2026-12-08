@@ -22,8 +22,8 @@ const HOLDERS: PackedStringArray = [
 ## Eclipse parts a preset may keep: its moon and halo glow, the aurora in its sky, the drifting motes.
 const KEEPABLE: PackedStringArray = ["moon", "aurora", "motes"]
 const KINDS: PackedStringArray = ["body", "light", "glow", "beam", "panel", "portal"]
-## The portal's looks (game/env/presets/kinds/portal.gdshader `style`): a heat throat, a nebula eye,
-## a light veil, warp shells.
+## The portal's looks (game/env/presets/kinds/portal.gdshader `style`): a furnace's rings, a nebula's
+## spiral eye, a rose window, warp rings.
 const PORTAL_STYLES: int = 4
 ## How often a band of the portal's light leaves its lip: each bar or each beat.
 const PORTAL_FLOWS: PackedStringArray = ["bar", "beat"]
