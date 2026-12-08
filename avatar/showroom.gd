@@ -81,7 +81,6 @@ func show_avatar(md5: String) -> void:
 	if avatar == null:
 		avatar = Avatar.new()
 		avatar.name = "ShowroomAvatar"
-		avatar.follows_autoplay = false
 		avatar.connect(&"worn", _on_worn)
 		# Asked for before it enters the tree, an imported avatar is the only one read: entering it
 		# with nothing asked, the avatar would read Kenbu's own body first.

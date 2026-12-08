@@ -83,7 +83,6 @@ const CENTRE_WEIGHT: float = 0.02
 ## pose its own motion shows: see `_estimate_hands`.
 func setup(avatar_: Node3D, take_: Take, arm_span: float = 0.0) -> void:
 	avatar = avatar_
-	avatar.follows_autoplay = false
 	take = take_
 	metrics = Metrics.new()
 	frame = 0

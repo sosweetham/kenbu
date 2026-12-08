@@ -17,7 +17,6 @@ const Settings = preload("res://avatar/settings.gd")
 const Solver = preload("res://avatar/solver.gd")
 const Layers = preload("res://game/layers.gd")
 const TPose = preload("res://xr/tpose.gd")
-const Autoplay = preload("res://game/autoplay.gd")
 const Loader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
 const Wear = preload("res://content/avatars/wear.gd")
@@ -70,7 +69,6 @@ var settings: Settings = null
 var body_solver: Solver = null
 var limbs_solver: Solver = null
 var guard: LimitAngularVelocityModifier3D = null
-var twist: BoneTwistDisperser3D = null
 var skeleton: Skeleton3D = null
 ## The model's root: scaled by `calibrate`, posed in its own (model) space.
 var model: Node3D = null
@@ -80,9 +78,6 @@ var arm_span: float = 0.0
 
 ## How long the upper arms and forearms are against the model's own, set by `calibrate`.
 var arm_fit: float = 1.0
-## Whether `drive` stands the body under the head of the desktop autoplay's own body in the frames
-## that autoplay posed the blades (game/autoplay.gd `body_head`); avatar/playback.gd turns it off.
-var follows_autoplay: bool = true
 ## The installed avatar being worn (content/model.gd), null for Kenbu's default, and its folder.
 var imported: Model = null
 var imported_dir: String = ""
@@ -570,8 +565,6 @@ func held_forearm(side: int) -> Vector3:
 func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, delta: float) -> void:
 	if body_solver == null:
 		return
-	if follows_autoplay and Autoplay.body_frame == Engine.get_process_frames():
-		head = Autoplay.body_head
 	var eyes := global_transform.affine_inverse() * head.origin
 	if _last_eyes != Vector3.INF and _last_eyes.distance_to(eyes) > JUMP_DISTANCE:
 		reset()
@@ -685,32 +678,6 @@ func _build_modifiers() -> void:
 	limbs_solver.name = "Limbs"
 	skeleton.add_child(limbs_solver)
 	limbs_solver.setup(Solver.Stage.LIMBS, humanoid, settings, body_solver)
-	# Forearm twist spread from the wrist up the forearm, as CustomAvatars' TwistRelaxer does;
-	# it keeps the hand's pose.
-	twist = BoneTwistDisperser3D.new()
-	twist.name = "ForearmTwist"
-	skeleton.add_child(twist)
-	twist.setting_count = 2
-	for side in 2:
-		twist.set_root_bone(side, humanoid.lower_arm[side])
-		twist.set_end_bone(side, humanoid.hand[side])
-		twist.set_extend_end_bone(side, true)
-		twist.set_end_bone_direction(side, _hand_direction(side))
-
-
-## The hand bone's local axis that runs along the hand, as a SkeletonModifier3D bone direction.
-func _hand_direction(side: int) -> int:
-	var along := humanoid.skeleton_rest[humanoid.hand[side]].basis.inverse() \
-		* (humanoid.model_rotation.inverse() * (humanoid.rest[humanoid.hand[side]].basis * humanoid.hand_axis[side]))
-	along = along.normalized()
-	var axes: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
-	var best := 0
-	for i in axes.size():
-		if along.dot(axes[i]) > along.dot(axes[best]):
-			best = i
-	return [SkeletonModifier3D.BONE_DIRECTION_PLUS_X, SkeletonModifier3D.BONE_DIRECTION_MINUS_X,
-		SkeletonModifier3D.BONE_DIRECTION_PLUS_Y, SkeletonModifier3D.BONE_DIRECTION_MINUS_Y,
-		SkeletonModifier3D.BONE_DIRECTION_PLUS_Z, SkeletonModifier3D.BONE_DIRECTION_MINUS_Z][best]
 
 
 ## The body on AVATAR, the head's meshes on THIRD_PERSON_ONLY.

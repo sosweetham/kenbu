@@ -2,11 +2,11 @@
 ## no bone ever changes length, and each hand holds its grip exactly. A grip beyond the arm's reach
 ## moves the body the way a person's does, in this order: the shoulder girdle (the clavicle swings
 ## forward and up inside anatomical limits), the chest turning and bending sideways under a still
-## head, then the whole upper body leaning after the hand, which carries the hips and, once the
-## weight leaves the feet, makes them step. The head leaves the headset only by that lean, which
-## moves no faster than a trunk does and comes back at ease; a grip that still outruns it is held
-## all the same, by the trunk bending from the waist at once (the hands are on the blades in every
-## frame; a body of its player's size seldom has to).
+## head, then the whole upper body leaning after the hand, which carries the hips but never the
+## feet: they step only when the headset itself moves the weight off them. The head leaves the
+## headset only by that lean, which moves no faster than a trunk does and comes back at ease; a
+## grip that still outruns it is held all the same, by the trunk bending from the waist at once
+## (the hands are on the blades in every frame; a body of its player's size seldom has to).
 ## The spine, root turn, elbow and step rules started from FinalIK's VRIK as CustomAvatars uses it
 ## (BeatSaberCustomAvatars@2ae7621b, Avatar/CustomIKSolverVR.cs); Kenbu's own code.
 ##
@@ -48,12 +48,13 @@ const MAX_BODY_SPEED: float = 4.0
 const TELEPORT_DISTANCE: float = 1.0
 ## The body goes after a guarded copy of each hand too. No hand moves faster than MAX_HAND_SPEED
 ## (the fastest swings in the replays reach 15 to 23 m/s): a grip that does is a tracking glitch,
-## and the copy stays where it was until the grip is back within what a hand could have covered
-## since (HAND_RETURN_SPEED) or has stayed away for GLITCH_HOLD. The arm holds the copy meanwhile: a
-## hand does not follow its controller's glitch either.
+## and the copy leaves that jump out (it goes on moving as the grip does, from where it was). A
+## grip that jumps back takes the jump out again; one that stays away for GLITCH_HOLD is caught up
+## with, eased over about GLITCH_EASE and never faster than a hand moves, so the copy never jumps
+## either. The arm holds the copy meanwhile: a hand does not follow its controller's glitch.
 const MAX_HAND_SPEED: float = 30.0
-const HAND_RETURN_SPEED: float = 4.0
-const GLITCH_HOLD: float = 0.5
+const GLITCH_HOLD: float = 0.15
+const GLITCH_EASE: float = 0.12
 ## A head bone this share of the eye height or nearer the joint a person's head nods about is
 ## carried rigidly from the eyes (`head_for`): within a centimetre of it a 30 degree nod moves the
 ## bone at most 5 mm from where the joint would carry it, a few degrees of knee. Kenbu's own body's
@@ -248,6 +249,20 @@ const TRACK_MAX_STEP: float = deg_to_rad(25.0)
 const SWITCH_MARGIN: float = 1.5
 const SWITCH_DELAY: float = 0.06
 const ELBOW_CONE: float = deg_to_rad(165.0)
+## The forearm takes this share of the hand's twist about it (the radius rolls over the ulna along
+## the whole forearm, so the skin between elbow and wrist turns about half as far as the hand), as
+## CustomAvatars' TwistRelaxer does. Past FOREARM_TWIST_EASY the share fades out, to none at half a
+## turn: a twist read as 179 degrees one frame and -179 the next is 2 degrees of motion, and the
+## forearm's roll is the same on both sides of it, so the forearm never flips over (a share held up
+## to half a turn, as a twist disperser holds it, turns it 180 degrees in one frame there). Where the
+## hand's own reference runs along the forearm the twist is barely defined and swings wildly, so it
+## counts only as far as that reference stands across the forearm (FOREARM_TRUST_FROM to
+## FOREARM_TRUST_FULL of its length), and the roll never turns faster than FOREARM_ROLL_SPEED.
+const FOREARM_ROLL_SHARE: float = 0.5
+const FOREARM_TWIST_EASY: float = deg_to_rad(120.0)
+const FOREARM_TRUST_FROM: float = 0.15
+const FOREARM_TRUST_FULL: float = 0.45
+const FOREARM_ROLL_SPEED: float = deg_to_rad(450.0)
 
 # Legs and feet.
 ## A leg is this share of its length at most; past it the heel lifts up to TIPTOE, then the foot
@@ -363,7 +378,7 @@ var unreachable: PackedByteArray = PackedByteArray([0, 0])
 ## copy of the grip is from the grip itself.
 var glitch: PackedByteArray = PackedByteArray([0, 0])
 var hand_offset: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
-## Per arm (BODY): the grip's turn in the last frame that was no glitch.
+## Per arm (BODY): the guarded copy's turn.
 var guard_turn: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
 ## Per arm: shoulder to wrist over the arm's length.
 var reach: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
@@ -376,6 +391,9 @@ var elbow_dir: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZE
 ## Per arm, radians: forearm twist from the hand's neutral roll, wrist flexion (+ towards the palm)
 ## and deviation (+ towards the thumb).
 var twist: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
+## Per arm (LIMBS), radians: the roll the forearm bone takes of the twist.
+var forearm_roll: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
+var _has_roll: bool = false
 var wrist_flex: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
 var wrist_deviation: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
 
@@ -448,7 +466,14 @@ var _has_wrist_previous: bool = false
 ## Per side: the wrist eased over HANG_SMOOTH (`hang`).
 var _wrist_eased: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _hand_guard: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+## Per side: the grip last frame, the guarded copy's turn from the grip's, how long since the last
+## jump, and the catching up's speed and where it started.
+var _grip_previous: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _guard_rot: Array[Quaternion] = [Quaternion.IDENTITY, Quaternion.IDENTITY]
 var _glitch_time: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
+var _catch_speed: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _catch_from: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
+var _catch_rot: Array[Quaternion] = [Quaternion.IDENTITY, Quaternion.IDENTITY]
 var _has_hand_guard: bool = false
 var _reach_goal: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _support: Vector3 = Vector3.ZERO
@@ -577,6 +602,7 @@ func reset() -> void:
 	_reach_roll_speed = 0.0
 	reach_shift = Vector3.ZERO
 	carry = Vector3.ZERO
+	_has_roll = false
 	for side in 2:
 		_elbow_previous[side] = Vector3.ZERO
 		_axis_previous[side] = Vector3.ZERO
@@ -834,12 +860,16 @@ func _solve_body(dt: float) -> void:
 		_write(humanoid.neck, neck_delta * _rest_rot[humanoid.neck], top)
 		top += neck_delta * _neck_to_head
 	_write(humanoid.head, head_delta * _rest_rot[humanoid.head], top)
-	# The feet follow the trunk's weight without a crouch's lean back (a crouch never moves the
-	# feet) and step to where it settles once the feet are under the head: the hips leave
-	# 1 - body_pos_stiffness of the head's offset to the lean.
+	# The feet follow the trunk's weight as the headset alone places it: without a crouch's lean
+	# back (a crouch never moves the feet) and without the lean after the hands (the hands never
+	# move the feet: a swing or a reach for a note is the arms' and the trunk's, and only the
+	# player's own head, moving off the feet, steps them). They step to where that weight settles
+	# once the feet are under the head: the hips leave 1 - body_pos_stiffness of the head's offset
+	# to the lean.
 	var upright_hips := hips_pos + fwd * (crouch * settings.move_body_back_when_crouching + back)
-	var trunk := upright_hips.lerp(neck_base, TRUNK_WEIGHT)
-	var settle := neck_base - root_rot * (_support_to_neck - _support_to_trunk)
+	var hands_lean := Vector3(reach_lean.x, 0.0, reach_lean.z)
+	var trunk := upright_hips.lerp(neck_base, TRUNK_WEIGHT) - hands_lean * lerpf(settings.body_pos_stiffness, 1.0, TRUNK_WEIGHT)
+	var settle := neck_base - hands_lean - root_rot * (_support_to_neck - _support_to_trunk)
 	_plan_feet(hips_pos, trunk, settle, dt)
 
 
@@ -871,16 +901,41 @@ func _ankle_back(hips_pos: Vector3, root_rot: Quaternion, fwd: Vector3) -> float
 
 func _guard_hands(dt: float) -> void:
 	for side in 2:
-		var at := grip_target[side].origin
-		var allowed := (MAX_HAND_SPEED * dt + HAND_RETURN_SPEED * _glitch_time[side]) / world_scale
-		if not _has_hand_guard or _hand_guard[side].distance_to(at) <= allowed or _glitch_time[side] >= GLITCH_HOLD:
-			_hand_guard[side] = at
-			guard_turn[side] = grip_target[side].basis
-			_glitch_time[side] = 0.0
+		var grip := grip_target[side]
+		var offset := hand_offset[side]
+		if not _has_hand_guard:
+			offset = Vector3.ZERO
+			_guard_rot[side] = Quaternion.IDENTITY
+			_glitch_time[side] = GLITCH_HOLD
 		else:
-			_glitch_time[side] += dt
-		glitch[side] = 1 if _glitch_time[side] > 0.0 else 0
-		hand_offset[side] = _hand_guard[side] - at
+			var moved := grip.origin - _grip_previous[side].origin
+			if moved.length() > MAX_HAND_SPEED * dt / world_scale:
+				offset -= moved
+				_guard_rot[side] = (_guard_rot[side] * _grip_previous[side].basis.get_rotation_quaternion()
+					* grip.basis.get_rotation_quaternion().inverse()).normalized()
+				_glitch_time[side] = 0.0
+				_catch_speed[side] = Vector3.ZERO
+				_catch_from[side] = offset.length()
+				_catch_rot[side] = _guard_rot[side]
+			else:
+				_glitch_time[side] += dt
+			if _glitch_time[side] >= GLITCH_HOLD and offset != Vector3.ZERO:
+				var speed := _catch_speed[side]
+				for axis in 3:
+					var eased := _smooth_damp(offset[axis], 0.0, speed[axis], GLITCH_EASE, MAX_HAND_SPEED / world_scale, dt)
+					offset[axis] = eased.x
+					speed[axis] = eased.y
+				_catch_speed[side] = speed
+				var left := offset.length() / maxf(_catch_from[side], 1e-6)
+				if offset.length() * world_scale < 1e-4:
+					offset = Vector3.ZERO
+					left = 0.0
+				_guard_rot[side] = Quaternion.IDENTITY.slerp(_catch_rot[side], clampf(left, 0.0, 1.0))
+		_grip_previous[side] = grip
+		_hand_guard[side] = grip.origin + offset
+		guard_turn[side] = Basis(_guard_rot[side] * grip.basis.get_rotation_quaternion())
+		glitch[side] = 1 if offset != Vector3.ZERO else 0
+		hand_offset[side] = offset
 	_has_hand_guard = true
 
 
@@ -1564,8 +1619,21 @@ func _solve_arm(skeleton: Skeleton3D, side: int) -> void:
 	forearm_dir[side] = (wrist - elbow).normalized()
 	elbow_dir[side] = bend
 	_write(upper, _turn(upper, lower, humanoid.elbow_bend[side], (elbow - upper_pos).normalized(), bend), upper_pos)
-	_write(lower, _turn(lower, hand, humanoid.elbow_bend[side], (wrist - elbow).normalized(), bend), elbow)
+	var roll := Quaternion(forearm_dir[side], _roll_forearm(side, not _has_roll))
+	_has_roll = side == RIGHT or _has_roll
+	_write(lower, roll * _turn(lower, hand, humanoid.elbow_bend[side], forearm_dir[side], bend), elbow)
 	_write(hand, _hand_rot[side], wrist)
+
+
+## The forearm bone's roll about its length for `side`'s twist this frame (see FOREARM_ROLL_SHARE).
+## `fresh` sets it outright after a reset. Reads the elbow problem `_choose_elbow` left for the arm.
+func _roll_forearm(side: int, fresh: bool) -> float:
+	var measured := twist[side]
+	var fore := forearm_dir[side]
+	var trust := smoothstep(FOREARM_TRUST_FROM, FOREARM_TRUST_FULL, (_e_preferred - fore * _e_preferred.dot(fore)).length())
+	var wanted := FOREARM_ROLL_SHARE * measured * (1.0 - smoothstep(FOREARM_TWIST_EASY, PI, absf(measured))) * trust
+	forearm_roll[side] = wanted if fresh else move_toward(forearm_roll[side], wanted, FOREARM_ROLL_SPEED * frame_dt)
+	return forearm_roll[side]
 
 
 ## `direction` laid flat, or `fallback` when it stands upright.

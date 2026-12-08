@@ -100,6 +100,9 @@ var hand_speed: PackedFloat32Array = PackedFloat32Array()
 var blade_turn: PackedFloat32Array = PackedFloat32Array()
 var elbow_speed: PackedFloat32Array = PackedFloat32Array()
 var elbow_flips: int = 0
+## Frames in which a forearm rolls more than FLIP_ANGLE about its own length: a forearm turned
+## half over between two frames, which no arm does and a twist split wrapping at half a turn did.
+var forearm_flips: int = 0
 var elbow_pops: int = 0
 var elbow_flings: int = 0
 var spine_bend: PackedFloat32Array = PackedFloat32Array()
@@ -163,6 +166,7 @@ var _prev_knee_dir: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vecto
 var _prev_knee_angle: PackedFloat32Array = PackedFloat32Array([-1.0, -1.0])
 var _prev_elbow_dir: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _prev_arm_axis: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _prev_forearm: Array[Quaternion] = [Quaternion(), Quaternion()]
 var _prev_arm: Array[PackedVector3Array] = [PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]),
 	PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])]
 var _flinging: PackedByteArray = PackedByteArray([0, 0])
@@ -411,6 +415,14 @@ func _measure_arm(skeleton: Skeleton3D, h: Humanoid, limbs: Node, side: int, dt:
 		if flung and _flinging[side] == 0:
 			elbow_flings += 1
 		_flinging[side] = 1 if flung else 0
+	var forearm := (skeleton.global_basis * skeleton.get_bone_global_pose(h.lower_arm[side]).basis).get_rotation_quaternion()
+	if judge and _prev_elbow_dir[side] != Vector3.ZERO:
+		var turned := forearm * _prev_forearm[side].inverse()
+		var length := (wrist - elbow).normalized()
+		var roll := 2.0 * atan2(Vector3(turned.x, turned.y, turned.z).dot(length), turned.w)
+		if absf(wrapf(roll, -PI, PI)) > FLIP_ANGLE:
+			forearm_flips += 1
+	_prev_forearm[side] = forearm
 	_prev_arm[side][0] = shoulder
 	_prev_arm[side][1] = elbow
 	_prev_arm[side][2] = wrist
@@ -520,6 +532,7 @@ func summary() -> Dictionary:
 		"knee_speed_p999": percentile(knee_speed, 99.9),
 		"knee_speed_max": _max(knee_speed),
 		"elbow_flips": elbow_flips,
+		"forearm_flips": forearm_flips,
 		"elbow_pops_per_min": elbow_pops / minutes,
 		"elbow_flings_per_min": elbow_flings / minutes,
 		"elbow_speed_p99": percentile(elbow_speed, 99.0),

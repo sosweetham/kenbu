@@ -618,7 +618,9 @@ func _check_main() -> void:
 	main.set_process(true)
 	await process_frame
 	var eyes := main.rig.head().global_position
-	_expect(is_equal_approx(eyes.y, main.settings.player_height) and absf(eyes.x) < 0.01,
+	# The stand-in head (game/autoplay.gd `stand_in_head`) looks a little down, which lowers the
+	# eyes a centimetre about the neck, and sways a few centimetres to the side.
+	_expect(absf(eyes.y - main.settings.player_height) < 0.02 and absf(eyes.x) < 0.04,
 		"main.gd stands the desktop head at the player's height: %s" % eyes)
 	if main.avatar != null:
 		_expect(main.avatar.visible and main.avatar.has_method(&"drive")

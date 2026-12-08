@@ -78,13 +78,6 @@ const MEASURED_HAPTIC_SECONDS: float = 0.12
 ## heading, holding its grip tilted up by REST_TILT.
 const REST_HAND := Vector3(0.22, -0.52, -0.28)
 const REST_TILT: float = deg_to_rad(15.0)
-## The desktop player's head when no body plays (autoplay's exact style, or no song): it looks
-## down the track, a little down, and leans after the hands by HEAD_SWAY of their mean offset,
-## turning HEAD_TURN radians per metre leaned.
-const HEAD_PITCH: float = deg_to_rad(-6.0)
-const HEAD_SWAY: float = 0.22
-const HEAD_TURN: float = 1.0
-const HEAD_SWAY_RATE: float = 5.0
 const NOT_CHOSEN: String = "-"
 
 ## Read in _ready; set it before then to use another settings file.
@@ -162,7 +155,8 @@ var _avatar_choice: String = NOT_CHOSEN
 var _platform_choice: String = NOT_CHOSEN
 ## The play's blade of each hand, null without one (no play, or a one-blade map's left hand).
 var _blades: Array[Blade] = [null, null]
-var _head_sway: float = 0.0
+## The desktop stand-in head's clock, seconds.
+var _stand_in_time: float = 0.0
 
 
 func _ready() -> void:
@@ -965,7 +959,7 @@ func _make_part(path: String, node_name: String) -> Node:
 ## Hands the avatar (and the recorder) this frame's head and grip poses, never smoothed: in the
 ## headset the controllers' grips, which the blades are drawn from in a running song, so hands and
 ## blades cannot part. In the desktop preview the grips are the ones autoplay's blades imply and
-## the head is that of the body autoplay planned them for.
+## the head is the stand-in (`_pose_desktop_head`), which autoplay plans those blades around.
 func _drive_avatar(delta: float) -> void:
 	var xr := rig.is_xr()
 	if not xr:
@@ -1008,7 +1002,7 @@ func _size_avatar() -> void:
 
 ## The worn avatar's height against the headset player's (ui/settings.gd `avatar_height`): what
 ## the body looks up is the avatar actually on (Kenbu's own after a failure). The desktop preview's
-## head is that of the body autoplay planned at the set height, which the avatar stands at.
+## stand-in head is at the set height, which the avatar stands at.
 func _worn_share() -> float:
 	if avatar == null or not rig.is_xr():
 		return 1.0
@@ -1029,25 +1023,10 @@ func _grip_pose(hand: int, head: Transform3D) -> Transform3D:
 		head.origin + facing * Vector3(REST_HAND.x * side, REST_HAND.y, REST_HAND.z))
 
 
-## The game (priority 0) has sampled autoplay for this frame before this runs (priority 50), so the
-## head, the blades and the avatar's body belong to one moment.
+## The desktop player's head: autoplay's stand-in (game/autoplay.gd `stand_in_head`) at the set
+## height, down the runway wherever rotated lanes and a moving map have taken it. It moves smoothly
+## on its own clock and never with the notes, which is what the avatar under it stands on.
 func _pose_desktop_head(delta: float) -> void:
-	if Autoplay.body_frame == Engine.get_process_frames():
-		_head_sway = Autoplay.body_head.origin.x
-		rig.pose_head(rig.global_transform.affine_inverse() * Autoplay.body_head)
-		return
-	var lean := 0.0
-	var hands := 0
-	# The stand-in looks down the runway, wherever rotated lanes have turned it.
-	var lanes := Basis(Vector3.UP, game.lane_yaw()) if game != null else Basis.IDENTITY
-	var to_lanes := _play_space().affine_inverse()
-	for blade in _blades:
-		if blade != null and is_instance_valid(blade) and blade.is_inside_tree():
-			lean += (to_lanes * blade.global_position).x
-			hands += 1
-	if hands > 0:
-		lean *= HEAD_SWAY / float(hands)
-	_head_sway = lerpf(_head_sway, lean, 1.0 - exp(-HEAD_SWAY_RATE * delta))
-	rig.pose_head(Transform3D(
-		lanes * Basis.from_euler(Vector3(HEAD_PITCH, -_head_sway * HEAD_TURN, 0.0)),
-		lanes * Vector3(_head_sway, settings.player_height, 0.0)))
+	_stand_in_time += delta
+	var head := _play_space() * Autoplay.stand_in_head(settings.player_height, _stand_in_time)
+	rig.pose_head(rig.global_transform.affine_inverse() * head)

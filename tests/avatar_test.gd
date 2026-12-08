@@ -21,6 +21,12 @@ const Recorder = preload("res://avatar/recorder.gd")
 const Layers = preload("res://game/layers.gd")
 const TPose = preload("res://xr/tpose.gd")
 const Autoplay = preload("res://game/autoplay.gd")
+const Blade = preload("res://game/blade.gd")
+const Spawner = preload("res://game/spawner.gd")
+const Looks = preload("res://game/looks.gd")
+const Beatmap = preload("res://maps/beatmap.gd")
+const Difficulty = preload("res://maps/difficulty.gd")
+const Tempo = preload("res://maps/tempo.gd")
 
 ## The gate: what a spectator would see as wrong, each an upper limit, the same for every take,
 ## synthetic or real. The limits come from anatomy and from how people move; none is tuned to a
@@ -31,7 +37,8 @@ const Autoplay = preload("res://game/autoplay.gd")
 ##   under 1.5 cm at the 99th percentile.
 ## - Planted feet slide 0.5 mm at most a frame; feet never cross; no step is longer than 75 cm (a
 ##   long side step); feet never go more than 1 cm below the floor.
-## - No knee or elbow flips (a bent joint's direction turning 90 degrees in a frame); knee speed
+## - No knee or elbow flips (a bent joint's direction turning 90 degrees in a frame), no forearm
+##   rolling 90 degrees about its length in a frame (`forearm_flips`); knee speed
 ##   p99.9 at most 1000 degrees/s; elbow pops (swings about the arm's own line faster than
 ##   7.2 m/s) at most 2 a minute; a bent knee at most 3 cm inwards of its hip-ankle line.
 ## - The spine bent at most 50 degrees between hips and chest.
@@ -61,7 +68,7 @@ const Autoplay = preload("res://game/autoplay.gd")
 const GATE: Dictionary = {
 	"bone_length_error_max_mm": 0.1, "hand_error_max_mm": 0.5, "unreachable_pct": 0.0,
 	"foot_slide_max_mm": 0.5, "feet_crossed_pct": 0.0, "step_cm_max": 75.0,
-	"below_floor_cm": 1.0, "knee_flips": 0.0, "elbow_flips": 0.0, "knee_speed_p999": 1000.0,
+	"below_floor_cm": 1.0, "knee_flips": 0.0, "elbow_flips": 0.0, "forearm_flips": 0.0, "knee_speed_p999": 1000.0,
 	"elbow_pops_per_min": 2.0, "knee_cave_max_cm": 3.0, "spine_bend_max_deg": 50.0,
 	"swivel_lag_p95_deg": 75.0, "standing_knee_p50_deg": 25.0, "elbow_high_pct": 0.5,
 	"reach_shift_p99_cm": 1.5, "head_error_p99_cm": 6.0, "head_error_p999_cm": 12.0,
@@ -103,6 +110,21 @@ const STILL_TAKES: PackedStringArray = ["idle", "cuts_calm", "cuts_fast"]
 const MAX_STEPS_STILL: float = 3.0
 const MAX_STEPS: float = 60.0
 const MIN_STEP_CM: float = 4.0
+## The most any arm joint turns in one 90 Hz frame while the fist rolls at a half turn a second
+## (`_check_forearm_roll`): ten times the roll's own two degrees, for the forearm's share of the
+## twist unwinding as it passes a half turn, and far from a flip's half turn.
+const FOREARM_ROLL_STEP: float = 20.0
+## What the desktop autoplay's HUMAN style hands the avatar in one 90 Hz frame over a minute of
+## notes (`_check_autoplay_motion`): the fist's roll about its blade in degrees, and its own head's
+## speed, metres a second (a slow sway).
+const AUTOPLAY_ROLL_STEP: float = 15.0
+const AUTOPLAY_HEAD_SPEED: float = 0.05
+## `_check_note_free_body`: the most speed of a part of the preview's avatar's body that may come
+## and go with the notes, metres a second (a head sways at a few centimetres a second), and the
+## least a body under a head going after each cut shows.
+const NOTE_LOCKED_SPEED_MAX: float = 0.03
+const NOTE_COUPLED_MIN: float = 0.1
+const NOTE_BODY_PARTS: PackedStringArray = ["hips", "chest", "head", "left knee", "right knee", "left foot", "right foot"]
 
 var _failures: int = 0
 var _gaps: int = 0
@@ -559,7 +581,9 @@ func _check_layers_and_calibration() -> void:
 	avatar.calibrate(1.62, 1.78)
 	_check_shoulders(avatar)
 	_check_hand_glitch(avatar)
-	_check_autoplay_head(avatar)
+	_check_forearm_roll(avatar)
+	_check_note_free_body(avatar)
+	_check_autoplay_motion()
 	avatar.calibrate(1.62, 1.78)
 	# A tracking glitch (the head jumping 60 cm for one frame) barely moves the chest.
 	var take := Synthetic.idle(3.0, 1.62)
@@ -637,26 +661,236 @@ func _check_hand_glitch(avatar: Node3D) -> void:
 			jump, s["head_error_max_cm"], s["hand_error_max_mm"]])
 
 
-## In the frames the desktop autoplay's HUMAN style poses the blades, the avatar stands under that
-## body's own head, whatever head it is handed; without autoplay, and in a playback, under the
-## head it is handed.
-func _check_autoplay_head(avatar: Node3D) -> void:
-	var handed := Transform3D(Basis.IDENTITY, Vector3(0.3, 1.62, 0.0))
-	var planned := Transform3D(Basis.IDENTITY, Vector3(-0.1, 1.55, 0.0))
-	var grips: Array[Transform3D] = [Transform3D(Basis.IDENTITY, Vector3(-0.35, 1.1, -0.3)), Transform3D(Basis.IDENTITY, Vector3(0.15, 1.1, -0.3))]
-	var skeleton: Skeleton3D = avatar.skeleton
-	var wanted := func(follows: bool, stamped: bool) -> Vector3:
-		avatar.follows_autoplay = follows
-		Autoplay.body_head = planned
-		Autoplay.body_frame = Engine.get_process_frames() if stamped else -1
-		avatar.reset()
-		avatar.drive(handed, grips[0], grips[1], 1.0 / 90.0)
-		return avatar.to_local(avatar.model.global_transform * avatar.body_solver.head_target.origin)
-	_expect((wanted.call(true, true) as Vector3).distance_to(planned.origin) < 1e-4, "the preview's avatar stands under autoplay's own head")
-	_expect((wanted.call(true, false) as Vector3).distance_to(handed.origin) < 1e-4, "without autoplay this frame the avatar stands under the head it is handed")
-	_expect((wanted.call(false, true) as Vector3).distance_to(handed.origin) < 1e-4, "a playback's avatar stands under its take's head")
-	Autoplay.body_frame = -1
-	avatar.follows_autoplay = false
+## A fist rolled steadily all the way round about the forearm, a half turn a second, rolls the
+## forearm and the wrist along with it a little each frame: no bone of the arm ever turns half
+## over between two frames where the forearm's twist passes a half turn either way.
+func _check_forearm_roll(avatar: Node3D) -> void:
+	var take := Synthetic.idle(4.0, 1.62)
+	var shoulder := Vector3(0.18, 1.42, 0.0)
+	for i in range(90, 270):
+		var pose := take.pose(i, Take.RIGHT)
+		var along := (pose.origin - shoulder).normalized()
+		pose.basis = Basis(along, PI * float(i - 90) / 90.0) * pose.basis
+		take.set_pose(i, Take.RIGHT, pose)
+	var pb := Playback.new()
+	pb.setup(avatar, take)
+	var bones: Array[int] = [avatar.humanoid.upper_arm[1], avatar.humanoid.lower_arm[1], avatar.humanoid.hand[1]]
+	var last: Array[Quaternion] = []
+	var turn := [0.0, 0.0, 0.0]
+	pb.on_frame = func(_f: int, a: Node3D) -> void:
+		var sk: Skeleton3D = a.skeleton
+		for k in bones.size():
+			var q := (sk.get_bone_global_pose(sk.get_bone_parent(bones[k])).basis.inverse() * sk.get_bone_global_pose(bones[k]).basis).get_rotation_quaternion()
+			if last.size() < bones.size():
+				last.append(q)
+				continue
+			turn[k] = maxf(turn[k], rad_to_deg(last[k].angle_to(q)))
+			last[k] = q
+	while pb.step(500):
+		pass
+	_expect(turn[0] < FOREARM_ROLL_STEP and turn[1] < FOREARM_ROLL_STEP and turn[2] < FOREARM_ROLL_STEP,
+		"a fist rolled once round at a half turn a second turns the shoulder %.1f, the elbow %.1f and the wrist %.1f degrees in a frame at most, under %.0f" % [
+			turn[0], turn[1], turn[2], FOREARM_ROLL_STEP])
+
+
+## The desktop preview's avatar stands under main.gd's stand-in head and holds autoplay's blades.
+## Nothing of its body goes after the notes: over a minute of notes, the part of the speed of its
+## hips, chest, head, knees and feet that rises and falls with how near a note is (its correlation
+## with that nearness times its spread, `_note_locked_speed`) stays under NOTE_LOCKED_SPEED_MAX. A
+## head that went after each cut, as autoplay's planned body did, is caught by the same measure
+## (NOTE_COUPLED_MIN). Turns are left out: the chest turns a little with the hands
+## (rotate_chest_by_hands), as a player's does in a swing.
+func _check_note_free_body(avatar: Node3D) -> void:
+	var eye := 1.62
+	var autoplay := _autoplay_minute(eye)
+	var notes: PackedFloat64Array = autoplay.get_meta(&"notes")
+	var still := _autoplay_take(autoplay, eye, false)
+	var coupled_take := _autoplay_take(autoplay, eye, true)
+	var free := _note_locked_speed(avatar, still, notes)
+	var coupled := _note_locked_speed(avatar, coupled_take, notes)
+	print("avatar_test: note-locked body speed under the stand-in %.3f m/s (%s, correlation %.2f); under a head after the cuts %.3f m/s (%s, %.2f)" % [
+		free.x, NOTE_BODY_PARTS[int(free.y)], free.z, coupled.x, NOTE_BODY_PARTS[int(coupled.y)], coupled.z])
+	_expect(free.x < NOTE_LOCKED_SPEED_MAX,
+		"the preview's avatar under the stand-in head: %.3f m/s of its body's speed comes and goes with the notes at most (%s, correlation %.2f), under %.2f" % [
+			free.x, NOTE_BODY_PARTS[int(free.y)], free.z, NOTE_LOCKED_SPEED_MAX])
+	_expect(coupled.x > NOTE_COUPLED_MIN,
+		"a head that goes after each cut is caught: %.3f m/s of its avatar's speed comes and goes with the notes (%s, correlation %.2f), over %.2f" % [
+			coupled.x, NOTE_BODY_PARTS[int(coupled.y)], coupled.z, NOTE_COUPLED_MIN])
+	avatar.calibrate(1.62, 1.78)
+
+
+## Autoplay's HUMAN style set up for a minute of notes in every place and direction, both hands,
+## starting a second in; the notes' times are in its "notes" meta.
+func _autoplay_minute(eye: float) -> Autoplay:
+	var map := Beatmap.new()
+	map.version = "test"
+	map.tempo = Tempo.from_bpm_changes(120.0) as Tempo
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var beat := 4.0
+	var times := PackedFloat64Array()
+	while beat < 124.0:
+		for color in 2:
+			if rng.randf() < 0.7:
+				var note := Beatmap.Note.new()
+				note.beat = beat
+				note.time = map.tempo.seconds(beat)
+				note.x = float(rng.randi_range(0, 1) + 2 * color)
+				note.y = float(rng.randi_range(0, 2))
+				note.color = color
+				note.cut = rng.randi_range(0, 8)
+				map.notes.append(note)
+				times.append(note.time)
+		beat += [0.5, 1.0, 1.0, 1.5][rng.randi_range(0, 3)]
+	var difficulty := Difficulty.new()
+	difficulty.name = "Expert"
+	difficulty.njs = 16.0
+	var spawner := Spawner.new()
+	spawner.setup(map, difficulty, Looks.new(difficulty), eye, 120.0)
+	var autoplay := Autoplay.new()
+	autoplay.style = Autoplay.Style.HUMAN
+	autoplay.setup(spawner, eye, false)
+	spawner.free()
+	autoplay.set_meta(&"notes", times)
+	return autoplay
+
+
+## 62 s of `autoplay`'s blades from a second in, as main.gd hands them to the avatar: under the
+## stand-in head, or with `coupled` under a head that leans 15 cm towards each cut's side over a
+## fifth of a second either side of it.
+func _autoplay_take(autoplay: Autoplay, eye: float, coupled: bool) -> Take:
+	var take := Take.new()
+	take.name = "autoplay_coupled" if coupled else "autoplay"
+	take.eye_height = eye
+	take.blade_angle = 20.0
+	take.arm_span = eye / 0.936
+	var held := Blade.grip_offset(20.0).affine_inverse()
+	var dt := 1.0 / 90.0
+	var notes: PackedFloat64Array = autoplay.get_meta(&"notes")
+	for i in int(62.0 / dt):
+		var t := 1.0 + i * dt
+		autoplay.sample(0, t)
+		var left := autoplay.out_pose
+		autoplay.sample(1, t)
+		var head := Autoplay.stand_in_head(eye, t)
+		if coupled:
+			var lean := 0.0
+			for when in notes:
+				var u := (when - t) / 0.2
+				if absf(u) < 1.0:
+					lean += 0.15 * (1.0 - u * u) * (1.0 - u * u) * (1.0 if int(when * 4.0) % 2 == 0 else -1.0)
+			head.origin.x += clampf(lean, -0.2, 0.2)
+		take.add(i * dt, head, left * held, autoplay.out_pose * held)
+	return take
+
+
+## Over NOTE_BODY_PARTS of `avatar` playing `take`, the most speed (metres a second) that comes and
+## goes with how near a note of `notes` (song times, a second before the take's) is: the speed's
+## correlation with that nearness times the speed's standard deviation. y is which part, z the
+## correlation.
+func _note_locked_speed(avatar: Node3D, take: Take, notes: PackedFloat64Array) -> Vector3:
+	var h = avatar.humanoid
+	var bones: Array[int] = [h.hips, h.chest(), h.head, h.lower_leg[0], h.lower_leg[1], h.foot[0], h.foot[1]]
+	var speeds: Array[PackedFloat32Array] = []
+	for k in bones.size():
+		speeds.append(PackedFloat32Array())
+	var last: Array[Transform3D] = []
+	var pb := Playback.new()
+	pb.setup(avatar, take)
+	pb.on_frame = func(_f: int, a: Node3D) -> void:
+		var sk: Skeleton3D = a.skeleton
+		for k in bones.size():
+			var pose := sk.get_bone_global_pose(bones[k])
+			if last.size() < bones.size():
+				last.append(pose)
+				continue
+			speeds[k].append(pose.origin.distance_to(last[k].origin) * 90.0)
+			last[k] = pose
+	while pb.step(500):
+		pass
+	var near := PackedFloat32Array()
+	var n := speeds[0].size()
+	near.resize(n)
+	var j := 0
+	for i in n:
+		var t := 1.0 + (i + 1) / 90.0
+		while j < notes.size() and notes[j] < t - 0.4:
+			j += 1
+		var x := 0.0
+		var k := j
+		while k < notes.size() and notes[k] < t + 0.4:
+			var u := (notes[k] - t) / 0.12
+			x += exp(-0.5 * u * u)
+			k += 1
+		near[i] = x
+	var best := Vector3(-1.0, 0.0, 0.0)
+	for k in bones.size():
+		var r := _correlation(speeds[k], near)
+		var locked := r * _deviation(speeds[k])
+		if locked > best.x:
+			best = Vector3(locked, k, r)
+	return best
+
+
+static func _deviation(a: PackedFloat32Array) -> float:
+	var mean := 0.0
+	for v in a:
+		mean += v
+	mean /= a.size()
+	var square := 0.0
+	for v in a:
+		square += (v - mean) * (v - mean)
+	return sqrt(square / a.size())
+
+
+static func _correlation(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
+	var n := mini(a.size(), b.size())
+	var ma := 0.0
+	var mb := 0.0
+	for i in n:
+		ma += a[i]
+		mb += b[i]
+	ma /= n
+	mb /= n
+	var ab := 0.0
+	var aa := 0.0
+	var bb := 0.0
+	for i in n:
+		ab += (a[i] - ma) * (b[i] - mb)
+		aa += (a[i] - ma) * (a[i] - ma)
+		bb += (b[i] - mb) * (b[i] - mb)
+	return ab / sqrt(maxf(aa * bb, 1e-12))
+
+
+## The desktop autoplay's HUMAN style moves as a player does over a minute of notes in every place
+## and direction: the fist never rolls half over about its blade between two frames, the grips
+## never outrun MADE_HAND_SPEED_MAX, and its own head stands still but for a slow sway.
+func _check_autoplay_motion() -> void:
+	var autoplay := _autoplay_minute(1.65)
+	var roll := 0.0
+	var speed := 0.0
+	var head := 0.0
+	var last: Array[Transform3D] = [Transform3D(), Transform3D()]
+	var last_head := Vector3.ZERO
+	var dt := 1.0 / 90.0
+	for i in int(62.0 / dt):
+		var t := 1.0 + i * dt
+		for hand in 2:
+			autoplay.sample(hand, t)
+			var pose := autoplay.out_pose
+			if i > 0:
+				var blade := -pose.basis.z.normalized()
+				var carried := Quaternion(-last[hand].basis.z.normalized(), blade) * last[hand].basis.y
+				roll = maxf(roll, rad_to_deg(absf(carried.signed_angle_to(pose.basis.y, blade))))
+				speed = maxf(speed, pose.origin.distance_to(last[hand].origin) / dt)
+			last[hand] = pose
+		autoplay.sample_head(t)
+		if i > 0:
+			head = maxf(head, autoplay.out_head.origin.distance_to(last_head) / dt)
+		last_head = autoplay.out_head.origin
+	_expect(autoplay.human and roll < AUTOPLAY_ROLL_STEP and speed <= MADE_HAND_SPEED_MAX and head < AUTOPLAY_HEAD_SPEED,
+		"autoplay's HUMAN style over a minute of notes: the fist rolls %.1f degrees in a frame at most (under %.0f), a grip moves at %.1f m/s (at most %.0f), the head at %.2f m/s (under %.2f)" % [
+			roll, AUTOPLAY_ROLL_STEP, speed, MADE_HAND_SPEED_MAX, head, AUTOPLAY_HEAD_SPEED])
 
 
 # --- Gate ---------------------------------------------------------------------------------------
@@ -728,7 +962,7 @@ func _judge(pb: Playback) -> void:
 	if float(s["steps_per_min"]) > 0.0:
 		_expect(float(s["step_cm_p10"]) >= MIN_STEP_CM, "%s: shortest tenth of steps %.1f cm, at least %.1f" % [take.name, s["step_cm_p10"], MIN_STEP_CM])
 	var line := "avatar_test: %-18s %4.0f s arms %.2f%s" % [take.name.left(18), s["seconds"], _avatar.arm_fit, " hands estimated" if pb.hands_estimated else ""]
-	for key in ["bone_length_error_max_mm", "hand_error_max_mm", "standing_knee_p50_deg", "hand_speed_max", "blade_turn_p50", "head_error_p50_cm", "head_error_p99_cm", "head_error_p999_cm", "lurches_per_min", "reach_shift_p99_cm", "wrist_beyond_pct", "twist_beyond_pct", "elbow_high_pct", "elbow_flings_per_min", "steps_per_min", "step_cm_p50", "step_cm_max", "step_seconds_p50", "foot_slide_max_mm", "feet_crossed_pct", "support_out_pct", "knee_speed_p999", "knee_cave_max_cm", "elbow_pops_per_min", "crouch_seconds", "crouch_elbow_high_pct", "crouch_wrist_beyond_pct", "crouch_hips_follow_min", "jitter_chest_p99_mm", "jitter_eyes_p99_mm"]:
+	for key in ["bone_length_error_max_mm", "hand_error_max_mm", "standing_knee_p50_deg", "hand_speed_max", "blade_turn_p50", "head_error_p50_cm", "head_error_p99_cm", "head_error_p999_cm", "lurches_per_min", "reach_shift_p99_cm", "wrist_beyond_pct", "twist_beyond_pct", "elbow_high_pct", "elbow_flings_per_min", "steps_per_min", "step_cm_p50", "step_cm_max", "step_seconds_p50", "foot_slide_max_mm", "feet_crossed_pct", "support_out_pct", "knee_speed_p999", "knee_cave_max_cm", "elbow_pops_per_min", "forearm_flips", "crouch_seconds", "crouch_elbow_high_pct", "crouch_wrist_beyond_pct", "crouch_hips_follow_min", "jitter_chest_p99_mm", "jitter_eyes_p99_mm"]:
 		line += " %s %.2f" % [key.replace("_error", "").replace("_max", "^").replace("crouch", "cr").replace("_per_min", "/m").replace("_pct", "%"), s[key]]
 	print(line)
 

@@ -965,7 +965,13 @@ Kenbu's own look; nothing is taken from any other game:
   present tables, every layer and mask, the settings round trip, and `main.gd`'s wiring (the
   window draws no 3D, keys, the avatar driven once a frame with the blades' grips).
 - `avatar_test.gd`: the solver's gates on Kenbu's synthetic takes (and on real takes with
-  `MOTION_DIR`); see Avatar. `stature_test.gd` and `calibration_test.gd`: the passive estimate,
+  `MOTION_DIR`); see Avatar. Also: a fist rolled once round turns no arm joint more than 20
+  degrees in a frame; the desktop autoplay's HUMAN style over a minute of random notes hands the
+  avatar no fist roll over 15 degrees a frame and no grip over 25 m/s, and its own head sways at
+  under 0.05 m/s; and the preview's avatar under the stand-in head moves its hips, chest, head,
+  knees and feet with the notes by at most 0.03 m/s (the speed's correlation with how near a note
+  is, times its spread), where the same avatar under a head that goes after each cut is caught at
+  over 0.1 m/s. `stature_test.gd` and `calibration_test.gd`: the passive estimate,
   the guided T-pose and its screen, and when `main.gd` sizes the avatar.
 - `content_test.gd`: the importer and loader on the sample models (needs `tools/bin/kenbu-import`).
 - `beatsaver_test.gd`: the BeatSaver client and tab offline, against recorded answers; with
@@ -1983,27 +1989,39 @@ The rules below are what the code does about the avatar's requirements, and `tes
   before the spectator at 100): every frame, with poses that are never smoothed. In the headset
   the head is the headset and the grips are the controllers' grip poses, the same the blades are
   drawn from (a paused song's blades hold still; the hands go on with the controllers). In the
-  desktop preview the grips are the ones autoplay's blades imply and the head is that of the
-  body autoplay planned them for (`Autoplay.body_head`, stamped with the frame it belongs to),
-  which `main.gd` also gives the desktop rig's head, so the first-person and Follow views, the
-  listener and the avatar share it. A hand without a controller or blade rests in front of the
-  body. The avatar is hidden until the headset is tracked.
+  desktop preview the grips are the ones autoplay's blades imply and the head is a stand-in
+  (`Autoplay.stand_in_head`: eyes at the set height over the middle, looking a little down,
+  swaying 2.5 cm to a side over 8 s on its own clock, down the runway wherever the lanes and the
+  ride have taken it), which `main.gd` gives the desktop rig's head, so the first-person and
+  Follow views, the listener and the avatar share it. Nothing about that head depends on the
+  notes, and autoplay plans its blades for a body standing under it: its wrists stay within the
+  arm's reach of that body's shoulders even in a swing's wind-up and follow-through
+  (`REACH_EASE`), so the avatar holds them without leaning or stepping after a cut. A chain's
+  links are cut from where the last one left the hand. The fist's roll about its blade
+  (`hold_frame` with `TWIST_EASY`) is continuous, never half over between two frames, and rolls
+  at most 900 degrees/s (`Autoplay._roll_on`) where the arm turns faster than that. A hand without a controller or blade rests in front of
+  the body. The avatar is hidden until the headset is tracked.
 - Bones are rigid. `avatar/solver.gd` (two SkeletonModifier3D nodes, BODY then LIMBS, with a
-  LimitAngularVelocityModifier3D torso guard between them and a BoneTwistDisperser3D for the
-  forearms after; the guard is reset when the body takes its first targets, since until then the
+  LimitAngularVelocityModifier3D torso guard between them; the guard is reset when the body takes its first targets, since until then the
   skeleton updates in its rest pose, which would be the pose the guard turns the body from) never changes a bone's length, and each hand holds its grip of the same frame
   exactly: the hand takes the grip's full rotation through the fixed hand-in-controller offset,
   so the blade's angle to the forearm is the wrist's (flexion, deviation) and the forearm's
-  twist, and the elbow is placed to suit the hand, by costs (wrist and twist strain that level
+  twist. The forearm bone rolls with half that twist, fading to none at half a turn (where the
+  twist wraps to the other side) and where the hand's reference lies along the forearm, and never
+  faster than 450 degrees/s, so it never turns half over in a frame (a twist disperser that
+  wrapped at half a turn flipped the forearm and wrist some 90 times an arm in a 4-minute
+  replay; `metrics.gd` `forearm_flips`, gated at none). The elbow is placed to suit the hand, by costs (wrist and twist strain that level
   off, an elbow that hangs instead of climbing to spare the wrist, a speed limit that follows the
   hand's own speed).
 - A grip beyond the arm's reach moves the body as a person's moves, in order: the clavicle
   swings forward and up inside anatomical limits (the shoulder joints are carried about under
   the ears, measured from the rig, not at the T-pose's place behind the head); the chest turns
   and bends sideways under a still head; the upper body leans after the hand (at most 0.8 m/s,
-  released over 1 s), carrying the hips; once the weight leaves the feet they step (a squared
+  released over 1 s), carrying the hips but never the feet, which step only once the headset
+  itself takes the weight off them (the trunk as the headset places it, without the lean after
+  the hands: a swing or a reach for a note never steps the feet). A step is a squared
   sine lift, landing where the weight will be, alternating, a held stance after stepping out,
-  never sliding once planted). What reach is still missing in a frame is made up at once by
+  never sliding once planted. What reach is still missing in a frame is made up at once by
   bending from the waist (at most 25 degrees, which the next frame's lean takes over, stopping its
   easing; under half a millimetre, as for a hand held at the edge of its reach, it does not) and, past
   that, by moving the whole body (at most 0.25 m): the hands stay on the blades, and the head
@@ -2026,7 +2044,8 @@ The rules below are what the code does about the avatar's requirements, and `tes
   her hands some 6 cm above the grips (a straight arm's reach, 0.8 of the eye height under the
   eyes).
 - Glitches are not followed: the body goes after guarded copies of the head (4 m/s) and of each
-  hand (30 m/s; a grip that jumps is held where it was until it is back or 0.5 s have passed).
+  hand (30 m/s; the copy leaves a grip's jump out and goes on moving as the grip does; one that
+  stays away for 0.15 s is caught up with, eased over about 0.12 s, so the hand never snaps).
 - Ducks: the hips descend with the head, a planted ankle bends at most 38 degrees (deeper
   squats move the hips back and the trunk forward), knees never point inward of the hip-ankle
   line, the pelvis keeps its own turn when the chest bends.
@@ -2106,9 +2125,10 @@ The rules below are what the code does about the avatar's requirements, and `tes
   plane that holds the note's flight axis, so cuts stay centred, but the plane may turn up to 45
   degrees towards the hand's shoulder; the forearm swings about the elbow with a later wrist
   flick; cuts land up to 30 ms early or late and so at varied depths and places along the blade;
-  the body (`sample_head`, published as `body_head`) leans and shifts ahead of time. A pass no
-  body reaches in its plane is made from where the arm ends, near the centre, and counted in
-  `unreached_passes`. Where a map turns or moves its objects, both styles plan each pass in its
+  the body stands still under the desktop's stand-in head (`sample_head`, `stand_in_head`). A
+  pass the arm does not reach in its plane is planned again with the plane turned up to 54
+  degrees, and one it still does not reach is made from where the arm ends, near the centre, and
+  counted in `unreached_passes`. Where a map turns or moves its objects, both styles plan each pass in its
   target's frame (`game/autoplay_frames.gd`), and the body turns to face both hands' passes.
 - Recorded motion: `avatar/take.gd` (head and grips per frame, with eye height, arm span and
   blade angle), `avatar/recorder.gd` (`KENBU_RECORD_MOTION=1`: `main.gd` adds it and calls
@@ -2128,7 +2148,7 @@ The rules below are what the code does about the avatar's requirements, and `tes
 - `avatar/metrics.gd` measures every frame inside the skeleton's update; `tests/avatar_test.gd`
   holds the limits, set from anatomy and motion before tuning (its header lists each with its
   source): `GATE` fails the run (bone length within 0.1 mm, hands within 0.5 mm of the grips,
-  foot slide, flips, knee speed, head within 6 cm at p99, lurches, standing knees and heels,
+  foot slide, knee, elbow and forearm flips, knee speed, head within 6 cm at p99, lurches, standing knees and heels,
   hiked and akimbo elbows, and more); `OPEN` limits (wrist range, forearm twist, and with them
   crouch wrists and elbow jitter) are measured at their anatomical values and printed as `GAP`
   lines without failing the run, because Kenbu's own takes do not all meet them yet.
