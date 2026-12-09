@@ -31,6 +31,7 @@ const ChromaTint = preload("res://game/chroma_tint.gd")
 const Points = preload("res://maps/points.gd")
 const ObjectAnimation = preload("res://game/heck/animation.gd")
 const Frames = preload("res://game/heck/frames.gd")
+const VivifyData = preload("res://maps/vivify.gd")
 
 enum Kind { NOTE, LINK, BOMB, WALL }
 enum State { WAITING, FLYING, HIT, MISSED, GONE }
@@ -187,9 +188,20 @@ var lane_targets: PackedFloat64Array = PackedFloat64Array()
 var cutoff: float = INF
 
 var _looks: Looks
+## game/vivify/scene.gd, when the map assigns Vivify note prefabs (AssignObjectPrefab); set by the
+## game before the first spawn.
+var note_prefabs: Node = null
+## Per object, the Vivify look it shows (maps/vivify.gd `look_for`) and its cut pieces', or -1.
+var _look_of: PackedInt32Array = PackedInt32Array()
+var debris_looks: PackedInt32Array = PackedInt32Array()
+## Per object, its tracks, kept in a Vivify map to take its look again when an assignment changes it
+## in flight; and how many assignment times have passed (`_refresh_looks`).
+var _object_tracks: Array[PackedInt32Array] = []
+var _assignments_passed: int = 0
 var _beatmap: Beatmap = null
 var _points: Array = []
 var _bpm: float = 120.0
+var _difficulty: Difficulty = null
 var _offset: float = 0.0
 var _order: PackedInt32Array = PackedInt32Array()
 var _next: int = 0
@@ -256,6 +268,15 @@ var _u: float = 0.0
 
 ## `bpm` is the map's info BPM, which times the jump for the whole map.
 func setup(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: float, bpm: float) -> void:
+	plan(beatmap, difficulty, looks, eye_height, bpm)
+	build_views()
+
+
+## The first half of `setup`: every object's and arc's plan, from the map. It touches no node in the
+## tree and no GPU resource (the arcs' node is made, out of the tree), so game.gd runs it on a worker
+## when it builds a play over frames, and `build_views` on a frame of its own after.
+func plan(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: float, bpm: float) -> void:
+	_difficulty = difficulty
 	_looks = looks
 	_beatmap = beatmap
 	_points = beatmap.points
@@ -268,7 +289,6 @@ func setup(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: f
 	_offset = difficulty.start_offset
 	half_jump_seconds = Jump.half_jump_seconds(njs, bpm, difficulty.start_offset)
 	spawn_distance = -Space.depth_at(half_jump_seconds, 0.0, njs)
-	looks.set_spawn_distance(spawn_distance)
 	if beatmap.chroma:
 		_chroma_tint = ChromaTint.new()
 		_chroma_tint.setup(beatmap)
@@ -345,11 +365,17 @@ func setup(beatmap: Beatmap, difficulty: Difficulty, looks: Looks, eye_height: f
 		return times[a] < times[b] or (times[a] == times[b] and a < b))
 	_order = PackedInt32Array(order)
 	_build_lanes()
-	_fill_pools()
 	arcs = Arcs.new()
+	arcs.plan(_beatmap, _looks.colors, njs, half_jump_seconds, _eye_height, _chroma_tint, _animation, _frames,
+		_bpm, _difficulty.start_offset)
+
+
+## The second half of `setup`, on the main thread: the pooled object views and the arcs' ribbons.
+func build_views() -> void:
+	_looks.set_spawn_distance(spawn_distance)
+	_fill_pools()
 	add_child(arcs)
-	arcs.setup(beatmap, looks.colors, njs, half_jump_seconds, eye_height, _chroma_tint, _animation, _frames,
-		bpm, difficulty.start_offset)
+	arcs.build()
 
 
 ## When the first of the map's own objects appears, or INF without any.
@@ -476,6 +502,8 @@ func draw(t: float) -> void:
 	if _chroma_tint != null:
 		_chroma_tint.advance(t)
 	_looks.set_now(t)
+	if _beatmap != null and _beatmap.vivify != null:
+		_refresh_looks(t)
 	var i := 0
 	while i < active_count:
 		var id := active[i]
@@ -624,6 +652,8 @@ func _add_note(note: Beatmap.Note, fake: bool) -> void:
 	leaves_debris[id] = 0 if note.no_debris else 1
 	_take_motion(id, note.noodle, note.rotation, note.tracks, fake)
 	_rest_object(id, note.x, note.y)
+	_take_look(id, note.tracks, VivifyData.Target.CHAIN_HEADS if note.chain_head else (
+		VivifyData.Target.ANY_DIRECTION if cut_vectors[id] == Vector2.ZERO else VivifyData.Target.COLOR_NOTES))
 
 
 func _add_link(link: Beatmap.ChainLink, fake: bool) -> void:
@@ -635,6 +665,7 @@ func _add_link(link: Beatmap.ChainLink, fake: bool) -> void:
 	leaves_debris[id] = 0 if link.no_debris else 1
 	_take_motion(id, link.noodle, link.rotation, link.tracks, fake)
 	_rest_object(id, link.x, link.y)
+	_take_look(id, link.tracks, VivifyData.Target.CHAIN_LINKS)
 
 
 func _add_bomb(bomb: Beatmap.Bomb, fake: bool) -> void:
@@ -644,6 +675,55 @@ func _add_bomb(bomb: Beatmap.Bomb, fake: bool) -> void:
 	leaves_debris[id] = 0 if bomb.no_debris else 1
 	_take_motion(id, bomb.noodle, bomb.rotation, bomb.tracks, fake)
 	_rest_object(id, bomb.x, bomb.y)
+	_take_look(id, bomb.tracks, VivifyData.Target.BOMBS)
+
+
+## The Vivify look an object takes when it spawns (NotePrefabManager.HandleNoteWasSpawned: dots,
+## chain heads, links and bombs each from their own assignments), and its cut pieces' at its time
+## (DebrisPrefabManager.SpawnPrefab).
+func _take_look(id: int, tracks: PackedInt32Array, target: int) -> void:
+	if _beatmap.vivify == null:
+		return
+	var vivify := _beatmap.vivify as VivifyData
+	_object_tracks[id] = tracks
+	_look_of[id] = vivify.look_for(target, tracks, spawn_times[id])
+	if VivifyData.DEBRIS_OF.has(target):
+		debris_looks[id] = vivify.look_for(VivifyData.DEBRIS_OF[target], tracks, times[id])
+
+
+func _look_target(id: int) -> int:
+	match kinds[id]:
+		Kind.LINK:
+			return VivifyData.Target.CHAIN_LINKS
+		Kind.BOMB:
+			return VivifyData.Target.BOMBS
+	if chain_heads[id] == 1:
+		return VivifyData.Target.CHAIN_HEADS
+	return VivifyData.Target.ANY_DIRECTION if cut_vectors[id] == Vector2.ZERO else VivifyData.Target.COLOR_NOTES
+
+
+## An AssignObjectPrefab at a time just passed redresses the objects in flight on its tracks
+## (NotePrefabManager.RefreshObjects).
+func _refresh_looks(t: float) -> void:
+	var vivify := _beatmap.vivify as VivifyData
+	var passed := vivify.assign_times.bsearch(t, false)
+	if passed == _assignments_passed:
+		return
+	var forward := passed > _assignments_passed
+	_assignments_passed = passed
+	if not forward or note_prefabs == null:
+		return
+	for i in active_count:
+		var id := active[i]
+		if kinds[id] == Kind.WALL or states[id] != State.FLYING:
+			continue
+		var look := vivify.look_for(_look_target(id), _object_tracks[id], t)
+		if look == _look_of[id]:
+			continue
+		_look_of[id] = look
+		var view := _views[id] as ObjectView
+		view.drop_prefab()
+		_show_look(view, id)
 
 
 ## A wall: in a Noodle map placed and sized as Noodle does (Space.noodle_wall; its length from its `size`
@@ -1156,6 +1236,9 @@ func _add(kind: int, time: float, end: float) -> int:
 	_motion.append(0)
 	_offsets.append(Vector3.ZERO)
 	_definites.append(Vector3.ZERO)
+	_look_of.append(-1)
+	debris_looks.append(-1)
+	_object_tracks.append(PackedInt32Array())
 	return kinds.size() - 1
 
 
@@ -1174,17 +1257,25 @@ func _dress(id: int) -> Node3D:
 				cutout)
 			note.set_tint(tints[id], appears)
 			note.set_born(spawn_times[id], speeds[id])
+			_show_look(note, id)
 			return note
 		Kind.LINK:
 			var link := _take_object()
 			link.show_link(_looks, colors[id], rolls[id], cutout)
 			link.set_tint(tints[id], appears)
 			link.set_born(spawn_times[id], speeds[id])
+			_show_look(link, id)
 			return link
 	var bomb := _take_object()
 	bomb.show_bomb(_looks)
 	bomb.set_tint(tints[id])
+	_show_look(bomb, id)
 	return bomb
+
+
+func _show_look(view: ObjectView, id: int) -> void:
+	if _look_of[id] >= 0 and note_prefabs != null:
+		view.show_prefab(note_prefabs, _look_of[id], colors[id] if kinds[id] != Kind.BOMB else 0)
 
 
 func _dress_tint(id: int) -> void:
@@ -1210,6 +1301,7 @@ func _release(id: int) -> void:
 	else:
 		# Its custom note goes back to game/looks.gd's pool, which is sized for the notes in flight.
 		(view as ObjectView).drop_custom()
+		(view as ObjectView).drop_prefab()
 		if _objects_free == _object_pool.size():
 			_object_pool.append(view as ObjectView)
 		else:

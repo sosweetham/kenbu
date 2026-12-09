@@ -392,6 +392,11 @@ func follow(hand: int, t: float) -> void:
 		trail.record(pose * (data.top as Vector3), pose * (data.bottom as Vector3), t)
 
 
+## `hand`'s trails.
+func trails_of(hand: int) -> Array:
+	return _trails[hand]
+
+
 ## Restarts every trail: the next frame begins them at the blades (after a pause).
 func restart_trails() -> void:
 	for hand in 2:

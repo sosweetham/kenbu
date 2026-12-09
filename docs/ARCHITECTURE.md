@@ -11,9 +11,9 @@ design rests on are summarised where they matter and cited inline in the code.
 | Path | Owns |
 |---|---|
 | `main.tscn`, `main.gd` | Scene flow: browse → load → play → results; pause; settings |
-| `maps/` | Model (`song.gd`, `difficulty.gd`, `beatmap.gd`, `tempo.gd`), reading (`loader.gd`, `library.gd`, `media.gd`), `stats.gd` |
-| `game/` | `game.gd` (root of a play), `clock.gd`, `space.gd`, `jump.gd`, `rules.gd`, spawning, object views, `arcs.gd` and `arc_curve.gd` (arcs), blades, cutting, `sfx.gd` and `sfx_synth.gd` (judgement sounds and their synthesis), scoring, HUD, autoplay, `world.gd` (the environment) |
-| `ui/` | Control scenes: the menu (songs, BeatSaver, models, settings and credits pages), results, pause, the on-panel keyboard, the body calibration (`calibration.gd`); `settings.gd`, `scores.gd`, `music.gd`, `art.gd` (cover art and accents), `icons.gd` |
+| `maps/` | Model (`song.gd`, `difficulty.gd`, `beatmap.gd`, `tempo.gd`), reading (`loader.gd`, `library.gd`, `media.gd`), `stats.gd`, map videos (`cinema.gd`, `video_fetch.gd`) |
+| `game/` | `game.gd` (root of a play), `clock.gd`, `space.gd`, `jump.gd`, `rules.gd`, spawning, object views, `arcs.gd` and `arc_curve.gd` (arcs), blades, cutting, `sfx.gd` and `sfx_synth.gd` (judgement sounds and their synthesis), scoring, HUD, autoplay, `world.gd` (the environment), `cinema/` (a map's video on its screen), `vivify/` (what a Vivify map builds from its own bundle) |
+| `ui/` | Control scenes: the menu (songs, BeatSaver, models, settings and credits pages), results, pause, the on-panel keyboard, the body calibration (`calibration.gd`), the song page's video card (`video_card.gd`); `settings.gd`, `scores.gd`, `music.gd`, `art.gd` (cover art and accents), `icons.gd` |
 | `xr/` | `rig.gd` (the headset's viewport or a desktop head, controllers, focus), `panel.gd` (a Control in the world, with a laser pointer), `stature.gd` and `tpose.gd` (the player's eye height and arm span) |
 | `spectator/` | The Mac window's camera: views, smoothing (`spring.gd`) |
 | `avatar/` | The player's body: the solver, sizing, recorded motion and its metrics |
@@ -38,8 +38,15 @@ States: `BROWSE`, `LOADING`, `PLAYING`, `PAUSED`, `RESULTS`.
    `WorkerThreadPool` task (`maps/library.gd`), then hand the songs to the menu; an empty or
    missing folder still opens the menu. `menu.song_installed(folder)` (a BeatSaver download)
    loads that one folder (`main.add_song`) and adds it without a rescan.
-2. `menu.play_requested(song, difficulty)`: hide the menu, load the beatmap and the audio on a
-   worker (`maps/loader.gd`, `maps/media.gd`), then instance `game/game.gd` and `start(...)`.
+2. `menu.play_requested(song, difficulty)`: hide the menu, load the beatmap, the audio and (once a
+   run) the judgement sounds on a worker (`maps/loader.gd`, `maps/media.gd`, `game/sfx.gd`
+   `make_streams`), a Cinema video's details (`game/cinema/decoder.gd` `video_option`, ffprobe) and a
+   Vivify map's bundle (`game/vivify/bundle.gd` `prepare`) on a worker, while the chosen custom
+   notes, walls and sabers are read on workers and finished over frames (`cache_async`,
+   `load_async`), as is the Vivify bundle once read (`_finish_vivify`), then instance `game/game.gd` and
+   `start_over_frames(...)`: one build step a frame, autoplay planned on a worker, the play hidden
+   until it begins (`built`), the loading notice up meanwhile. No step of loading holds a frame
+   for long: in the headset a long frame is a frozen picture. `tools/hitch_probe.gd` measures it.
 3. `game.finished(result)`: `main.gd` adds `autoplay: bool` to the result (autoplayed runs are
    shown but never become bests), saves the score (`ui/scores.gd`), shows `ui/results.gd`.
    `results.retry` restarts the same difficulty; `results.back` returns to the browser.
@@ -182,7 +189,8 @@ Read as Chroma and Heck read it (github.com/Aeroluna/Heck at 3bbcaf67, MIT; the 
   library's 310,000 box events costs about 1.1 s a full pass. Their groups always count in
   `light_event_count`.
 - Warnings: one line per kind of ignored data with counts (Noodle Extensions data outside Noodle
-  maps and what Kenbu has no motion for in them, Vivify data, unknown keys, entries Chroma skips),
+  maps and what Kenbu has no motion for in them, what of Vivify is not played, unknown keys, entries
+  Chroma skips),
   never one per occurrence.
 - Measured over the whole library (424 files, three passes each, CPU time on this Mac, before and
   after runs alternated): the loader with all Chroma data takes 3 to 13% less than before it read
@@ -196,7 +204,7 @@ Read as Noodle Extensions and the base game read them (Heck at 3bbcaf67, MIT; th
 - The gate: "Noodle Extensions" among a difficulty's requirements (`Difficulty.noodle`; a suggestion
   does nothing, FeaturesModule.cs), in a v2 or v3 file under a v2 info (`Beatmap.noodle`). It also
   switches Heck's part on (see "Chroma and Heck data"). `Difficulty.unsupported_requirements()` no
-  longer lists it; Vivify stays listed.
+  longer lists it, nor Vivify ("Vivify" below).
 - Each object's keys (`maps/noodle.gd`; `chroma.gd` hands them over instead of counting them) go into
   the object, converted: `coordinates` / v2 `_position` and `tailCoordinates` into its own lane and
   row (lane = x + 2, Noodle counting lanes from the centre; a missing or null entry keeps the
@@ -217,8 +225,10 @@ Read as Noodle Extensions and the base game read them (Heck at 3bbcaf67, MIT; th
   the note, wall or slider data's own, each in its own try: a value one of them cannot read ends that
   one with a counted problem and keeps what it read before. Values convert as CustomJSONData does (a
   number is a flag, a null rotation entry is 0, `true` and numbers written as text convert);
-  `disableNoteGravity`, `disableNoteLook` and `flip` are read and counted, as Kenbu's notes have no
-  gravity, look or flip motion.
+  `disableNoteGravity` (v2 `_disableNoteGravity`) sets `Noodle.NO_GRAVITY` (a chain's links take
+  it) and is counted as not played: Heck starts such a note at its own row's height and still raises
+  it to its jump height, a shorter rise Kenbu does not fly; `disableNoteLook` and `flip` are read and
+  counted, as Kenbu's notes have no gravity, look or flip motion.
 - Fakes (v3 `fakeColorNotes`, `fakeBombNotes`, `fakeObstacles`, `fakeBurstSliders`; v2 `_fake`, true
   or a number other than 0) go into `fake_notes`, `fake_bombs`, `fake_obstacles` and
   `fake_chain_links` with all their data; `fake_count` still counts them and they never count,
@@ -411,6 +421,8 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
 - **Lane yaw** (`lane_target`, `lane_yaw`, `lane_times`, `lane_targets`, `headings`): see "Rotation and
   the play frame".
 - Not reproduced: the game's gravity rise, the note's turn towards the player, `flip`, the move-in.
+  Every note, bomb and link flies at its rest height, with or without `disableNoteGravity`
+  (`Noodle.NO_GRAVITY`, whose shorter rise from the note's own row is not played either).
 
 ## Gameplay (`game/`)
 
@@ -423,6 +435,15 @@ releases), so a cut object is never drawn once more; `move(t)` is `place` then `
   flow), `ride: int` (one of `game/heck/frames.gd` `Ride`, `FULL` when absent), `turn_lanes: bool`
   and `ride_fade: bool` (see Rotation and the play frame), `swing_grace: float` (seconds, see Swing
   grace; 0 when absent or negative, at most `Cutter.MAX_GRACE`, never under autoplay).
+- `func start_over_frames(...)`, the same arguments, with the game in the tree: the same play built
+  one step a frame (the looks, the spawner's plans, its views, the play frame, a Vivify map's
+  scene, autoplay, the HUD, the blades, the cutter, then the world's `begin_song` on a frame of its
+  own). The spawner's and the arcs' plans and the scores of a perfect run are worked out on a worker
+  (`_plan_play`: data only, the arcs' node made out of the tree), and so is autoplay's plan (it reads
+  only the spawner's plans, which nothing changes until the play begins); the step after each waits
+  for it. On Paradise ExpertPlus (1267 arcs) the plans took 16 ms and the HUD step 9 ms of a frame;
+  now no step takes over 5 ms. The game stays hidden until it begins, then `signal built`.
+  `is_building()`.
 - `func play_frame() -> Transform3D`, `func lane_frame() -> Transform3D`, `func lane_yaw() -> float`:
   where the map has the player, that frame turned to the lanes, and the turn alone (world space,
   radians about up); identity and 0 in a map that neither moves the player nor turns its lanes.
@@ -487,7 +508,8 @@ Automatic is resolved at each song's start by `main.gd` through `rig.input_lag()
 and on any runtime but OpenLoop (`XRRuntimeName`; a runtime that renders where it tracks predicts
 poses for when they are seen); on OpenLoop, the latency file's `pose_lag_ms` when it is a version 1
 `openloop-latency` file written in the last 5 s (`OPENLOOP_LATENCY`, else `~/Library/Application
-Support/OpenLoop/latency.json`), at most 0.15 s, else the 56 ms measured above.
+Support/OpenLoop/latency.json` on macOS and `$XDG_STATE_HOME/openloop/latency.json`, default
+`~/.local/state`, elsewhere), at most 0.15 s, else the 56 ms measured above.
 
 ### Turned, moved and fake objects: judging and autoplay (`game/cutter.gd`, `game/autoplay.gd`, `game/autoplay_frames.gd`)
 
@@ -538,8 +560,8 @@ MIT; the files cite the classes they follow):
   80 ms either side of the beat for targets that are turned, animate, hang under a parent or ride and
   move there (every fourth sample is looked at
   first: most animated notes only dissolve), so a note the map moves through its beat (Lagtrain's LU2
-  notes hop 0.15 m on every beat) is still met dead centre. `body_yaw(t)` is the
-  circular mean of the two hands' yaws, for a body that follows them. With the beatmap
+  notes hop 0.15 m on every beat) is still met dead centre. `body_turn(t)` is the
+  circular mean of where `frame` turns each hand with passes, for a body that follows them. With the beatmap
   (`Autoplay.setup`'s `beatmap` and `ride`), a map that moves the player is planned in the play
   frame's space: `sample` gives poses in that space, and `play_frame(t)` takes them into the game's,
   where the game places the drawn blades and the cutter judges them. A map that neither turns nor
@@ -568,6 +590,17 @@ so a note's spawner id is its index in `Beatmap.notes`, which is how an arc foll
   - Every path is kept as two cubic halves sharing their middle point, seven points in all;
     without an anchor it is the cubic split at its middle. `arc_curve.gd` and the shader evaluate
     it the same way.
+  - Kept above the ground: the game stands the player on a platform raised over open space, so
+    its arcs swing down below the platform in view, but Kenbu's ground (`game/world.gd`) lies at
+    the player's feet and would cut them off. A path whose spine would dip under
+    `FLOOR_CLEARANCE` (0.15 m: the ribbon's half width and a margin) has every point's height
+    drawn towards the straight line between its ends by the one share that brings its lowest
+    point (64 samples) to it, or to its lower end when that lies lower. Heights are linear in the
+    points, so the dip only gets shallower: ends, sideways course and depths are kept, and it still
+    leaves and enters its ends the same way. A Noodle Extensions map's paths are left as built (it
+    moves their frames). As the reconstruction builds them, 2,991 of the library's 9,989 arcs
+    reach below 0.15 m, and 2,464 of the 6,370 outside Noodle maps (39%) dip under the ground
+    itself, as far as 1.9 m; `tests/arcs_test.gd` holds every library arc clear of it.
 - Motion:
   - An arc moves as one piece, its earlier end at `space.depth_at` of that end's time, so both
     ends ride with their notes (which never move sideways: they unfold in place).
@@ -659,7 +692,10 @@ Control-Command-F (and the window's green button) toggle fullscreen, for recordi
   back to system fonts that have the glyphs; the details scroll without a visible bar. Previews the
   song from its preview start. API: `set_songs(songs)`, `add_song(song)` (replaces one with the same
   id and keeps the selection), `set_music(music)`, `set_beatsaver(client, songs_dir)` (called again
-  after every scan), `set_xr(xr)`, `remove_song(song)`, `previewed_avatar()`; signals
+  after every scan), `set_xr(xr)`, `remove_song(song)`, `previewed_avatar()`, `preload_pages()`
+  (`main.gd` calls it after a scan: the BeatSaver page's, the models page's and the BeatMods
+  client's scripts are read on loader threads, so opening a page does not compile them in its
+  frame, and a page opened before its script is read is built once it is); signals
   `play_requested(song, difficulty)`, `song_installed(folder)`, `settings_changed`,
   `songs_dir_changed`, `song_delete_requested(song)`, `avatar_preview_changed`.
 - `results.gd`: `func show_result(song, difficulty, result: Dictionary, best: Dictionary) -> void`;
@@ -769,7 +805,13 @@ Engine facts this relies on (Godot 4.7.2, verified): pose names `aim` / `grip` a
 on a float action is true for any non-zero value, so triggers are thresholded; physics picking
 is off in stereo, so pointers cast their own ray; `push_input` is main-thread only; OpenXR can
 only start at launch, and `xr/openxr/startup_alert` is off so a failed start never blocks on a
-dialog.
+dialog. On Metal the Mobile renderer aborts (a 2D view of a multisample array texture) when it
+copies the depth texture of a multiview MSAA picture, and once any shader has read the depth
+texture it copies it every frame; `depth_msaa_guard.gd` turns MSAA off on the headset's viewport
+from the first such shader on (`content/shaders.gd` and Vivify's depthTextureMode report them).
+In a multiview pass each eye's PROJECTION_MATRIX carries its offset from the views' shared camera,
+so kenbu-shader measures the near and far planes from the eye. `tools/vr_shot.gd` renders a song
+through a stand-in two-view headset (`tools/stereo_xr.gd`) to catch such faults on the desktop.
 
 ## Visual identity
 
@@ -786,7 +828,8 @@ Kenbu's own look; nothing is taken from any other game:
   dark orbs (0.18 m radius) with spikes; walls are a single glass box with glowing edges; blades are 1 m
   light rods with a pointed tip, a guard, a glow and a trail, held below the line of the fist by
   the blade angle. Sizes follow what community maps are played at (see Space); the shapes are
-  Kenbu's. A cut leaves smaller halves, a slash of light and sparks.
+  Kenbu's. A cut leaves smaller halves, a slash of light, a burst of sparks and a dust
+  of motes that falls for about a second.
 - Arcs are soft ribbons 18 cm wide in their note's colour (the map's overrides apply): a
   translucent band with soft edges and a white-hot spine, drawn additively and softening at both
   ends, with a gentle light flowing from head to tail.
@@ -824,6 +867,16 @@ Kenbu's own look; nothing is taken from any other game:
   Chroma strobe; a boost at a light event's own beat, a gradient of no length, the halo's ring-by-ring
   arcs (Dragons' 62); no frame waiting for Fatal's own lights or Collider's event boxes; 600 frames
   of 33321's densest second without allocating, with their cost; and no script error in the run.
+- `env_presets_test.gd`: environment presets: Kenbu's load cleanly within budget (30 draws,
+  120 000 triangles, 6 additive) with their previews and portals, are open, and no kind shader
+  reads depth or screen; a player's portal is kept far and still, hidden when nearer than 200 m,
+  doubled or of another kind, its drives left out; the portal's feed keeps its rates, flow, swirl
+  and colours and its material holds the sight line's caps, the outer one lowered under
+  reduce_flashing; a preset takes Eclipse's roles and gives them
+  back; a platform's flags hide its holders; ring spins, zooms, laser speeds, light sides, the beat
+  and the bands move it, reduce_flashing slower, calmly at idle; 600 frames in play allocate
+  nothing; a player's preset is found, one in the runway, of an unknown format or missing a light
+  type is refused with a reason; the settings keep the choice and read an unknown one as Eclipse.
 - `chroma_env_test.gd`: the Chroma stage: the research's AnimateTrack vectors through
   `game/heck/tracks.gd`, the multi-track rule, Heck's early stop and path colours; the role of every
   environment id in the library; primitive sizes and facing; the shader of each material; light
@@ -840,6 +893,14 @@ Kenbu's own look; nothing is taken from any other game:
   allocating, with their cost; and, through the loader, Lagtrain's player spin, LU2 hops, GO's `time`
   hold, V1's dissolve and PPP's notes facing ahead on a frame without turns, Lifelike's 100 m ride with
   its notes and Turret Orchestra's 10 m lift.
+- `vivify_test.gd`: Vivify's reader on events worked by hand (kinds, times, Godot space, properties,
+  what is skipped, which note prefab a note takes); Vivify counted as supported; the library's two
+  Vivify maps through the loader: what each asks for, Lifelike's missing bundle, Turret Orchestra's
+  bundle converted (needs `tools/bin`), refused under a wrong checksum, its prefabs shown and removed
+  at their times and lifted by their track, a global property animated and put back, and its note
+  prefabs pooled; the post-processing events read by hand, a translated pass rewritten as blit GLSL
+  and its block written, the blits planned in Unity's order over song time with screen textures and
+  culling, and Lifelike's warm filter built from its bundle and run for its 160 beats.
 - `play_frame_test.gd`: the lane yaw from made-up lanes worked by hand and from That's Life 360 and
   90, Golden Hour and the built-in 360; the player's frame in each ride setting for Lifelike,
   Lagtrain and Turret Orchestra, with what the map hangs on the player; the comfort fade and the
@@ -888,11 +949,13 @@ Kenbu's own look; nothing is taken from any other game:
 - `arcs_test.gd`: arc fields from synthetic v2.6.0, v3.2.0 and v4.1.0 files with odd data (and
   their warnings) and from arcs read by hand in the library; curve points at known parameters
   worked out by hand (plain, on notes, turned, mid-anchored both ways, from a dot, backwards,
-  without extent); through the spawner frame by frame at 90 Hz, both ends of an arc on their notes'
+  without extent); a path that would dip into the ground lifted to the clearance with its ends,
+  course and depths kept, one clear of it and a Noodle map's left as built, and an end under the
+  ground holding the path no lower; through the spawner frame by frame at 90 Hz, both ends of an arc on their notes'
   edges, its spawn and release times, a pool that never grows and is reused, the dissolve of an arc
   whose head note is missed, and `reduce_flashing`; an arc in a Noodle map on a turned lane riding
   its notes' edges at their own jump and row heights, its fades following its flight; every library
-  arc's path; and the arcs' cost per frame at the densest map. `maps_test.gd` also checks every library arc's times, beats,
+  arc's path, each clear of the ground; and the arcs' cost per frame at the densest map. `maps_test.gd` also checks every library arc's times, beats,
   colour, multipliers and mid-anchor mode against the raw file.
 - `sfx_test.gd`: the sounds' waveforms (length, peak, attack, band energy), the SFX bus, the
   perfect and weak rules, that the cutter reports each judgement once and where, the setting and
@@ -901,11 +964,24 @@ Kenbu's own look; nothing is taken from any other game:
 - `marks_test.gd`: the triangle mesh and its place on the face, that the roll points it along each
   of the 8 cut directions, and that dots keep their disc and links their bar.
 - `ui_test.gd`, `flow_test.gd`: every menu screen for all songs, and `main.gd`'s scene flow.
+- `cinema_test.gd`: map videos (see Map videos): every key of `cinema-video.json` with its default,
+  range and conversion, bad values, the library's maps that carry one, the sync between song and
+  video time (offsets either way, speed, loop, end, fades), the screen's curve, where a video is
+  found, the downloader against stand-in yt-dlp programs (progress, a failure and its reason, cancel,
+  a program that cannot start), and, with ffmpeg installed, the decoder on a generated video whose
+  frames carry their number (the frame due at a time, held while paused, seeks back and forward, the
+  end).
 - `spectator_test.gd`: the spring against a 1000 Hz reference, snaps, keep level, the view and
   present tables, every layer and mask, the settings round trip, and `main.gd`'s wiring (the
   window draws no 3D, keys, the avatar driven once a frame with the blades' grips).
 - `avatar_test.gd`: the solver's gates on Kenbu's synthetic takes (and on real takes with
-  `MOTION_DIR`); see Avatar. `stature_test.gd` and `calibration_test.gd`: the passive estimate,
+  `MOTION_DIR`); see Avatar. Also: a fist rolled once round turns no arm joint more than 20
+  degrees in a frame; the desktop autoplay's HUMAN style over a minute of random notes hands the
+  avatar no fist roll over 15 degrees a frame and no grip over 25 m/s, and its own head sways at
+  under 0.05 m/s; and the preview's avatar under the stand-in head moves its hips, chest, head,
+  knees and feet with the notes by at most 0.03 m/s (the speed's correlation with how near a note
+  is, times its spread), where the same avatar under a head that goes after each cut is caught at
+  over 0.1 m/s. `stature_test.gd` and `calibration_test.gd`: the passive estimate,
   the guided T-pose and its screen, and when `main.gd` sizes the avatar.
 - `content_test.gd`: the importer and loader on the sample models (needs `tools/bin/kenbu-import`).
 - `beatsaver_test.gd`: the BeatSaver client and tab offline, against recorded answers; with
@@ -929,14 +1005,33 @@ Kenbu's own look; nothing is taken from any other game:
   placement, colours, marks, headset-only layers, pools that never grow during a play, the four
   CustomWalls walls (`WALLS_DIR`), and a play that scores the same with and without them.
   `NOTES_ALL=1` installs and builds every note set in the mirror.
-  These three read models from the local BeatMods mirror (`MODELSABER_DIR`, default
+- `platforms_test.gd`: Kenbu's raised stand, the saved choice, and five platforms (Timbaland V2,
+  SynthWave, Helix, Backstreet Graffiti, LiveStar Alpha) built and run: hide flags and the world
+  parts they hide, placement and layers, light kinds and colours, rings, spectrograms, handlers,
+  rotators, camera visibility, and the start state back after a song.
+  These four read models from the local BeatMods mirror (`MODELSABER_DIR`, default
   `~/projs/modelsaber`) and skip those checks without it; nothing of the mirror is in the
   repository.
 
 ## Environment (`game/world.gd`, `game/env/`)
 
-`world.gd` is Kenbu's own world (built by `main.gd`), with an idle menu look and a song look.
-Nothing in it copies another game's environments; map lighting data drives Kenbu's own lights.
+`world.gd` is Kenbu's own world (built by `main.gd`), with an idle menu look and a song look. Its
+own scenery is the environment called Eclipse; an environment preset (next section) can stand in
+for it. Nothing in it copies another game's environments; map lighting data drives Kenbu's own
+lights.
+- The player stands on a raised stand (`Stand`, `game/env/stand.gdshader`): a column 4.4 x 3.2 m
+  whose top is y = 0, the player's feet, reaching down to the ground `GROUND_DROP` (10 m) below,
+  where the floor, the standing blades and the ground strips are. Its top is a lit deck, lighter
+  than the ground, whose grid is drawn at `FLOOR_GRID` (0.65) of its strength; its upright edges
+  carry a line fading down the drop. At 3 m, with the same grid on the top and the ground, it read
+  from the eyes as a mat on one floor and from behind as a low crate. In play a runway deck of the same
+  look runs from the stand's front edge down the lanes (`game/track.gd`, under the track so it turns
+  with rotated lanes). Both are on the platform layer and in the `kenbu_platform` group, so a Chroma
+  map that removes the player's place and a custom platform's `hideDefaultPlatform` /
+  `hideHighway` hide them. The drop is Kenbu's choice, below where BeatMods platforms put their
+  ground (most at 0 to 3.5 m below the player's feet), so their floors stand above Kenbu's ground
+  rather than through it; a custom platform is placed with its own y = 0 at the same feet (see
+  Platforms).
 - `func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, options: Dictionary) -> void`:
   `song_time` returns the current song time in seconds (`game.song_time`); `options` is the
   game's options (`reduce_flashing: bool`, `song_length: float` in seconds). `game.gd` calls it from
@@ -965,6 +1060,196 @@ Nothing in it copies another game's environments; map lighting data drives Kenbu
   drives the stars and motes.
 - `reduce_flashing`: no flash overshoot, slower fades, brightness capped at 0.7 and its changes
   rate-limited, and beat pulses, spin kicks and the music-driven brightness at 35%.
+
+### Environment presets (`game/env/presets/`)
+
+The world around the runway is chosen in the settings (`ui/settings.gd` `[world] environment`, the
+World section's stepper with a 512 x 288 preview): Eclipse, the default, is `world.gd`'s own
+scenery; the others are presets, a glTF scene with a `preset.json` sidecar in a folder. Kenbu's are
+in `assets/environments/<id>/` (ids `kenbu/<folder>`); a player's go in `user://environments/<folder>/`
+(ids `user/<folder>`). `catalog.gd` lists, describes and loads them (`load_async` reads and checks the
+scene on a worker); `main.gd` stands the choice between songs only (`world.set_preset`), and an
+unknown or broken one leaves Eclipse standing, the settings saying why.
+
+- Roles. Everything that hides or moves scenery by its role goes through `world.part(name)`: a
+  Chroma map's environment commands (removal hides, the moon moves), a platform's hide flags, a
+  video screen. While a preset stands, its holders answer for Moon, Fans, Halo, BladesLeft,
+  BladesRight, Strips, ShardsLeft, ShardsRight and the preset-only Aurora, Spectrum, SmallRings,
+  Decor, Shell (a hall's walls, roof and floor: static and dark, allowed to stand in the view
+  ahead) and Portal (the lit disc at the lanes' end, below); `scenery_parts()` lists them for a clearing map. Eclipse's own parts are hidden while it
+  stands, except those it keeps (`keep`: `moon`, `aurora`, `motes`). The stand, runway, mirror,
+  cinema screen, platforms, Vivify and spectator layers are untouched; a Chroma map's moon scale is
+  measured against the preset's `focal_size`.
+- Drawing (`gltf_preset.gd`). The scene is read with `GLTFDocument` and flattened: each node a part
+  row names is an element with a rest pose relative to the element above it in the same holder.
+  One `MultiMeshInstance3D` draws each (holder, mesh), its custom data the element's light in
+  linear colour; a frame writes one buffer per moving draw (`RenderingServer.multimesh_set_buffer`)
+  and allocates nothing. Materials are drawn by kind (`kinds/`, all unshaded, none reading depth
+  or screen textures, so they run on GLES and in the headset's passes): `body` dark machinery with
+  a rim and a spill of its light, `light` a lamp, `glow` an additive billboard, `beam` additive
+  crossed quads fading along their length, `panel` a lit front and a dark back, `portal` the
+  portal's disc (below). A `light` material with `flow` (0 to 1) runs bands along its strips, one
+  a bar locked to the song's beat (`flow_duty` their share lit); a `body` material with
+  `portal_glow` takes the portal's light on the faces turned to it (`glow_from`, falling off over
+  1.8 portal radii). Distant vertices are pulled inside the far plane (`far`); everything Kenbu's
+  presets draw lies within 450 m of the eye, inside the sky's dome.
+- Signals (`signals.gd`, filled by `world.gd` each frame). Light colours per type, per light ID
+  when the map plays IDs, crossed with the idle look in the menus; ring spins (8) and spacing (9)
+  and laser speeds (12, 13) through a `game/env/chroma_motion.gd` fed with the map's events (Kenbu's
+  auto show's when it has none, Chroma's own motion for Chroma maps); the song's beat and bar; bass,
+  mids, treble and the 64 narrow bands; reduce_flashing.
+- Drives (`drives.gd`): up to 8 per row, each `{channel: rotate|translate|scale|light|visible,
+  axis, source, gain, offset, shape: sin|tri|abs, range, clamp, spread (per element), flash,
+  ratio: alternate|index|centered|<number>, mirror: x, integrate, spring, max_rate, bar_accent,
+  idle}`.
+  Sources: `clock`, `beat_phase`, `bar_phase`, `beat_slam` (a press: down on the beat, back up
+  over it), `pulse`, `bass`, `mids`, `treble`, `band:spread` (each element its own band), `level`
+  (its light's brightness), `ring:spin` and `ring:zoom` (the element's ring), `laser` and
+  `laser_rate` (its side's speed). Rotation is capped at 90°/s and 30°/s under reduce_flashing,
+  flashes are dropped there, and `idle` is a calmer drive the menus cross into.
+- Sidecar (`sidecar.gd`, format 1): `name`, `author`, `about`, `scene`, `preview`, `keep`,
+  `focal_size`, `far_wall` (metres ahead of a hall's far wall: a video screen standing at or past
+  it hides the Shell nodes named `FarWall*`), `atmosphere` (`background`, `zenith`, `haze`, `fog`
+  [begin, end], `floor_line`, `floor_base`, `floor` (false takes Kenbu's floor away, for space),
+  `floor_react` (0 to 1, how much the floor ripples and pulses with the show; Eclipse's is 1),
+  `clear_cone` (default true: the sky's veil and pulse and the motes leave the view ahead clear;
+  the sky then wears `sky_lane.gdshader`, Eclipse keeping its own `sky.gdshader` untouched)),
+  `portal` (`{style` 0 to 3, `light: {core, rim}` the light types its interior and rim follow,
+  `flow: bar|beat`, `swirl` degrees a second up to 4, `shape` the hole's outline: `round`,
+  `octagon`, `lancet` or `squircle`, `corner` its chamfer share, arch radius or exponent`}`,
+  `screen_hides` (the parts a video screen hides, default Portal and Halo);
+  values of the wrong kind are read as their defaults or left out, with a warning),
+  `attachments` (fixings for tools and tests, below), `materials` (glTF material name to `{kind, gain, rest, rim, rim_color, tone, spill,
+  ...}`) and `parts`: rows of `{nodes` (a name pattern, or a path pattern with `/`), `part`
+  (`"A"` or `"Left|Right"`, split by side), `rings`, `per_ring`, `light: {type` (one type or
+  `[left, right]`), `ids` (`element` or `group`), `order` (`name` or `near`)`}`, `drives}`. Types 0
+  to 4, 6 and 7 must each be shown somewhere. A `light` material with `shade` (0 to 1) and `sun`
+  ([x, y, z]) is a lit globe: that share of its light falls off over a terminator away from the
+  sun and towards its limb. The `preview` is a PNG in the folder, reached through no link, of at
+  most 4 MiB and 1024 pixels a side (read from its header, so a bigger one is never decoded); the
+  settings read a sidecar again only when it changes.
+- Coordinates: glTF metres, -Z ahead, the player's feet at the origin, the ground 10 m below.
+  Limits: 32 MiB a folder, 2000 nodes, 200 000 triangles drawn, 48 draws (a surface of each mesh
+  in each holder), 4096 elements, 64 parts and materials (in the sidecar and in the scene). A
+  `.gltf`'s buffers and images must be data: URIs or files inside the folder reached through no
+  link, so they count in its bytes. A preset over them, or with an unknown format, is refused with
+  the reason (`gltf_preset.gd` `prepare`, off the main thread). Kenbu's
+  own keep to 30 draws, 120 000 triangles and 6 additive draws (the tests hold them to it).
+- Portal (`kinds/portal.gdshader`, `gltf_preset.gd` `_feed_portal`). At the lanes' end a lit disc
+  the notes seem to come out of: the one exception to the sight line. Only the portal-kind surfaces
+  of one part row in the Portal holder may stand in the view, every point at least 200 m deep
+  (notes appear within about 40 m), in at most 2 draws of 4096 triangles; they stand still (any
+  drives are left out with a warning), and a second portal row, a nearer disc or another kind
+  there is hidden like any intrusion, the warning saying why. The Portal holder may also hold the
+  lip's lights (still, their light driven), which are kept out of the view like any part. The
+  shader works in the eye's angles and holds its light, in linear units before the linear tonemap
+  (glow starts at 1.0), under caps set from `sight_line.gd`: where notes appear (8° either side, 5°
+  up, 9° down) at most 0.15 and 0.47 of the darker note colour's luminance (Kenbu's default notes
+  stand out about twice as bright), and saturated (as shown, 8-bit) at most 0.5 within 30° of a
+  note colour's hue, easing to 0.85 past 55° (`notes_saturation`; the world hands the note colours
+  over, `set_note_colours`), so a note never sits on its own colour while the throat keeps hues far
+  from both vivid; elsewhere in the promised view 0.26 and in the guard 0.34. At that light only
+  low-luminance hues read clean (gold, amber, green and every pale tint turn ochre, olive or grey),
+  so every throat is in the hues between Kenbu's red and blue notes: violet, magenta, indigo,
+  rose. Its light is a share of the cap held so the throat's colour keeps its brightest channel
+  under 0.92 (a deep hue stays deep rather than paling), set from the style's own colours, not the
+  map's, so a change of the lights never moves it. The caps follow the hole, not those boxes, so
+  no box shows in it: an ellipse round where notes appear (its corners on the box, a little dimmer
+  still at its middle) easing to the view's cap over 8°, and the view's and the guard's caps held
+  over rounded regions (superellipses through the boxes' corners); within 5° of the lip the cap
+  rises towards 0.51 (and 0.60, 0.35 with reduce_flashing, on the last 0.4°) where those allow, so
+  outside the guard the band burns in the style's hot hue (gold, gold, amber, cyan) to a white core
+  on the lip. Its colour blends in OKLCh, the hue turning the short way with its chroma kept (never
+  through grey): from a deep hue in the middle to the style's own outwards. Its pattern lives only
+  in the hole's outer band, round where notes appear: rings the shape of the hole, flowing out to
+  the lip as the frames of a tunnel rushing past, that only add to the light, and whose crests turn
+  sharp-edged to the style's second hue at the same light, so they read crisp without moving it.
+  Inside the view no pattern finer than 4°, none moving faster than 4°/s or above a quarter of the
+  level, radial streaks gone within 7° of the axis, brightness changing by at most 0.10 a second
+  and 0.035 a degree; a fixed dither of under one 8-bit step breaks banding. Styles: 0 a furnace's
+  rings (Foundry, magenta to hot pink with violet rings, gold lip), 1 a nebula's eye of three
+  spiral arms (Orrery, indigo to violet with pink arms, gold lip), 2 a rose window's sixteen
+  petals (Nave, purple to rose with violet petals, amber lip), 3 warp rings rushing out (Transit,
+  indigo to blue-violet with magenta rings, cyan lip). The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
+  with reduce_flashing), the colours round the colour wheel the short way (never through grey) over
+  0.6 s, a rim flash when the rim light rises, the flow (one band a bar, the period doubling until
+  at most one a second, locked to the beat) and the swirl (with the mids, at most 4°/s, 2 with
+  reduce_flashing); calm in the menus. The hole's outline is drawn by the same function in
+  GDScript and the shader (`sight_line.gd` `aperture_radius`, the shape and size `gltf_preset.gd`
+  `_place_portal` reads from the disc's bounds about its pivot); each style's hues turn 5% of the
+  way round the colour wheel to the map's lights' (keeping their saturation; not at all as the
+  lights' hue nears the far side of the wheel), so every portal keeps its own colours. Its light
+  falls on the bodies about it (`portal_glow`, 0.2 of its level), and a light material with
+  `portal_glow` (each gate's frames and lip) never shows less than 0.35 of the portal's level in
+  the rim light's colour, fading in only as its own light falls below that, so when the map's
+  lights go dark the frames stay lit with the throat and read as one machine rather than a decal.
+  `tools/env_shot.gd --portal-meter` measures every pixel of the view on screen, two captures
+  0.1 s apart, against the caps, the saturation where notes appear (against `notes_saturation` for
+  each pixel's hue and Kenbu's note colours), the rate and the gradient over a degree; with `--turn=<degrees>` along turned lanes.
+- Turned lanes. While a 90 or 360 degree map turns the lanes, the world hands the turn
+  (`begin_song` option `lane_yaw`, `signals.gd` `lane_turn`) to every material of the preset and to
+  the lane sky. What stands in the turned view, the portal too, fades into exactly what the sky
+  shows there (`kinds/lane_end.gdshaderinc`: the sky's gradient from haze to zenith and, round the
+  turned lanes' end, a soft still glow of the portal's hue, pale, under the cap where notes appear,
+  with a brighter ring past the view's corners), feathered over 12° measured round the guard's
+  corners, so no edge or box shows and the notes still come out of light. The body and panel kinds
+  take the world's depth fog themselves (`kind_air`, its linear begin and end from `set_air`) so a
+  faded surface ends exactly at the sky's colour; the sky's own clear view feathers the same 12°. Lamps, glows and beams within 6° outside the (turned) guard
+  are held under the glow threshold (`kind_bloom`), so the world's glow does not carry their light
+  into the view.
+- Openness (`tools/env_presets.gd` `openness`, Kenbu's own only). Every preset feels vast, by rays
+  from the eye every 5°, all round and from 10° under the horizon to 85° up: nothing within 25 m
+  (O1); overhead nothing within 60 m and at least half the rays open past 150 m (O2); around, a
+  median distance of at least 120 m (O3); ahead, a quarter of the rays open past 300 m (O4). Nothing
+  but the stand and runway stands within 25 m across the ground from 6 m under the feet to 60 m up. Structures stand 80 to 400 m
+  off, decks fall away into a chasm down the lanes (`floor: false`), and the portal shows whole
+  over it.
+- Sight line (`sight_line.gd`). The view down the lanes stays clear: nothing but the floor, the
+  runway and stand, the sky and a preset's dark static Shell may stand within 18° either side of
+  straight ahead, 14° up and 12° down from the eye (1.7 m up), out to the far plane. A frame may
+  surround it (a ring whose hole holds the whole view). The check is data, not pictures: a guard
+  pyramid a little wider than that promise, its apex just behind the eye, cut by the ground, and
+  the spaces kept clear around the player and the notes (KEEP_OUT: the runway corridor |x| < 3.5 m,
+  -1 to 4 m up, out to 45 m; the stand; the platform room). Every drawn node is placed over its
+  motion: each drive's `extent` (`drives.gd`: the values its source, shape, range, clamp, ratio and
+  idle drive can give) is sampled, endless turns all the way round, combined with the drives of
+  the elements it rides on (every pose, or the extremes and a spread of others past 512 for a
+  player's, 4096 for the generator); its triangles are clipped against the guard. A Shell surface
+  counts as dark when its tone and rim are no brighter than 1.25 times the haze (at least 0.035
+  linear luminance). A part that slides or grows without end cannot be placed and fails too. On a
+  player's preset whatever reaches in is hidden with what rides on it, the load warns naming it,
+  and the settings say how many parts were hidden (a preset with nothing left is refused); past
+  600 000 triangle tests the rest are judged by their bounds. Kenbu's own are checked exactly by
+  their generator, which writes nothing while anything reaches in, and in play by the tests.
+- Mechanisms. Nothing just ends: a piston slides in a sleeve and drives something, an arm ends in a
+  joint, a cap or a tool. `attachments` declares it: `[{node, point [x, y, z] in node's space, in
+  (another node), box [x, y, z, width, height, depth] in that one's space}]`; the generator and the
+  tests force every drive to 0, ¼, ½, ¾ and 1 of its travel (`drives.gd` `force`) and require each
+  point to stay in its box. The game does not read them.
+- Kenbu's four are original designs, authored reproducibly by `tools/env_presets.gd` (meshes from
+  `tools/env_builder.gd`; it checks each one's sight line, portal, fixings, reach and openness and
+  writes nothing on a problem). Each stands the player on a pier over a chasm, with a machine at
+  the lanes' end framing its own portal, each hole its own shape with a tunnel of lit frames
+  receding into it whose light runs out towards the player on the beat: Foundry (a forge
+  megastructure: steel decks flaring along a chasm of molten iron, terraced walls with furnace
+  stacks, gear wheels and pinions turning on ring spins, flues glowing with the bands, crane bridges
+  with trolleys on the lasers, a flywheel and governor behind; the Crucible Gate, an octagonal throat
+  receding 135 m from its refractory lip to the heat, its seven lit frames closing in towards it on
+  rails, on spokes to an open truss ring with an iris ring turning slowly behind), Orrery (deep
+  space: five shaded planets on lattice arms wheeling round the sun's armillary cage high overhead,
+  ten masts on a 680 m hoop below with lanterns, rings and lasers, band columns glowing on the hoop, two astrolabe
+  wheels; the Armillary Aperture's three graduated rings in gimbals, rolling on ring spins and
+  tipping on zooms, round a nebula), Nave (a cyber cathedral over still water: a pointed rib vault
+  330 m high with light flowing along its ribs, an organ's pipes rising with the bands,
+  searchlights crossing the vault, tracery wheels and hanging coronas
+  on ring spins, the west rose behind; the Rose Iris, a lancet arch of tracery ringed by 24 petals
+  turning on ring spins, round a rose window of light) and Transit (a skyport over a night city: shuttles running
+  the maglev viaducts, signal gantries overhead with lamps, rings and lasers, the city's towers
+  rising with the bands; the Launch Ring, a near-round ring of coils with prongs, round warp rings
+  of light). `tools/env_shot.gd` renders them and writes their previews (`--keepout` outlines the
+  promised view on the eye shots, `--extremes` forces every drive to both ends, `--wide` looks from
+  far off to judge their scale, `--portal-meter` measures the light in the view);
+  `SHOT_ENVIRONMENT` picks one in `game_shot`, `vr_shot`, `platforms_shot` and `chroma_shot`.
 
 ## Chroma (`maps/chroma.gd`, `game/env/`, `game/chroma/`, `game/heck/`)
 
@@ -1002,8 +1287,8 @@ builds from its own geometry and lights is reproduced as written.
   `chroma_env_test.gd` (stage, tracks, geometry, materials), with the research's vectors in
   `tests/fixtures/chroma/`.
 - Noodle Extensions, which shares Heck's tracks, has its own sections ("Noodle Extensions and lane
-  rotation", "Objects in flight", "Rotation and the play frame"). Out of scope: Vivify (the map's own
-  Unity bundles and post-processing); a map that requires it plays with its Chroma and Noodle parts.
+  rotation", "Objects in flight", "Rotation and the play frame"). So has Vivify, which builds from the
+  map's own Unity bundle ("Vivify" below).
 
 ### Chroma lights, event boxes and object colours (`game/env/`, `game/chroma_tint.gd`)
 
@@ -1131,23 +1416,35 @@ cite the classes they follow.
   registers, as in the game.
 - Commands aimed at Beat Saber's own objects are never matched against an object list: `enhance.gd`
   reads the last object name in the pattern and says which part of Kenbu's world plays that role
+  through `world.part` (an environment preset's holder when one stands)
   (sky, moon, floor, platform, music reaction, motes, distant shapes, a light rig by event type, or
   everything), with the `(k)` and `[k]` ordinals. Removing or flattening hides the part, and it stays
   hidden when the world lays its light parts (halo, strips) out again; the moon goes
   where a map puts it; the floor keeps its height and width; a `BloomFogEnvironment` attenuation of
   0.001 or less turns Kenbu's fog off. An object a map places or copies gets a Kenbu-made stand-in
   (`proxies.gd`): a beam for a laser, a bar for a neon tube, a square of four bars for a track ring, a
-  spire for scenery, a ragged sheet for a mountain range, an arch for a railing. Their sizes at scale
-  1 are Kenbu's (the game's models are not copied); scenery stand-ins that would reach into the play
-  space are not drawn. When a map removes the sky, the platform and the floor (or most light rigs),
+  spire for scenery, a ragged sheet for a mountain range (a line of hills standing out from its pivot
+  for BackMountains, which maps stand up as a horizon), an arch for a railing. Their sizes at scale
+  1 are Kenbu's (the game's models are not copied); scenery stand-ins whose turned box overlaps the
+  play space (a separating axis test) are not drawn. When a map removes the sky, the platform and the floor (or most light rigs),
   the stage is cleared: all of Kenbu's scenery goes but the floor and a moon the map itself places
   or animates, the background is black as the game's cleared camera is, and the map's world stands
   alone. A placed moon is drawn however far, sorted with the map's geometry (`moon.gdshader` `far`;
   38591 raises one 400 m across at 890 m behind its skyline). With the floor gone the sky's ground
   glow fades below the horizon as above it (`sky.gdshader` `open_below`).
+- On a cleared stage a "Mirror" or "TrackMirror" lookup is the game's planar mirror, not Kenbu's floor
+  (`game/env/mirror.gd`): a surface black but for the world drawn again from the eye mirrored below
+  it, into a 1024-texel picture 120 degrees wide from the middle of the head that both eyes read
+  through its projection, only while it shows; it follows the floor's tracks (visibility and
+  position). Godot has no oblique near plane, so the clip at the plane is a near plane at the closest
+  the surface comes in view and, while it shows, the world's surfaces lying wholly under 0.15 m above
+  it move to `Layers.ON_MIRROR`, which its camera leaves out (Lifelike's water lies 0.1 m above its
+  mirror and is not in the reflection). Kenbu's score plates and panels are not reflected.
+  An environment's mirror gives back a share of the light (`REFLECTANCES`): Billie's a tenth, as
+  Lifelike's footage shows its water.
 - Not reproduced: the game's models (stand-in shapes, sizes and beam axes are Kenbu's); scale-only
   or track-only commands on a light rig; moves of spectrograms; fog other than on or off; geometry
-  below Kenbu's floor, which the floor hides (425d4's 72 lights, 2 m under and behind the player);
+  more than `GROUND_DROP` (10 m) below the player's feet, which the ground hides, or inside the stand;
   stand-in lasers and rings that turn; parts hidden one by one (a command on one numbered object of
   a rig hides the whole part or nothing).
 - `tools/chroma_shot.gd` renders a map's environment at chosen song times;
@@ -1207,6 +1504,156 @@ instance with the events it reads.
 - `tests/noodle_heck_test.gd` checks them against the research's vectors (`vectors/notes.json`,
   `walls.json`, `parent_player.json`), cases worked by hand and the library.
 
+## Vivify (`maps/vivify.gd`, `game/vivify/`)
+
+Vivify (github.com/Aeroluna/Vivify, MIT) lets a map ship its own Unity asset bundle
+(`bundleWindows2019.vivify` and siblings beside the info file) and place its prefabs, drive its
+materials and replace the game's objects with them on Heck's custom events. Kenbu reads the bundle
+with its own model tools and plays what the library's two Vivify maps use, as the mod's classes
+do; the decision is [Vivify plays from the map's own bundle](../.sloppy/notes/01M863554X92FN22N8HNM10881.md).
+The bundle is the map's own content, shipped with it; Kenbu converts it in the user's data folder and
+redistributes nothing.
+
+- The gate: "Vivify" among a difficulty's requirements (`Difficulty.vivify`), in a v3 file. It switches
+  Heck's tracks on (`Difficulty.heck()`), and `unsupported_requirements()` no longer lists it.
+- Data (`maps/vivify.gd`, on the loader's worker, from `customEvents` after Chroma's reader): events in
+  time order (InstantiatePrefab with its id, tracks and TransformData in Godot space; DestroyObject;
+  SetMaterialProperty and SetGlobalProperty with each property a constant or a point definition over
+  the event's duration), the AssignObjectPrefab entries for notes, and the info's `_assetBundle`
+  checksums (`Song.asset_bundles`). Asset paths are lower case, as the bundle's container keys them.
+  What is not played is counted in `skipped` and lands in the beatmap's warnings ("Vivify: Blit not
+  played (1)").
+- The bundle (`game/vivify/bundle.gd`, on the same worker, from `main.gd` `_load_level`): the first of
+  `bundleWindows2019.vivify`, `bundleWindows2021.vivify` that exists goes through
+  `content/loader.gd` `install` (kenbu-import, then kenbu-shader for the Direct3D 11 programs) into
+  `user://content/unknown/<md5>/`, once. kenbu-import's sidecar gives `source.crc` (CRC-32 of the
+  unpacked data, the checksum `AssetBundle.LoadFromFile` checks and the info lists) and `by_path`
+  (each container path to a prefab's glTF node or a material's sidecar index, materials no renderer
+  uses converted too). A checksum that differs from the info's refuses the bundle, as the mod does.
+  The model is read off the GPU there and kept for a retry of the same map; `main.gd` frees it at quit.
+  Android bundles carry GLSL ES programs only and are not tried; Turret Orchestra's Windows 2021
+  bundle does not convert yet (its serialized file names a common string the type-tree table lacks).
+- The scene (`game/vivify/scene.gd`), built by `game.gd` before the music (a step of its own in
+  `start_over_frames`), under the world beside the Chroma stage (the player's ride carries the player
+  past it): `main.gd` `_finish_vivify` has made the model's textures and materials over frames while
+  the play waited (content/loader.gd `finish_over_frames`; `start` alone finishes it there), and every
+  InstantiatePrefab becomes a pivot holding a copy of its prefab, turned
+  by `content/space.gd` TURN, all made then and shown from the event's time until a DestroyObject of
+  its id. A prefab on tracks follows them each frame as TransformController does (Heck's tracks from
+  `game/heck/tracks.gd`, fed the transform events of tracks with `TRACK_VIVIFY`). Material and global
+  properties are channels per material and name: the latest event at the song time sets the value,
+  a curve eased over its duration; before the first event the bundle's own value, which `finish` puts
+  back. A global reaches every translated pass that declares the uniform. Everything is a function of
+  song time; seeking back replays.
+- Object, saber and trail prefabs: AssignObjectPrefab for colorNotes (arrows, and dots by
+  `anyDirectionAsset`), burstSliders, burstSliderElements, bombNotes, their debris assets and each hand's
+  saber and trail, one prefab set per track, Single or Additive, null keeping the game's own look
+  (`Vivify.look_for`, `hand_timeline`). Each look and colour has a pool made while the scene loads;
+  objects in flight take their look again when an assignment changes, dots break into the colour
+  notes' pieces, and `_Cutout`/`_ArrowCutout`/`_CutPlane` follow the dissolve and the cut.
+  `game/blade.gd` `show_vivify_saber` and `show_vivify_trails` mount the map's saber and trails; a
+  trail samples `trailSamplingFrequency` times a second (50 unless set) over `trailGranularity`
+  sections (60), FollowedSaberTrail's defaults, not the custom-saber mod's 120 and 45.
+- Animators (`game/vivify/animator.gd`, from the AnimationClips and AnimatorControllers kenbu-import
+  writes into the sidecar): states, transitions, Any State, cross-fades, 1D blend trees and layers,
+  played on song time from when the prefab was placed, with SetAnimatorProperty; seeking back resets
+  them.
+- Post-processing and cameras (`maps/vivify_post.gd` reads them; `game/vivify/post.gd` plays them on
+  the main thread, `game/vivify/post_effect.gd` draws on the render thread): a Compositor on the world's
+  WorldEnvironment carries one CompositorEffect after the transparent pass, so both eyes and the desktop
+  view draw it; it is off while no blit runs. Per eye it copies the image into a half-float texture
+  read as Unity reads render textures (bottom row first, true linear: the Mobile renderer keeps a unorm
+  image halved), runs PostProcessingController.RenderImage over it (orders in Unity's sequence, highest
+  priority first, ties in the order applied; `_Main`, screen textures and second cameras as sources and
+  destinations; pass -1 for all passes; a zero-duration blit for the frame it fires) and copies it back.
+  A blit's material is its translated passes rewritten as GLSL for RenderingDevice
+  (`game/vivify/blit_shader.gd`): Unity's blit quad, identity model and view and an orthographic
+  projection through the translator's own vertex code, `_MainTex` the source, its `_TexelSize` set,
+  other uniforms in one std140 block filled from the ShaderMaterial each frame (so SetMaterialProperty
+  and a Blit's own properties animate it), the pass's blend and colour mask. The Mobile renderer gives
+  an effect no earlier point that survives MSAA, so every order runs there, before Kenbu's glow.
+  CreateScreenTexture (and DestroyTexture) makes per-eye textures at the image's size over the ratios;
+  CreateCamera a SubViewport per eye following the player's eyes, whose own effect keeps its picture
+  and depth. Screen textures and cameras' pictures reach spatial shaders that declare them as globals,
+  each eye its own: kenbu-shader gives every 2D global texture but Unity's own (`unity_*`, the lights'
+  falloff, the shadow mask) a right-eye twin `<name>_kenbu_eye1`, read where VIEW_INDEX is 1
+  (emit.rs `per_eye`), and post.gd sets both (`_eye_texture`; the desktop's one picture serves both).
+  In a blit program the twin is fed as its global (`program_for`): the blit binds each view's own.
+  SetCameraProperty: depthTextureMode asks Godot for its depth copy (an invisible triangle whose
+  material reads it), clearFlags/backgroundColor set the world's
+  background, culling puts the tracks' prefab instances on a spare layer (16-18) the culling camera
+  leaves out or alone draws, bloomPrePass/mainEffect switch Kenbu's glow. While a Vivify scene plays,
+  the world's cameras see to 5000 m (Beat Saber's skies stand 1000 m out). SetRenderingSettings'
+  ambient colours and intensity become the Unity globals the translated shaders read (unity_Ambient*,
+  the flat probe unity_SHA*, glstate_lightmodel_ambient); its other keys are counted as not played.
+- Lights (`scene.gd` `_mark_lights`, `_make_light_slots`, `_play_lamps`): the brightest directional
+  Light is the main light (`_WorldSpaceLightPos0`, `_LightColor0`, Unity's linear colour times
+  intensity). Point and spot Lights each get a Godot light that only carries their values (cull mask
+  0), so Animators that drive a light's intensity, range, angle, colour or enabled flag show. They
+  are drawn as Unity's forward renderer draws them, chosen each frame by how much they light the
+  player's eye (Unity picks per renderer). Per pixel go the Important lights and, of the Auto ones,
+  as many as QualitySettings.pixelLightCount allows: Beat Saber's is 0 (Turret Orchestra's footage
+  shows it: its light strips' ForwardAdd pass adds their texture once per pixel light, and they show
+  the texture alone), SetRenderingSettings may raise it. kenbu-shader translates a shader's ForwardAdd
+  pass once for POINT and once for SPOT, and when the map can have pixel lights each built material
+  gains that many copies per type (at most 8) chained after its passes, additive, lit through
+  `unity_WorldToLight`, Unity's falloff texture and a soft disc for a spot's cookie. The four point
+  lights left are the base pass's vertex lights: kenbu-shader picks a ForwardBase pass's
+  VERTEXLIGHT_ON variant, and the scene fills `unity_4LightPos*`, `unity_4LightAtten0` (25 / range^2)
+  and `unity_LightColor`. Spot lights not drawn per pixel go to Unity's light probes, which Kenbu does
+  not light. Real cookies are not drawn. A translated pass reads VFACE as `FRONT_FACING`
+  undone for a mirrored instance (negative determinant): Godot shows such an instance by culling the
+  other side, Unity by flipping the winding, so only Unity keeps VFACE true on the faces it shows.
+- Shadows (`game/vivify/shadow.gd`, `shadow_depth.gd`): when SetRenderingSettings' qualitySettings
+  turn shadows on (Beat Saber's are off) and the main light's m_Shadows type is not None, the main
+  light shadows what lies within shadowDistance of the player's eyes, hard (shadows 1 or a hard light)
+  or soft, at m_Shadows' strength, fading over the last fifth of the distance (StableFit by distance
+  from the eyes, CloseFit by depth). An orthographic light camera (one picture, 1024 or 2048 texels
+  by shadowResolution, kept to whole texels as the eyes move; shadowCascades is not played) draws the
+  world layer, and a compositor effect copies its depth into an R32 float texture. kenbu-shader picks a
+  ForwardBase pass's SHADOWS_SCREEN variant and stands its `_ShadowMapTexture` sample (Unity's
+  screen-space mask) in with `kenbu_screen_shadow`, worked out at the pixel from project.godot's shader
+  globals (`kenbu_shadow_*`): a normal offset, a slope-scaled depth bias and a 2 x 2 (hard) or 4 x 4
+  tent (soft) filter, lerp(_LightShadowData.x, 1, lit) as Unity collects it. The mask is not faded:
+  the compiled pass fades it out over the last fifth of shadowDistance itself
+  (UnityComputeForwardShadows, from `_LightShadowData` and `unity_ShadowFadeCenterAndType`), and the
+  mask skips its taps past shadowDistance, where that fade is whole. Only passes of opaque queues receive (`kenbu_shadow_receiver`), as
+  Unity's screen-space shadows reach no transparent
+  queue. Casters are what writes depth in the light's view, with the passes' own vertex programs and
+  discards (not their ShadowCaster passes); a transparent material's depth prepass, which Kenbu
+  otherwise folds into Godot's alpha prepass, is kept as a pass only an orthographic camera draws
+  (`Translated.caster_header`): Turret Orchestra's wheat cards streak its ground with their shadows
+  as in its footage. Casters reach twice the shadow distance towards the light.
+- Text (`game/vivify/text.gd`): a TextMeshPro gets glyph quads laid out from its font asset (face
+  metrics, glyph and character tables, SDF atlas, which kenbu-import exports) in its RectTransform less
+  the margins, wrapped and aligned, drawn with the component's own material (TextMeshPro/Distance Field
+  translated). The text's copy of that material takes the component's faceColor (`m_faceColor`) as
+  `_FaceColor`, as TMP_Text.faceColor does on an instance: Lifelike's atlas material keeps a near-black
+  face that Beat Saber shows white. Rich text tags, fallback fonts and UI text are not shown.
+- Grass (`game/vivify/grass.gd`): a renderer whose material is Bytesized/Grass (Roystan's tessellated
+  geometry-shader grass) grows its blades while the scene loads (stage GRASS, a time slice at a time):
+  the base triangles cut the Direct3D way into rings by the hull's factor, one blade per triangle at
+  its first corner with the geometry stage's random place, turn, bend, size and lean, drawn as one
+  MultiMesh whose vertex stage grows blades with distance as the geometry stage does. The wind is
+  left out.
+- A prefab placed on tracks keeps its own transform until one of its tracks is animated at or after its
+  placement, as Heck's TransformController applies values only on a frame a track updated.
+- Not played, and listed in the warnings: texture and keyword properties, InstantiatePrefab's
+  `parentTrack`; video players, UI text, LineRenderer, TrailRenderer and audio inside prefabs; a
+  material property on
+  a material Kenbu builds from a hand port or an SDK family (Unity's Standard): those take Kenbu's own
+  uniform names, so only translated shaders hear the map; SetRenderingSettings' fog, skybox, sun,
+  reflections and quality settings.
+- The library: Turret Orchestra (4a2b3) plays its whole Vivify world: test chambers, turrets, the
+  elevator riding up with the player, the turret choir, the exit door and the outdoor ending, with
+  companion-cube notes. Lifelike (43a25): its BeatSaver zip has no bundle; without one it plays its
+  Chroma and Noodle parts and its Vivify badge reads "Required · bundle missing, its scene is not
+  shown" in the warning colour (`Vivify.has_bundle`), and what is left is mostly dark (the map's
+  Chroma environment builds a black room for the bundle's scene). With the bundle beside it, its
+  world plays, its camera asks for the depth texture and its camerawarm blit warms the image for the
+  first 160 beats.
+- Tools: `tools/noodle_shot.gd` renders a Vivify map like any other (it plays through `main.gd`).
+
 ## Menu music, credits and settings (`ui/`)
 
 - `ui/music.gd`: plays `assets/music/` (see its `CREDITS.md`) in the menus as a crossfaded
@@ -1223,6 +1670,101 @@ instance with the events it reads.
   `avatar_height(md5)`, `set_avatar_height(md5, share)` step and clamp it): how tall each avatar
   stands against the headset player (see Avatar, sizing). A hand-edited value that is no number
   reads as Automatic, one out of range is clamped, a key that is no MD5 is dropped.
+
+## Map videos (`maps/cinema.gd`, `maps/video_fetch.gd`, `game/cinema/`, `ui/video_card.gd`)
+
+A map can come with a music video for the Cinema mod (github.com/Kevga/BeatSaberCinema, GPL-3.0;
+read for its format and behaviour, no code taken): a `cinema-video.json` beside the info file names
+the video (a YouTube id or another site's address) and how it plays. Kenbu downloads it on request
+and plays it on a big screen in its own world, in time with the song. Cinema is a supported
+capability (`Difficulty.unsupported_requirements()`); 4 maps in the library carry a config, all of it
+as a suggestion.
+- `maps/cinema.gd` reads the config when the song loads (`Song.cinema`, null without one), as
+  VideoConfig.cs, Placement.cs and CurvedSurface.cs read it, already in Godot's frame: positions
+  `(x, y, -z)`, rotations by `Points.unity_euler`, the offset in seconds. Played: `videoID` /
+  `videoUrl`, `title`, `author`, `videoFile`, `duration` (shown), `offset`, `playbackSpeed`, `loop`,
+  `endVideoAt`, `screenPosition` (default 0, 12.4, 67.8), `screenRotation` (default -7, 0, 0; the
+  README says -8, the code -7), `screenHeight` (25; the width follows the video), `screenCurvature`
+  (automatic: an arc centred on the player, as the mod's curved-screen default), `curveYAxis`,
+  `screenSubsurfaces` (32, 1 to 512), `transparency`, `colorBlending`, `bloom`, `colorCorrection`
+  (brightness, contrast, saturation, hue, exposure, gamma, clamped to the README's ranges),
+  `vignette` (rectangular or elliptical, radius, softness) and `additionalScreens`. Not played, and
+  listed in `Cinema.warnings`: `environment` (changes to the game's own objects; Kenbu's world is its
+  own), `environmentName`, `allowCustomPlatform`, `mergePropGroups`,
+  `forceEnvironmentModifications`. `disableDefaultModifications` keeps what the world otherwise
+  clears for the screen (`World.SCREEN_HIDES`: the moon and its halo, see the screen below). `configByMapper`, `bundledConfig`, `formatVersion` and
+  `userSettings` do not change playback.
+- Time: video time = song time × `playbackSpeed` + `offset` (PlaybackController.cs
+  GetReferenceTime). `frame_time(t, length)` is negative while nothing shows: before the song, before
+  the video's own start (a negative offset delays it), after its end or `endVideoAt`; a loop wraps.
+  `level(t, length)` fades in over 0.4 s as the video starts and out over its last second. The screen
+  follows the song clock (`game/clock.gd`) every frame, so pauses, seeks, a practice start and any
+  song speed carry over with no sync of their own; the mod's fixed 0.0667 s lead is Unity's player
+  lag and has no counterpart here.
+- Where the video is: the mod's own download beside the map (`videoFile`) first, else Kenbu's in
+  `Cinema.cache_dir` (`user://cinema/<videoID>.<ext>`, or `url-<hash>` for an address). Kenbu never
+  writes into a songs folder; Remove deletes only its own copy.
+- `maps/video_fetch.gd` (Node, owned by the menu): `fetch(cinema)`, `cancel(cinema)`,
+  `remove(cinema)`, `status(cinema)` (`state` IDLE / FETCHING / FAILED, `progress` 0..1 or -1,
+  `received` and `total` bytes, `message`), `signal changed(key)`. It runs yt-dlp (found on PATH or in
+  the usual Homebrew and local folders, since an app started from the Finder has only the system's
+  PATH) with `--ignore-config` and a progress template it parses, one thread per download polling
+  the process (it never blocks the main thread or waits on a full pipe). The format is H.264 up to
+  1080 lines, video only (`FORMAT`): the song plays its own audio, H.264 decodes in hardware on every
+  Mac and in software elsewhere, and a single stream needs no ffmpeg merge. A cancel kills the
+  process and removes the partial file; a failure keeps yt-dlp's last `ERROR:` line, without its
+  prefix, as the message. A missing yt-dlp is reported before anything starts.
+- `game/cinema/decoder.gd`: Godot 4.7 plays only Ogg Theora, decoding it on the main thread and
+  seeking it slowly, and a transcode would cost a second copy of every video on disk. Instead an
+  ffmpeg process (`-hwaccel videotoolbox` on macOS) seeks to the frame (`-ss` before `-i`) and writes
+  constant-rate planar YUV 4:2:0, at most 1080 lines and 60 frames a second, into a pipe; a thread
+  reads up to 6 frames ahead into R8 images, mipmapped there, each with the video time it shows.
+  The screen asks for as many lines as it spans degrees of view times 24 (`Screen.lines_for`, from
+  the eyes over the stand, the tallest-looking copy deciding; 360 to 1080), a little over the ~20
+  pixels per degree a Quest 3 eye shows: the default screen, 25 m tall 68 m away, spans 21 degrees
+  and decodes 496 lines. A 1080-line frame drawn there was shrunk 2.4 times with no mipmap, which
+  shimmered and crawled as the head moved, and that noise is what the headset's video stream
+  encodes worst; the shader samples with trilinear filtering. `take(t)` on the main thread hands over the newest frame due by `t` (from half a frame before it); a time behind what is
+  held (more than 0.25 s), or beyond what is decoded (more than 1.5 s, plus how far the song ran on
+  before the last start's first frame came, up to 5 s), restarts ffmpeg there, and a restart's
+  frames carry its generation so none of an older one shows. A generation is never restarted forward
+  before its first frame: an ffmpeg slower than 1.5 s to start (a cold hardware decoder, a software
+  fallback format) was restarted over and over and never showed a frame. ffmpeg's stderr is dropped
+  unread, which closes it; ffmpeg ignores SIGPIPE, so a damaged file's log lines fail to write
+  rather than fill the pipe (157 KB of decode errors, every frame still delivered). Measured on
+  this Mac (M3 Max): 1080p H.264 decodes at about 300 frames a second after a start of about 0.25 s; the
+  main thread spends about 0.25 ms uploading a 1920 x 812 frame, once per video frame. `probe` reads
+  the size, rate and length with ffprobe on the load worker (`video_option`, which `main.gd` calls
+  beside the beatmap and audio; {} when the video or ffmpeg is missing, or the file holds no video).
+- `game/cinema/screen.gd` and `screen.gdshader`: the world builds the screen on its first frame
+  after `begin_song` when the game's options carry `video` (the setting `map_videos`, on by default,
+  and a downloaded video), and the screen makes its three plane textures one a frame before it
+  shows. Built with the song, the screen took 13 to 25 ms of the main thread (about 18 ms of it the
+  textures; the rest came while its decoder started ffmpeg, though the screen's own work is under
+  1 ms), which beside the Chroma stage's setup made a frame long enough to freeze the headset
+  (Scene flow, step 2; `tools/hitch_probe.gd`). `world.end_song` stops it. The mesh bends through the arc in `subsurfaces` strips about the
+  player's side, as CurvedSurface.cs does; extra screens share the mesh and material. The shader turns
+  BT.709 limited-range YUV into colour, applies the colour correction in display space and the
+  exposure in linear, and the vignette and fade. The mod's soft additive blending (on unless
+  `colorBlending` is false) is drawn with premultiplied alpha, alpha taken from the brightest channel:
+  dark parts of the video let the world through, as the mod's screen does. `transparency: false` puts
+  a black body behind the screen, fading with it, so nothing shines through. `bloom` lifts bright
+  pixels above 1 (by 0.35 at bloom 1) for the world's glow, whose threshold is 1. The screen is
+  unshaded, without fog, and drawn after the world's transparent parts. While it stands the world
+  hides its moon and halo (`World.SCREEN_HIDES`, through the platforms' part hiding; a preset its
+  Portal and Halo, `sidecar.gd` `SCREEN_HIDES`, unless its sidecar names its own), unless the
+  config sets `disableDefaultModifications`: they stand behind the default screen and are HDR
+  bright, so the soft blend let the eclipse, its rings and its flare through even bright parts of
+  the picture, as the mod's own default changes clear the game's objects behind its screen.
+- `ui/video_card.gd`, on the song page under the mod badges for a map with a video: its title and
+  uploader, and Download (with progress and Cancel) or Remove; what to install when yt-dlp or ffmpeg
+  is missing, and the download's error.
+- Tools: `tools/cinema_shot.gd` renders the world with a map's video at chosen song times (downloading
+  it first when needed) and prints the frame time due against the one shown.
+- Not done: the mod's environment changes beyond the default clearing (Kenbu's world is its own)
+  and its per-environment screen placements (Kenbu has one world, so the solo default stands), the
+  in-game offset editor and video search, playlists' `customData.cinema`, a video in the menu's song
+  preview, and a screen that dims and slows with a failed song (Kenbu ends the play instead).
 
 ## BeatSaver browser (`maps/beatsaver.gd`, `ui/`)
 
@@ -1265,9 +1807,9 @@ Models come from BeatMods (beatmods.com, which
 absorbed ModelSaber): `.saber`, `.whacker`, `.bloq`, `.pixie`, `.plat`, `.avatar`, all Unity
 AssetBundles (UnityFS, LZMA/LZ4, type trees present, D3D11-only shaders). Kenbu reads them itself
 and rebuilds what each Beat Saber mod does with them; it never redistributes them. Built: the
-importer and the loader, which import and draw any of them (`tools/content_shot.gd`). Not built
-yet: using them in play (saber colours and trails, note and wall swaps, platform events, an
-imported avatar on the player's body; the player's body is Kenbu's default avatar).
+importer and the loader, which import and draw any of them (`tools/content_shot.gd`), and their
+use in play and in the menus: sabers, note sets, walls, avatars and platforms, each in its section
+below.
 
 ### Content (`tools/kenbu-import/`, `content/`)
 - `tools/kenbu-import/`: a Rust command-line importer (its own UnityFS reader, a vendored and
@@ -1278,7 +1820,9 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   blocks and mips, PNG only for uncompressed/decoded formats) and `sidecar.json` (format 1: the
   descriptor, every component with references resolved to glTF node / material / texture
   indices, every material's shader name, declared properties and saved values, renderer and
-  GameObject activity, the humanoid map). Exit codes: 0 ok, 1 error, 2 usage, 3 timeout.
+  GameObject activity, the humanoid map, `by_path`: each container path to a prefab's node or a
+  material's index, and `source.crc`: Unity's bundle checksum). Exit codes: 0 ok, 1 error, 2 usage,
+  3 timeout.
   What it guarantees in the glTF: Unity's left-handed space mirrored once; skin influences merged
   per joint with unused slots zero; a mesh with only a second UV set gets a zero first set; morph
   targets are each channel's last frame, written as sparse accessors (dense when smaller) on
@@ -1286,17 +1830,44 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   (Godot 4.7 rejects sparse indices that do not end their view, gltf_accessor.cpp L589), with
   node weights weight / last frame weight; hierarchies deeper than 1,000 levels are refused
   (Godot's loader overflows its worker's stack near 4,500).
+  Unity's Cloth has no solver in Kenbu, so the importer carries a Cloth on a skinned mesh over as
+  Dynamic Bone (`src/cloth.rs`): its m_Coefficients are per position-welded vertex, and the bones
+  that mostly carry free vertices (maxDistance > 0) become DynamicBone chains from the pinned bone
+  above them, appended to the components with `"from"`: the Cloth's index. Gravity and external
+  acceleration become m_Force, Cloth's damping and m_WorldVelocityScale the damping and inertia,
+  its Capsule and Sphere colliders DynamicBoneColliders (each once per model and once per chain;
+  a sphere pair on one node whose centres part along one of its axes one capsule between them
+  with the larger radius, as Unity sweeps a pair into a tapered capsule; other pairs stay two
+  spheres), and elasticity 0.2 with stiffness 0.6 keep
+  each segment within about 47 degrees of its rest shape (a sleeve's drapes are never thrown over
+  the head). Humanoid bones, the bones above them and bones another drawn skinned mesh uses stay
+  with the body, so a cape or coat skinned to the spine keeps its skinning (listed in `warnings`).
+  An unbranched chain's bones that point more than 30 degrees up are turned to hang in the rest
+  pose. YoRHa No.2 Type A and Type B's sword tassels stood 0.4 m up from the pommel without it;
+  23 of the 463 mirrored avatars have a Cloth, 13 become chains.
 - Development-time oracles, never shipped: `tools/kenbu-import/compare.py` (UnityPy, element by
   element) and `gltf_rules.py` (glTF 2.0 rules with spec sections).
 - Installed content lives in `user://content/<type>/<md5>/`, keyed by the file's MD5 and stamped
   with the importer's version (`Loader.install`; a folder made by another version is converted
   again; installs run one at a time).
 - `content/loader.gd`: loads an imported model on a worker thread (`load_async`; GLTFDocument
-  with flag 64, DDS via `Image.load_dds_from_buffer`, textures created on the main thread),
+  with flag 64, DDS via `Image.load_dds_from_buffer`, textures created on the main thread a few
+  milliseconds a frame, `finish_some`; `load_async` can run a `prepare` on the worker too, with
+  the glTF's own mesh arrays at hand),
   builds Kenbu materials from the sidecar (`content/materials.gd`, shader families in
   `content/shaders.gd`; a ColorMask 0 pass never draws; community shaders without source are
   approximated from their properties and marked so) and applies the node weights GLTFDocument
-  ignores. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
+  ignores. A 2D texture that ships with one mip level, at least 64 texels a side and not
+  point-filtered gets a full chain on the worker (`content/mips.gd`): the first level keeps the
+  bundle's bytes, the others are made from it (a cut-out alpha scaled per level to keep the share
+  of texels passing 0.5) and compressed in the source's DXT format, and the sidecar entry's `mips`
+  is raised so that its samplers filter between levels; single-mip alpha-cut hair broke into specks
+  at a distance. The alpha histograms read at most about 65,536 texels a level (a 4096-texel
+  cut-out took about a second in GDScript, now about 50 ms) and only the levels below the first
+  are compressed again. A DXT texture that cannot be given levels (no S3TC compressor in the
+  build, a DXT1 one with cut-out alpha, whose levels come back DXT5) keeps its one level, logged
+  once a run; `tests/content_test.gd` checks a cut-out RGBA8, a cut-out DXT5, an opaque DXT1 and
+  a cut-out DXT1 texture. `content/space.gd` turns a model into Kenbu's space. `content/dynamic_bone.gd` is
   Dynamic Bone's maths, shared by sabers and avatars.
 - `content/model.gd` (the result): `root`, `extra_roots` (prefabs components reference, kept
   hidden under `prefabs`), lookups by glTF node index and Unity id, `component(i)`,
@@ -1318,7 +1889,24 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   (`ports`), one of the SDK families in `content/shaders.gd`, the translation of the shader's own
   compiled program, and last a guess from its declared properties, marked approximate. A blended
   material keeps Unity's queue order through `Materials.order` (`Translated.priority`: queue -
-  3000, the lowest below 2501).
+  3000, the lowest below 2501). `Loader.finish_some` registers the hand ports before it builds a
+  model's materials, so a material is built alike whatever was read first and whoever loads it.
+  An opaque pass's shader never writes `ALPHA`, not even under a condition that is never true:
+  Godot draws any shader that writes it in its transparent pass, sorted by object and writing no
+  depth, and an avatar's hair behind its face was drawn over the face.
+  A texture Unity wraps is read clamped where the material reads it at the mesh's coordinates (the
+  SDK families, Standard, the Uber and BeatSaber/Standard ports: `Props.on_mesh`) and every mesh
+  surface drawn with the material keeps them inside it under the slot's scale and offset: the loader
+  records each material's lowest and highest UV (the first set, the one those slots read) from the
+  glTF's arrays on the worker, each glTF mesh once (`Loader._measure_uvs`, `Materials.MESH_UV`; none
+  for a material a particle system, trail, text, a renderer without a mesh or an event also uses,
+  nor for a wall's, which may be drawn on the core cube). Wrapping then changes only what the filter
+  takes from the far edge, which a UV island lying on the edge bleeds into at the small mip levels:
+  Vanilla's and Chocola's faces, mirrored about the texture's edge, had a dark seam down the middle
+  from 4 m away. Uber's maps read past `_PARALLAXMAP`'s shift keep Unity's wrap, as do translated
+  shaders and the trail and note ports: their coordinates are computed, and a translated program's
+  sampling coordinates are not traced back to the mesh's, so an avatar drawn by a translated shader
+  (Poiyomi, lilToon) can still show the seam.
 
 ### Translated shaders (`tools/kenbu-shader/`, `content/translated/`)
 - `tools/kenbu-shader/` (Rust, uses `kenbu-import` as a library) reads every Shader object in a
@@ -1335,12 +1923,18 @@ imported avatar on the player's body; the player's body is Kenbu's default avata
   start-up check then translate again.
 - `content/translated/translated.gd` completes each pass per material: blend, cull, depth and
   stencil from the resolved render state, glow from the alpha the pass leaves in the target (Beat
-  Saber's bloom reads it), textures with their own sampling, one ShaderMaterial per Unity pass
+  Saber's bloom reads it): for BeatMods models Kenbu's own glow (content/shaders.gd `GLOW_ENERGY`,
+  whitened towards the colour's peak), for a Vivify bundle, a whole scene, what Beat Saber's bloom
+  adds to a large surface (`SCENE_GLOW_ENERGY`, 0.25 of the colour per unit of alpha, hue kept, so a
+  sky whose alpha is its luminance is not washed out), textures with their own sampling, one ShaderMaterial per Unity pass
   chained by `next_pass`, and a model's blended materials in queue order. `set_parameter` sets a
   property on every pass.
 - Not expressible in Godot and marked approximate: geometry stages (dropped), tessellation (run
   per vertex), structured buffers, blend pairs outside mix/add/premultiplied/multiply, stencil
-  masks. Unity's lights, probes and fog are fixed values.
+  masks. Unity's lights, probes and fog are fixed values. The ambient (unity_SHA*, unity_Ambient*,
+  unity_IndirectSpecColor) starts black on every translated material, as in Beat Saber's scene
+  (`translated.gd` `AMBIENT`), not at Unity's editor sky the translation declares; only a Vivify
+  map raises it.
 
 ### Sabers (`content/sabers/`)
 A `.saber` or `.whacker` drawn the way CustomSabersLite 1.0.3 shows it; `saber_model` is empty
@@ -1393,13 +1987,16 @@ unless one is picked, and Kenbu's blades stay the default.
   changes no UVs, so a material that does not tile by the object's scale (the mod's
   `BeatSaber/Tiling` shaders do) stretches with a long wall, as MysticalSnowWalls' noise does.
 - One note set and one wall stay loaded for retries and are released when another is opened or
-  at quit; nothing static keeps a GPU resource past the RenderingServer.
+  at quit; nothing static keeps a GPU resource past the RenderingServer. `main.gd` reads the
+  chosen ones before a play is built (`cache_async`), so the build finds them kept.
 
 ### BeatMods browser (`content/beatmods.gd`, `ui/models_*.gd`)
 - The client asks only `GET /api/v3/assets?type=&page=&limit=100` and the file URLs in its
   answers, on beatmods.com only, one request at a time with pauses, as `Kenbu/0.1`. The API has
   no search or sort, so a kind's whole listing is kept for a day in `user://beatmods/` and
-  searched, sorted and filtered locally. Kinds: saber (`.saber` and unpaired `.whacker`), note,
+  searched, sorted and filtered locally (sorted by a key made once per model, `_sort_key`: a
+  comparison per pair took 50 ms on 2,000 sabers). The tools' versions, which decide what is
+  converted again, are asked on a worker: each asks starts the tool. Kinds: saber (`.saber` and unpaired `.whacker`), note,
   wall (BeatMods lists none), avatar, platform.
 - A type is read page after page until the pages hold the answer's `total`; in an answer without
   one, while pages come full. A page with no id not seen before (a server ignoring `page`) and 80
@@ -1433,8 +2030,9 @@ unless one is picked, and Kenbu's blades stay the default.
   gets goes into use as soon as it is installed. Using a model
   writes `saber_model`, `note_model` or `wall_model` in `ui/settings.gd` (section `[models]`,
   with `note_size`, `notes_headset_only` and `wall_frame`); `Settings.game_options` hands the
-  play `saber_dir`, `note_dir` and `wall_dir`. Avatars and platforms install but cannot be used
-  yet.
+  play `saber_dir`, `note_dir` and `wall_dir`. Using an avatar writes `avatar_model` and using a
+  platform writes `platform_model`; `main.gd` follows both between songs (`use_avatar`,
+  `_follow_avatar_choice`; see Avatar and Platforms).
 - `tools/models_play.gd` runs the whole path against beatmods.com and then an autoplay with the
   models; `tools/models_shot.gd`, `sabers_shot.gd`, `notes_shot.gd` and `shader_shot.gd` render
   the page and models beside their BeatMods previews. Their output shows third-party work and
@@ -1459,7 +2057,11 @@ unless one is picked, and Kenbu's blades stay the default.
   field has focus); the choice is saved.
   The fixed views are posed in `spectator.stage`, which `main.gd` sets every frame to the play
   space (in a song the game's lane frame): they ride with a carried player and swing round with
-  turned lanes. First person and Follow smooth inside the play space and so ride already.
+  turned lanes. First person and Follow smooth inside the play space and so ride already. A fixed
+  view whose line from the player's head to the camera meets a Vivify scene's placed prefab is
+  pulled in to 0.25 m short of it (`spectator/scenery.gd`; the meshes' triangles, made one mesh a
+  frame as the line first crosses their bounds, since they have no collision): Turret Orchestra
+  carries the player up a shaft whose wall held Behind's camera, which showed only that wall.
 - Smoothing (`spectator/spring.gd`): a critically damped spring (ω = 2k) solved exactly for a
   target that moved linearly during the frame, so it does not depend on the frame rate; rotation
   on the rotation vector. Off / Light (16, 8) / Medium (10, 4) / Heavy (6, 2) for position and
@@ -1511,7 +2113,19 @@ The rules below are what the code does about the avatar's requirements, and `tes
   stay right-handed), the left grip driving its right hand. It is sized as the player wears it
   (their eye height times that avatar's height setting, at once when it changes), hidden
   (and not processed) on every other page, screen and state, and kept loaded to show again at once.
-  `tools/showroom_shot.gd` pictures both ways.
+  `tools/showroom_shot.gd` pictures both ways; `tools/preview_shot.gd` pictures it as the headset
+  draws it (multiview, the project's MSAA) at given distances, from the front, side and back.
+  It is drawn only once driven (`drive` shows it), so an avatar put on or shown after the frame's
+  drive is never drawn at rest or in the pose it was hidden in.
+- Taking a model off (`avatar.gd` `_take_off`, when another is put on) frees it at once, not at the
+  frame's end: a skeleton taken out of the tree still runs its pending update, and with it the old
+  Dynamic Bones on a model already released (whose node list they share), which logged out-of-bounds
+  errors on every switch. The Dynamic Bones are stopped first (`worn.gd` `take_off`,
+  `dynamic_bones.gd` `release`). A model put on after the frame's drive starts from the last drive's
+  head and grips (`_target_as_driven`), so it is never drawn in its rest pose.
+  `tests/avatars_test.gd` `_check_switching` switches the worn and the shown avatar 16 times (hidden
+  while loading, asked again before the last arrived) and checks no error, no stale skeleton update,
+  no unposed frame drawn, the modifiers on the worn skeleton and nothing left behind.
 - An imported avatar's Dynamic Bones (`content/avatars/dynamic_bones.gd`, a SkeletonModifier3D
   after the solver's) run as Dynamic Bone computes them (`content/dynamic_bone.gd`, the maths the
   sabers use), one per DynamicBone component, run while it is enabled and active, with every
@@ -1549,7 +2163,11 @@ The rules below are what the code does about the avatar's requirements, and `tes
   worn: a capsule for each thigh and shin (its axis moved onto the middle of the vertices the bone
   carries, its radius 0.9 of their median distance, inside the skin), one between the hip joints with
   the thighs' radius (the hips' own vertices take in a skirt's top), and each bone's mesh reach (the
-  90th percentile of its vertices' distances from it). A component is kept out of each capsule its
+  90th percentile of its vertices' distances from it). It is measured on the worker that reads the
+  avatar (`content/avatars/wear.gd` `prepare`, after the rigid rest), from the glTF's own mesh
+  arrays with the weights as the built mesh keeps them (16-bit, truncated: `body_shape.gd`
+  `stored_weight`) and without the renderers under inactive objects, which finishing empties: the
+  same shapes as reading the built meshes back (`avatars_test`, Chocola and Miku V3); on the main thread that read and the vertex walk took 40 to 70 ms. A component is kept out of each capsule its
   rest shape, each segment as wide as its bones' mesh (never thinner than its particles), is clear
   of: a necktie lying on the hips or breasts in the chest are left to their author's colliders, and
   so is every chain that hangs from the pelvis and whose author already keeps it off the hips or
@@ -1575,7 +2193,28 @@ The rules below are what the code does about the avatar's requirements, and `tes
   shoulders, and her twintails rest up to 0.9 m inside it. Kept, it threw them up over her
   shoulders on the first frames (tips 2.6 m high), and they settled lying on its top, over her
   shoulders and in front of her face; left out, they hang behind her, kept off her legs and hips by
-  her other colliders and the body guards. `tests/avatars_test.gd`
+  her other colliders and the body guards.
+  An avatar's components also run bounded (`content/dynamic_bone.gd` `bounded`), as a player's
+  arms sweep through hair far faster than an author's test pose: Miku V3's twintails have no
+  stiffness and no elasticity past their second particle, and Dynamic Bone's Verlet step turned
+  each push of her own arm, elbow and hand colliders into speed, so arms swung up from behind her
+  flung them a metre over her head (tips 1.07 m above their roots, 25 m/s, alike at 72, 90 and 120
+  Hz). Bounded, a push out of a collider or a guard moves a particle without giving it speed; no
+  particle moves more than 4 m/s beyond the way from staying put to going rigidly with its rest
+  shape (lagging is free); every segment stays within about 89 degrees of its rest direction
+  (Dynamic Bone's stiffness limit at 0.3, applied last, over the colliders: given the last word, a
+  collider swept fast through a chain carries it at the sweep's speed); where a bound pulls a
+  particle back, only what the step still moves along a collider's or guard's push is kept out
+  of its speed, so the next step does not head back into it; elasticity never overshoots on a long
+  frame; and a tree with a particle that is not a number starts again on its rest shape. Through
+  the same sweep the twintails' tips now stay 0.2 to 0.7 m below their roots; through autoplay,
+  cuts, turns, spins, hitches and one-frame body or wrist jumps the chains' worst departure from
+  rest moves by at most 0.08 of their length. Under the sweep Gothic Miku's twintails, flown out
+  over her head unbounded, hang down, and Chocola's two side skirt chains, swung up to their roots'
+  height, stay 0.12 m below. Sabers run
+  unbounded. `tests/avatars_test.gd` sweeps a capsule through a stiffness-free rope at 72, 90 and
+  120 Hz with hitches, a teleport and a frame that is not a number, and swings Miku V3's arms
+  through her twintails on real frames. `tests/avatars_test.gd`
   drives Miku V3 and Chocola on real frames, stepping the skeleton 1/90 s a frame: the tie within
   2 cm of its rest gap to the chest on 95% of frames, the skirt never flipped, both swinging in the
   cuts and starting without a whip, nothing past 30 degrees after a reset in place, recentred or
@@ -1586,32 +2225,52 @@ The rules below are what the code does about the avatar's requirements, and `tes
   before the spectator at 100): every frame, with poses that are never smoothed. In the headset
   the head is the headset and the grips are the controllers' grip poses, the same the blades are
   drawn from (a paused song's blades hold still; the hands go on with the controllers). In the
-  desktop preview the grips are the ones autoplay's blades imply and the head is that of the
-  body autoplay planned them for (`Autoplay.body_head`, stamped with the frame it belongs to),
-  which `main.gd` also gives the desktop rig's head, so the first-person and Follow views, the
-  listener and the avatar share it. A hand without a controller or blade rests in front of the
-  body. The avatar is hidden until the headset is tracked.
+  desktop preview the grips are the ones autoplay's blades imply and the head is a stand-in
+  (`Autoplay.stand_in_head`: eyes at the set height over the middle, looking a little down,
+  swaying 2.5 cm to a side over 8 s on its own clock, down the runway wherever the lanes and the
+  ride have taken it, and where HUMAN's passes are turned (Noodle targets from the side) turned
+  with the body it plans for, `Autoplay.body_yaw` and `game.gd` `stand_in_frame`), which `main.gd`
+  gives the desktop rig's head, so the first-person and
+  Follow views, the listener and the avatar share it. Nothing about that head depends on the
+  notes, and autoplay plans its blades for a body standing under it: its wrists stay within the
+  arm's reach of that body's shoulders even in a swing's wind-up and follow-through
+  (`REACH_EASE`), so the avatar holds them without leaning or stepping after a cut. A chain's
+  links are cut from where the last one left the hand. The fist's roll about its blade
+  (`hold_frame` with `TWIST_EASY`) is continuous, never half over between two frames, and rolls
+  at most 900 degrees/s (`Autoplay._roll_on`) where the arm turns faster than that, from one
+  shown frame to the next (`sample`'s `shown`; the cutter's own samples keep nothing). A hand
+  without a controller or blade rests in front of the body, and eases between resting and its
+  blade over 0.2 s as a song starts and ends. The avatar is hidden until the headset is tracked.
 - Bones are rigid. `avatar/solver.gd` (two SkeletonModifier3D nodes, BODY then LIMBS, with a
-  LimitAngularVelocityModifier3D torso guard between them and a BoneTwistDisperser3D for the
-  forearms after; the guard is reset when the body takes its first targets, since until then the
+  LimitAngularVelocityModifier3D torso guard between them; the guard is reset when the body takes its first targets, since until then the
   skeleton updates in its rest pose, which would be the pose the guard turns the body from) never changes a bone's length, and each hand holds its grip of the same frame
   exactly: the hand takes the grip's full rotation through the fixed hand-in-controller offset,
   so the blade's angle to the forearm is the wrist's (flexion, deviation) and the forearm's
-  twist, and the elbow is placed to suit the hand, by costs (wrist and twist strain that level
+  twist. The forearm bone rolls with half that twist, fading to none at half a turn (where the
+  twist wraps to the other side) and where the hand's reference lies along the forearm, and never
+  faster than 450 degrees/s, so it never turns half over in a frame (a twist disperser that
+  wrapped at half a turn flipped the forearm and wrist some 90 times an arm in a 4-minute
+  replay; `metrics.gd` `forearm_flips`, gated at none). The elbow is placed to suit the hand, by costs (wrist and twist strain that level
   off, an elbow that hangs instead of climbing to spare the wrist, a speed limit that follows the
-  hand's own speed).
+  hand's own speed, never past 1,200 degrees a second about the arm's line), and the elbow travels
+  from its shoulder at most three quarters of what the wrist does from it plus 1.2 m/s, the
+  nearest elbow the arm allows where even that is further (`ELBOW_WRIST_SHARE`).
 - A grip beyond the arm's reach moves the body as a person's moves, in order: the clavicle
   swings forward and up inside anatomical limits (the shoulder joints are carried about under
   the ears, measured from the rig, not at the T-pose's place behind the head); the chest turns
   and bends sideways under a still head; the upper body leans after the hand (at most 0.8 m/s,
-  released over 1 s), carrying the hips; once the weight leaves the feet they step (a squared
+  released over 1 s), carrying the hips but never the feet, which step only once the headset
+  itself takes the weight off them (the trunk as the headset places it, without the lean after
+  the hands: a swing or a reach for a note never steps the feet). A step is a squared
   sine lift, landing where the weight will be, alternating, a held stance after stepping out,
-  never sliding once planted). What reach is still missing in a frame is made up at once by
+  never sliding once planted. What reach is still missing in a frame is made up at once by
   bending from the waist (at most 25 degrees, which the next frame's lean takes over, stopping its
   easing; under half a millimetre, as for a hand held at the edge of its reach, it does not) and, past
   that, by moving the whole body (at most 0.25 m): the hands stay on the blades, and the head
   leaves the headset only by the lean, the bend and that shift. A grip further off than all of
-  them (lost tracking, a controller put down) is left behind, the arm pointing at it. A body of
+  them (lost tracking, a controller put down) is reached for less the further it is, and not at
+  all 0.25 m beyond (`_given_up`), the arm pointing at it; nor is a hand the glitch guard is
+  easing back to its grip, whose body holds what it asked before (`glitch`). A body of
   its player's size seldom needs any of this. A hand hanging still out of reach under its
   shoulder is the arm's alone (`solver.gd` `_hung`): held under 0.3 m/s it eases in over 0.5 s
   (the speed is how far the wrist leads its own place eased over 50 ms, so a still controller's
@@ -1629,7 +2288,8 @@ The rules below are what the code does about the avatar's requirements, and `tes
   her hands some 6 cm above the grips (a straight arm's reach, 0.8 of the eye height under the
   eyes).
 - Glitches are not followed: the body goes after guarded copies of the head (4 m/s) and of each
-  hand (30 m/s; a grip that jumps is held where it was until it is back or 0.5 s have passed).
+  hand (30 m/s; the copy leaves a grip's jump out and goes on moving as the grip does; one that
+  stays away for 0.15 s is caught up with, eased over about 0.12 s, so the hand never snaps).
 - Ducks: the hips descend with the head, a planted ankle bends at most 38 degrees (deeper
   squats move the hips back and the trunk forward), knees never point inward of the hip-ankle
   line, the pelvis keeps its own turn when the chest bends.
@@ -1684,7 +2344,14 @@ The rules below are what the code does about the avatar's requirements, and `tes
   The arm fit is bounded by a person's proportions: from a tenth under the shorter of the
   model's own arm and the human mean for its height (0.348 of eye height, ANSUR II) to a tenth
   over the longer; for the default model that is 0.90 to 1.151 of its own arm. The avatar is
-  never made taller than its player to reach. The note grid uses the same eye height.
+  never made taller than its player to reach. The fit plans every reach, but an arm is drawn at
+  most 1.15 of the model's own (`avatar.gd` ARM_STRETCH_MAX, the skin, gloves and bands between
+  the joints stretch with it) until its wrist is 0.9 of the way to that arm's end; from there it
+  grows smoothly to the fitted length, which only a straight arm reaches (`solver.gd`
+  `_arm_share`, the bones a rig puts between the joints moving with it). YoRHa No.2 Type A (arms
+  0.449 m against a person's 0.558, fitted 1.37) is drawn at 1.15 on half the frames of every
+  synthetic take and at most 1.31; the body moves as before and the hands stay on the grips.
+  `avatar/metrics.gd` holds those arm bones to the length drawn. The note grid uses the same eye height.
 - Where the size comes from: the desktop preview uses the height setting and the human span. In
   the headset with "auto" height, the saved body calibration, else `xr/stature.gd`'s passive
   estimates (a high percentile of level, tracked head heights over a long window; the widest
@@ -1709,9 +2376,10 @@ The rules below are what the code does about the avatar's requirements, and `tes
   plane that holds the note's flight axis, so cuts stay centred, but the plane may turn up to 45
   degrees towards the hand's shoulder; the forearm swings about the elbow with a later wrist
   flick; cuts land up to 30 ms early or late and so at varied depths and places along the blade;
-  the body (`sample_head`, published as `body_head`) leans and shifts ahead of time. A pass no
-  body reaches in its plane is made from where the arm ends, near the centre, and counted in
-  `unreached_passes`. Where a map turns or moves its objects, both styles plan each pass in its
+  the body stands still under the desktop's stand-in head (`sample_head`, `stand_in_head`). A
+  pass the arm does not reach in its plane is planned again with the plane turned up to 54
+  degrees, and one it still does not reach is made from where the arm ends, near the centre, and
+  counted in `unreached_passes`. Where a map turns or moves its objects, both styles plan each pass in its
   target's frame (`game/autoplay_frames.gd`), and the body turns to face both hands' passes.
 - Recorded motion: `avatar/take.gd` (head and grips per frame, with eye height, arm span and
   blade angle), `avatar/recorder.gd` (`KENBU_RECORD_MOTION=1`: `main.gd` adds it and calls
@@ -1731,7 +2399,7 @@ The rules below are what the code does about the avatar's requirements, and `tes
 - `avatar/metrics.gd` measures every frame inside the skeleton's update; `tests/avatar_test.gd`
   holds the limits, set from anatomy and motion before tuning (its header lists each with its
   source): `GATE` fails the run (bone length within 0.1 mm, hands within 0.5 mm of the grips,
-  foot slide, flips, knee speed, head within 6 cm at p99, lurches, standing knees and heels,
+  foot slide, knee, elbow and forearm flips, knee speed, head within 6 cm at p99, lurches, standing knees and heels,
   hiked and akimbo elbows, and more); `OPEN` limits (wrist range, forearm twist, and with them
   crouch wrists and elbow jitter) are measured at their anatomical values and printed as `GAP`
   lines without failing the run, because Kenbu's own takes do not all meet them yet.
@@ -1782,3 +2450,57 @@ Kenbu's own takes, and left for later:
 - With "Show avatar" off, a first-person desktop view still draws the parts of a BeatMods avatar
   made for first person only (Unity's first-person layer, `Layers.FIRST_PERSON_ONLY`, which
   imported sabers share); third-person views hide the whole avatar.
+
+### Platforms (`content/platforms/`)
+
+A `.plat` is shown as CustomPlatforms shows it (affederaffe/CustomPlatforms, read for behaviour
+only; GPL-3.0, no code copied), in the menus and in play, in place of Kenbu's stand.
+- Choice: the Models page's Platforms tab and the settings page's Platform row write
+  `platform_model` (`ui/settings.gd`, `[models]`; "" is Kenbu's stand). `main.gd`
+  `_follow_platform_choice` loads it on a worker (`Loader.load_async`) between songs only, builds it
+  (`content/platforms/platform.gd` `build`) and hands it to `World.set_platform`; a song keeps the
+  platform it started with, and one that cannot be read leaves Kenbu's stand with a warning.
+- Placement: the prefab at Kenbu's origin, turned by `content/space.gd` TURN to face the way the
+  player faces; its y = 0 is the player's feet on the stand (the mod spawns the prefab at its own
+  pose under the game's player, so a platform's floor height is the author's). Everything is drawn on
+  the platform layer, but renderers a `CameraVisibility` puts on the headset-only or
+  third-person-only layer.
+- Hide flags (`World.PLATFORM_HIDES`): `hideDefaultPlatform` the stand, `hideHighway` the runway
+  (the track's `kenbu_platform` nodes), `hideTowers` and `hideBackColumns` the shards,
+  `hideBackLasers`, `hideDoubleColorLasers` and `hideDoubleLasers` the fans, `hideRotatingLasers`
+  the standing blades, `hideTrackLights` the ground strips, `hideBigRings` the halo and the moon's
+  arcs, `hideEQVisualizer` the music reaction and a preset's Spectrum, `hideSmallRings` a preset's
+  SmallRings (Eclipse has none). Under a preset the flags hide its holders of the same roles; its
+  Portal (the disc and its lip's lights) stays under `hideBigRings`, so the lanes never end in the
+  dark. The flags hold
+  over a Chroma map's stage (re-applied after it lays and restores its parts); the platform itself
+  stays shown with Chroma maps, as the mod has no Chroma rule.
+- Materials: `_dark_replace` is Kenbu's dark surface, `_glow_replace` and
+  `_transparent_glow_replace` its opaque and additive light shaders (`game/chroma/geo_light*`) in
+  the material's saved colour; other materials go through the content loader and translated shaders
+  as for any model.
+- TubeLight: with a mesh, the mesh in an opaque light material at 1.25 x the colour; without one, a
+  glowing bar `width` across and `length` long, `center` of the way up. `lightsID` 0 shows its own
+  colour; ID n follows event type n - 1 through the colour the world shows for that type's light
+  group (`Lights.GROUP_OF_TYPE`), so the menus' idle look and a song's lights, Chroma colours and
+  auto show alike, drive it; types with no Kenbu group keep their own colour. Lights inside ring
+  and spectrogram prefabs are lit in every copy.
+- TrackRings: `ringCount` copies of the prefab, turned (event 8: plus or minus 90 degrees and a
+  random step, travelling one ring a 0.02 s tick) and spread (event 9: min and max step in turn), as
+  the game's ring effects. Spectrogram: 64 columns each way along `separator`, as tall as
+  `game/env/spectrum.gd`'s 64 log-spaced bands (30 Hz to 12 kHz), the mod's fallback wave while
+  nothing plays. RotationEventEffect: value x 20 degrees a second about `rotationVector` from a random
+  start; 0 back to rest. Random draws are a hash of the event's place, so a song looks the same each
+  time.
+- Events: SongEventHandler (type and value, or `anyValue`; boosts by on or off) and EventManager
+  (light on in blue or red, slices, combo, multiplier, level start, finish and fail) run their
+  persistent calls through `content/avatars/events.gd` (SetActive, Renderer.enabled,
+  Renderer.material; others are logged once). ColorMaterial takes the play's note colours (saber
+  colours too, Kenbu's blades being the notes' colours) or the wall colour. The end of a song puts
+  back every GameObject, renderer, rotation and ring as the platform holds them.
+- Not shown: Animator and animation clips, particle systems, Unity lights, cameras and audio,
+  TrackMirror's reflections, PairRotationEventEffect, text and terrain; their renderers draw as
+  they stand (`unsupported` counts them). Map-requested platforms (SongCore), Chroma light IDs on a
+  platform's lights and Cinema's request for the default platform are not followed.
+- `tools/platforms_shot.gd` renders a platform (or Kenbu's stand) in the idle look and at song
+  times; `tests/platforms_test.gd` checks the above.

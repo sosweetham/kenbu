@@ -22,6 +22,9 @@ const Shaders = preload("res://content/shaders.gd")
 const TRANSLATOR: String = "res://tools/bin/kenbu-shader"
 const INDEX: String = "shaders.json"
 const FORMAT: int = 1
+## TextMeshPro's shaders write the glyphs' coverage to alpha, which Beat Saber's bloom does not halo in
+## its footage (43a25 Lifelike's track text is crisp): their passes take no glow.
+const TEXT_SHADERS: String = "TextMeshPro/"
 const TIMEOUT_SECONDS: int = 120
 
 ## Unity's blend factors (Rendering.BlendMode).
@@ -34,6 +37,23 @@ const ONE_MINUS_SRC_COLOR: int = 6
 const ONE_MINUS_SRC_ALPHA: int = 10
 ## ColorWriteMask's alpha bit.
 const MASK_ALPHA: int = 1
+## ColorWriteMask's Red, Green and Blue.
+const MASK_RGB: int = 14
+## The light's falloff and cookie a ForwardAdd pass samples (AutoLight.cginc), which
+## game/vivify/scene.gd sets: linear values, read past their edge as their edge.
+const LIGHT_TEXTURES: PackedStringArray = ["_LightTexture0", "_LightTextureB0"]
+const LIGHT_TEXTURE_HINTS: String = "hint_default_black, filter_linear, repeat_disable"
+## The ambient light uniforms (UnityShaderVariables.cginc) as Beat Saber's scene has them: a skybox
+## ambient at intensity 0, black. Every translated material starts here, not at the translation's
+## default (Unity's editor sky, kenbu-shader builtins.rs `global_default`), which would add a pale
+## blue light Beat Saber never gives an avatar or a saber. A Vivify map raises them
+## (game/vivify/scene.gd, maps/vivify_post.gd).
+const AMBIENT: Dictionary = {
+	&"unity_SHAr": Vector4.ZERO, &"unity_SHAg": Vector4.ZERO, &"unity_SHAb": Vector4.ZERO,
+	&"unity_AmbientSky": Color(0.0, 0.0, 0.0, 1.0), &"unity_AmbientEquator": Color(0.0, 0.0, 0.0, 1.0),
+	&"unity_AmbientGround": Color(0.0, 0.0, 0.0, 1.0), &"glstate_lightmodel_ambient": Color(0.0, 0.0, 0.0, 1.0),
+	&"unity_IndirectSpecColor": Color(0.0, 0.0, 0.0, 1.0),
+}
 
 ## Folder -> its index, for every model whose materials were attached.
 static var _indexes: Dictionary = {}
@@ -43,6 +63,8 @@ static var _by_hash: Dictionary = {}
 static var _code: Dictionary = {}
 static var _defaults: Dictionary = {}
 static var _version: String = ""
+## Workers and the main thread both ask for the version.
+static var _version_lock: Mutex = Mutex.new()
 
 
 static func translator_path() -> String:
@@ -50,12 +72,16 @@ static func translator_path() -> String:
 
 
 ## The translator's version line ("kenbu-shader 1.0.0"), or "" when it is not built.
+## It starts the translator the first time, so ask it on a worker (content/beatmods.gd does).
 static func translator_version() -> String:
+	_version_lock.lock()
 	if _version.is_empty():
 		var output: Array = []
 		if FileAccess.file_exists(translator_path()) and OS.execute(translator_path(), ["--version"], output) == 0:
 			_version = String(output[0]).strip_edges() if not output.is_empty() else ""
-	return _version
+	var version := _version
+	_version_lock.unlock()
+	return version
 
 
 ## Translates the shaders of `bundle` into `dir` (blocking). Returns the translator's summary:
@@ -94,8 +120,9 @@ static func index(dir: String) -> Dictionary:
 
 
 ## Tags each sidecar material `entries` holds (one model's) with its translation
-## (`entry.translated`): {"dir", "hash", "states", "priority"}.
-static func attach(entries: Array, dir: String) -> void:
+## (`entry.translated`): {"dir", "hash", "states", "priority", "scene"}. `scene`: the model is a
+## scene of its own (a Vivify bundle), whose glow is Beat Saber's bloom (Shaders.SCENE_GLOW_ENERGY).
+static func attach(entries: Array, dir: String, scene: bool = false) -> void:
 	var materials: Dictionary = index(dir).get("materials", {})
 	var tagged: Array[Dictionary] = []
 	for e: Variant in entries:
@@ -104,7 +131,7 @@ static func attach(entries: Array, dir: String) -> void:
 		var entry: Dictionary = e
 		var m: Variant = materials.get(String(entry.get("unity_id", "")))
 		if m is Dictionary and (m as Dictionary).has("translation"):
-			entry["translated"] = {"dir": dir, "hash": String(m.translation), "states": m.get("states", [])}
+			entry["translated"] = {"dir": dir, "hash": String(m.translation), "states": m.get("states", []), "scene": scene}
 			tagged.append(entry)
 	_order(tagged, dir)
 
@@ -136,6 +163,8 @@ static func _order(entries: Array[Dictionary], dir: String) -> void:
 		var states: Array = tag.get("states", [])
 		var blended := false
 		for k in passes.size():
+			if is_light_pass(passes[k]):
+				continue
 			var state: Variant = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
 			blended = blended or bool(header_for(state).blended)
 		if not blended:
@@ -181,14 +210,17 @@ static func for_entry(entry: Dictionary) -> Dictionary:
 	if found.is_empty():
 		return {}
 	found["states"] = tag.get("states", [])
+	found["scene"] = bool(tag.get("scene", false))
 	if tag.has("priority"):
 		found["priority"] = tag.priority
 	return found
 
 
 ## Builds the material for a sidecar material that has a translation: what content/materials.gd
-## `build` returns, plus "translated": true, "uniforms" (Unity property -> shader parameter) and
-## "unsupported" (features the translation leaves out). {} when there is no translation.
+## `build` returns, plus "translated": true, "uniforms" (Unity property -> shader parameter),
+## "unsupported" (features the translation leaves out) and "light_passes" (light type -> the
+## material's ForwardAdd pass for one such light, filled but not in the chain: game/vivify/scene.gd
+## links one per light it plays). {} when there is no translation.
 static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Dictionary:
 	var found := for_entry(entry)
 	if found.is_empty():
@@ -197,27 +229,64 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var states: Array = found.get("states", [])
 	var passes: Array = t.get("passes", [])
 	var materials: Array[ShaderMaterial] = []
+	var light_passes: Dictionary = {}
 	var uniforms: Dictionary = {}
 	var unsupported: PackedStringArray = []
 	var transparent := false
 	var queue := _queue(entry, String(t.get("queue", "")))
 	var first := int(found.get("priority", priority(queue)))
+	var headers: Array[Dictionary] = []
+	var caster_pass: ShaderMaterial = null
+	for k in passes.size():
+		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(passes[k].get("state", {}), entry)
+		var header := header_for(state)
+		if bool(found.get("scene", false)):
+			header["glow_energy"] = Shaders.SCENE_GLOW_ENERGY
+			header["glow_whiten"] = Shaders.SCENE_GLOW_WHITEN
+		if _shader_name(entry).begins_with(TEXT_SHADERS):
+			_unglow(header)
+		headers.append(header)
+	# A depth prepass (no colour, depth written) before a blended pass of the same material, which
+	# Unity draws object by object: Godot would draw every object's prepass before any blended pass,
+	# so a nearer prepass would hide farther objects' blended passes where the blend is see-through.
+	# Godot's own alpha prepass on the blended pass stands for it (opaque pixels write depth).
+	# The prepass stays as the material's caster in the light's view (`caster_header`).
+	var caster := -1
+	for k in range(passes.size() - 1):
+		var next := headers[k + 1]
+		if bool(headers[k].depth_only) and bool(headers[k].zwrite) and not is_light_pass(passes[k + 1]) \
+				and bool(next.blended) and not bool(next.zwrite):
+			var modes: PackedStringArray = next.modes
+			modes.append("depth_prepass_alpha")
+			next["modes"] = modes
+			if caster < 0:
+				caster = k
+				headers[k] = caster_header(headers[k])
+			else:
+				headers[k] = {}
 	for k in passes.size():
 		var p: Dictionary = passes[k]
-		var state: Dictionary = states[k] if k < states.size() and states[k] is Dictionary else _resolve(p.get("state", {}), entry)
+		var header := headers[k]
+		if header.is_empty():
+			continue
 		var source := _source(String(found.dir).path_join(String(p.get("file", ""))))
 		if source.is_empty():
 			return {}
 		var mat := ShaderMaterial.new()
 		var samplers := _fill(mat, p.get("uniforms", []), entry, textures, texture_info)
-		var header := header_for(state)
-		transparent = transparent or bool(header.blended)
 		mat.shader = Shaders.shader(complete(source, header, samplers))
+		if k == caster:
+			caster_pass = mat
+			continue
 		if queue >= 2501 or bool(header.blended):
 			mat.render_priority = clampi(first + k, Material.RENDER_PRIORITY_MIN, Material.RENDER_PRIORITY_MAX)
 		for u: Variant in p.get("uniforms", []):
 			if String(u.get("role", "")) == "property":
 				uniforms[String(u.unity)] = StringName(String(u.name))
+		if is_light_pass(p):
+			light_passes[String(p.get("light", ""))] = mat
+			continue
+		transparent = transparent or bool(header.blended)
 		for f: Variant in p.get("unsupported", []):
 			if not unsupported.has(String(f)):
 				unsupported.append(String(f))
@@ -236,7 +305,14 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 		"translated": true,
 		"uniforms": uniforms,
 		"unsupported": unsupported,
+		"light_passes": light_passes,
+		"caster": caster_pass,
 	}
+
+
+## Whether a translated pass is a ForwardAdd pass, drawn once per point or spot light.
+static func is_light_pass(pass_entry: Dictionary) -> bool:
+	return String(pass_entry.get("light_mode", "")) == "FORWARDADD"
 
 
 ## Sets a uniform on every pass of a (translated) material chain.
@@ -265,8 +341,11 @@ static func header_for(state: Dictionary) -> Dictionary:
 	var blended := true
 	var alpha := "clamp((c).a, 0.0, 1.0)"
 	var glow := true
-	if mask == 0 or (src == ZERO and dst == ONE):
-		# Depth only (ColorMask 0, or Blend Zero One): drawn fully transparent.
+	var depth_only := mask & MASK_RGB == 0 or (src == ZERO and dst == ONE)
+	if depth_only:
+		# No colour (ColorMask 0 or A alone, or Blend Zero One): drawn fully transparent, writing
+		# depth as asked. Alpha alone is Beat Saber's bloom, which Kenbu's glow cannot take from a
+		# pass of its own.
 		modes.append("blend_mix")
 		alpha = "0.0"
 		glow = false
@@ -329,7 +408,38 @@ static func header_for(state: Dictionary) -> Dictionary:
 	if not defines.has("#define KENBU_NO_GLOW") and not defines.has("#define KENBU_GLOW(c) ((c).a * (c).a)"):
 		defines.append("#define KENBU_GLOW(c) (c).a")
 	defines.append("#define KENBU_ALPHA(c) " + alpha)
-	return {"modes": modes, "defines": defines, "blended": blended, "stencil": stencil}
+	return {"modes": modes, "defines": defines, "blended": blended, "stencil": stencil, "depth_only": depth_only,
+		"zwrite": zwrite}
+
+
+## A depth prepass drawn only by the light camera of game/vivify/shadow.gd (the one orthographic
+## camera), opaque, so the light's depth takes the material's shape as its own pass writes it: Unity's
+## shadow maps take the depth a material's passes write.
+static func caster_header(prepass: Dictionary) -> Dictionary:
+	var modes: PackedStringArray = ["unshaded", "fog_disabled", "depth_draw_always"]
+	for mode: String in prepass.get("modes", PackedStringArray()):
+		if mode.begins_with("cull_"):
+			modes.append(mode)
+	return {"modes": modes, "defines": PackedStringArray(["#define KENBU_OPAQUE", "#define KENBU_NO_GLOW",
+		"#define KENBU_ALPHA(c) 1.0"]), "blended": false, "stencil": "", "depth_only": true, "zwrite": true,
+		"light_view_only": true}
+
+
+## The sidecar material's Unity shader name.
+static func _shader_name(entry: Dictionary) -> String:
+	var shader: Variant = entry.get("shader")
+	return String((shader as Dictionary).get("name", "")) if shader is Dictionary else ""
+
+
+## A pass drawn without Kenbu's glow, whatever alpha it writes.
+static func _unglow(header: Dictionary) -> void:
+	var defines: PackedStringArray = header.get("defines", PackedStringArray())
+	var kept := PackedStringArray()
+	for line in defines:
+		if not line.begins_with("#define KENBU_GLOW(") and line != "#define KENBU_NO_GLOW":
+			kept.append(line)
+	kept.append("#define KENBU_NO_GLOW")
+	header["defines"] = kept
 
 
 ## Godot's stencil_mode line for a Unity stencil state ("" when the pass does not use the stencil).
@@ -387,10 +497,15 @@ static func complete(source: String, header: Dictionary, samplers: Dictionary) -
 			if not defines_done:
 				out.append_array(header.defines)
 				defines_done = true
+		elif line.begins_with("\tPOSITION = ") and bool(header.get("light_view_only", false)):
+			out.append(line)
+			out.append("\tif (PROJECTION_MATRIX[3][3] < 0.5) {")
+			out.append("\t\tPOSITION = vec4(2.0, 2.0, 2.0, 1.0);")
+			out.append("\t}")
 		elif line.begins_with("const float GLOW_ENERGY"):
-			out.append("const float GLOW_ENERGY = %s;" % str(Shaders.GLOW_ENERGY))
+			out.append("const float GLOW_ENERGY = %s;" % str(header.get("glow_energy", Shaders.GLOW_ENERGY)))
 		elif line.begins_with("const float GLOW_WHITEN"):
-			out.append("const float GLOW_WHITEN = %s;" % str(Shaders.GLOW_WHITEN))
+			out.append("const float GLOW_WHITEN = %s;" % str(header.get("glow_whiten", Shaders.GLOW_WHITEN)))
 		elif line.begins_with("uniform sampler") and not line.contains("hint_screen_texture") and not line.contains("hint_depth_texture"):
 			var words := line.split(" ", false)
 			var uname := words[2] if words.size() > 2 else ""
@@ -429,6 +544,9 @@ static func _fill(mat: ShaderMaterial, uniforms: Array, entry: Dictionary, textu
 				mat.set_shader_parameter(uname, _shaped(Vector4(1.0 / w, 1.0 / h, w, h), ty))
 			"texture", "global":
 				if not ty.begins_with("sampler"):
+					if AMBIENT.has(StringName(unity)):
+						var v: Variant = AMBIENT[StringName(unity)]
+						mat.set_shader_parameter(uname, _shaped(v if v is Vector4 else Vector4(v.r, v.g, v.b, v.a), ty))
 					continue
 				var slot: Dictionary = slots.get(unity, {})
 				var tex := _texture(slot, textures)
@@ -439,7 +557,7 @@ static func _fill(mat: ShaderMaterial, uniforms: Array, entry: Dictionary, textu
 					tex = _default_texture(default, ty)
 				if tex != null:
 					mat.set_shader_parameter(uname, tex)
-				samplers[String(uname)] = _hints(info, ty, default)
+				samplers[String(uname)] = LIGHT_TEXTURE_HINTS if LIGHT_TEXTURES.has(unity) else _hints(info, ty, default)
 	return samplers
 
 
@@ -535,29 +653,37 @@ static func _hints(info: Dictionary, ty: String, default: String) -> String:
 	return ", ".join(hints)
 
 
-## Unity's default textures by name ("white", "black", "gray", "bump", "red"), as one-texel images.
+## Unity's default textures by name ("white", "black", "gray", "bump", "red"; an empty or unknown
+## name is "gray", Unity's ShaderLab reference, "Texture properties"), as one-texel images. A 2D
+## texture or a cubemap; "white" is left to the sampler's hint.
 static func _default_texture(default: String, ty: String) -> Texture:
-	if ty != "sampler2D":
+	if ty != "sampler2D" and ty != "samplerCube":
 		return null
 	var color: Color
 	match default:
+		"white":
+			return null
 		"black":
 			color = Color(0.0, 0.0, 0.0, 0.0)
-		"gray", "grey":
-			color = Color(0.5, 0.5, 0.5, 0.5)
 		"bump":
 			color = Color(0.5, 0.5, 1.0, 0.5)
 		"red":
 			color = Color(1.0, 0.0, 0.0, 0.0)
 		_:
-			return null
-	var ref: WeakRef = _defaults.get(default)
-	var tex: ImageTexture = ref.get_ref() as ImageTexture if ref != null else null
+			color = Color(0.5, 0.5, 0.5, 0.5)
+	var key := "%s %s" % [ty, color]
+	var ref: WeakRef = _defaults.get(key)
+	var tex: Texture = ref.get_ref() as Texture if ref != null else null
 	if tex == null:
 		var image := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 		image.fill(color)
-		tex = ImageTexture.create_from_image(image)
-		_defaults[default] = weakref(tex)
+		if ty == "samplerCube":
+			var cube := Cubemap.new()
+			cube.create_from_images([image, image, image, image, image, image])
+			tex = cube
+		else:
+			tex = ImageTexture.create_from_image(image)
+		_defaults[key] = weakref(tex)
 	return tex
 
 

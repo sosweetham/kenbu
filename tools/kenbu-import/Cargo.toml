@@ -1,6 +1,6 @@
 [package]
 name = "kenbu-import"
-version = "1.0.1"
+version = "1.3.0"
 edition = "2024"
 publish = false
 description = "Converts BeatMods (ModelSaber) Unity AssetBundles into glTF, DDS/PNG textures and a JSON sidecar for Kenbu"

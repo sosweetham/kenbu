@@ -21,6 +21,8 @@ const Debris = preload("res://game/debris.gd")
 const Spawner = preload("res://game/spawner.gd")
 const Beatmap = preload("res://maps/beatmap.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
+const Scenery = preload("res://spectator/scenery.gd")
+const VivifyScene = preload("res://game/vivify/scene.gd")
 
 const SETTINGS_PATH: String = "user://spectator_test_settings.cfg"
 const EMPTY_SONGS_DIR: String = "user://spectator_test_no_songs"
@@ -42,6 +44,18 @@ class FakeAvatar:
 
 	func calibrate(eye_height: float, arm_span: float) -> void:
 		calibrations.append(Vector2(eye_height, arm_span))
+
+
+## Stands in for game/vivify/scene.gd: placed prefabs, by index.
+class FakeScene:
+	extends Node3D
+	var pivots: Array[Node3D] = []
+
+	func instance_count() -> int:
+		return pivots.size()
+
+	func instance(index: int) -> Node3D:
+		return pivots[index]
 
 
 var _failures: int = 0
@@ -66,6 +80,7 @@ func _run() -> void:
 	_check_view_choice()
 	_check_present_divisor()
 	_check_frame_time()
+	_check_scenery()
 	_check_masks()
 	_check_game_layers()
 	_check_settings()
@@ -268,11 +283,41 @@ func _check_frame_time() -> void:
 		"without a headset the frame time is the measured one")
 
 
+## A wall of a Vivify scene between the player's head and a static view's camera pulls the camera in
+## to just short of it; with the wall gone, or none in the way, the pose is kept.
+func _check_scenery() -> void:
+	var scene := FakeScene.new()
+	scene.add_to_group(VivifyScene.GROUP)
+	root.add_child(scene)
+	var pivot := Node3D.new()
+	scene.add_child(pivot)
+	scene.pivots.append(pivot)
+	var wall := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(4.0, 4.0, 0.2)
+	wall.mesh = box
+	wall.position = Vector3(0.0, 1.7, 1.5)
+	pivot.add_child(wall)
+	var scenery := Scenery.new()
+	var head := Vector3(0.0, 1.7, 0.0)
+	var behind := Transform3D(Basis.IDENTITY, Vector3(0.0, 1.7, 2.4))
+	var pulled := scenery.clear(self, 0, head, behind)
+	_expect(is_equal_approx(pulled.origin.z, 1.4 - Scenery.MARGIN) and is_zero_approx(pulled.origin.x),
+		"scenery: the camera stops short of the wall: %s" % pulled.origin)
+	var beside := Transform3D(Basis.IDENTITY, Vector3(3.0, 1.2, 0.0))
+	_expect(scenery.clear(self, 1, head, beside) == beside, "scenery: a camera with no wall in the way stays")
+	wall.visible = false
+	_expect(scenery.clear(self, 2, head, behind) == behind, "scenery: a hidden wall does not pull the camera")
+	scene.free()
+	_expect(scenery.clear(self, 2 + Scenery.REFRESH_FRAMES, head, behind) == behind,
+		"scenery: with no scene the camera stays")
+
+
 func _check_masks() -> void:
 	var named: Array[int] = [Layers.WORLD, Layers.NOTES, Layers.WALLS, Layers.WALL_FRAMES,
 		Layers.DEBRIS, Layers.CUT_FX, Layers.BLADES, Layers.HUD, Layers.MENUS, Layers.PLATFORM,
 		Layers.AVATAR, Layers.THIRD_PERSON_ONLY, Layers.FIRST_PERSON_ONLY, Layers.HEADSET_ONLY,
-		Layers.SPECTATOR_ONLY, Layers.PREVIEW]
+		Layers.SPECTATOR_ONLY, Layers.PREVIEW, Layers.ON_MIRROR]
 	var union := 0
 	var distinct := true
 	for layer in named:
@@ -573,15 +618,17 @@ func _check_main() -> void:
 	main.set_process(true)
 	await process_frame
 	var eyes := main.rig.head().global_position
-	_expect(is_equal_approx(eyes.y, main.settings.player_height) and absf(eyes.x) < 0.01,
+	# The stand-in head (game/autoplay.gd `stand_in_head`) looks a little down, which lowers the
+	# eyes a centimetre about the neck, and sways a few centimetres to the side.
+	_expect(absf(eyes.y - main.settings.player_height) < 0.02 and absf(eyes.x) < 0.04,
 		"main.gd stands the desktop head at the player's height: %s" % eyes)
 	if main.avatar != null:
 		_expect(main.avatar.visible and main.avatar.has_method(&"drive")
 			and main.avatar.has_method(&"calibrate"), "the avatar is shown and has the contract's methods")
 	else:
 		print("     no avatar/avatar.gd in this build: the wiring is checked with a stand-in only")
-	var left: Transform3D = main.call(&"_grip_pose", Rig.LEFT, main.rig.head().global_transform)
-	var right: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform)
+	var left: Transform3D = main.call(&"_grip_pose", Rig.LEFT, main.rig.head().global_transform, 1.0)
+	var right: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform, 1.0)
 	_expect(left.origin.x < -0.1 and right.origin.x > 0.1 and left.origin.y < eyes.y - 0.3
 		and is_equal_approx(left.origin.y, right.origin.y) and left.origin.z < 0.0,
 		"hands without blades rest ahead of the body, one each side: %s %s" % [left.origin, right.origin])
@@ -590,7 +637,7 @@ func _check_main() -> void:
 	main.add_child(blade)
 	blade.place(Transform3D(Basis(Vector3.UP, 0.5), Vector3(0.3, 1.2, -0.4)), Vector3.ZERO)
 	(main.get(&"_blades") as Array)[Rig.RIGHT] = blade
-	var grip: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform)
+	var grip: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, main.rig.head().global_transform, 1.0)
 	_expect((grip * Blade.grip_offset(20.0)).is_equal_approx(blade.global_transform),
 		"a blade's hand is given the grip pose that blade is drawn from")
 	# In the headset a paused song's blades hold still while the controllers move on.
@@ -599,7 +646,7 @@ func _check_main() -> void:
 	main.add_child(headset)
 	headset.grip(Rig.RIGHT).global_transform = Transform3D(Basis(Vector3.RIGHT, 0.4), Vector3(0.1, 1.0, -0.2))
 	main.rig = headset
-	var followed: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, headset.head().global_transform)
+	var followed: Transform3D = main.call(&"_grip_pose", Rig.RIGHT, headset.head().global_transform, 1.0)
 	main.rig = desktop_rig
 	_expect(followed.is_equal_approx(headset.grip(Rig.RIGHT).global_transform),
 		"in the headset a hand follows its controller, not a blade that holds still")
@@ -618,7 +665,7 @@ func _check_main() -> void:
 		"the avatar is sized once, for the player's eye height: %s" % [fake.calibrations])
 	_expect(fake.head.is_equal_approx(main.rig.head().global_transform)
 		and (fake.right * Blade.grip_offset(20.0)).is_equal_approx(blade.global_transform)
-		and fake.left.is_equal_approx(main.call(&"_grip_pose", Rig.LEFT, fake.head)),
+		and fake.left.is_equal_approx(main.call(&"_grip_pose", Rig.LEFT, fake.head, 1.0)),
 		"it gets the head, the blade's grip and the free hand's rest pose")
 	main.settings.player_height = 1.8
 	main.settings.save()

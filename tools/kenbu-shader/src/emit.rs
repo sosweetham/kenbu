@@ -19,6 +19,9 @@ use std::fmt::Write;
 
 const XYZW: [char; 4] = ['x', 'y', 'z', 'w'];
 
+/// The suffix of a global 2D texture's right-eye twin (`per_eye`).
+pub const EYE1_SUFFIX: &str = "_kenbu_eye1";
+
 /// A shader-wide uniform the translation declares (a material property, a texture, or a Unity
 /// global Kenbu provides).
 #[derive(Debug, Clone, PartialEq)]
@@ -860,6 +863,31 @@ impl<'a> Emitter<'a> {
         (name, screen || depth)
     }
 
+    /// `call`, a read of sampler `tex`, made per eye when `tex` is a 2D global: Vivify's screen textures
+    /// and second cameras' pictures (Shader.SetGlobalTexture) are drawn once per eye, and on a headset
+    /// each eye reads its own. The right eye's texture is the twin `<tex>_kenbu_eye1`, which starts as
+    /// the left's default and which Kenbu sets beside it.
+    fn per_eye(&mut self, tex: &str, call: String) -> String {
+        let Some(u) = self.uniforms.iter().find(|u| u.name == tex) else {
+            return call;
+        };
+        if u.role != "global" || u.ty != "sampler2D" || u.array != 0 || builtins::shared_by_eyes(&u.unity) {
+            return call;
+        }
+        let twin = format!("{tex}{EYE1_SUFFIX}");
+        if !self.uniforms.iter().any(|u| u.name == twin) {
+            let mut copy = u.clone();
+            copy.name = twin.clone();
+            self.uniforms.push(copy);
+        }
+        let other = call.replace(&format!("({tex},"), &format!("({twin},"));
+        if other == call {
+            return call;
+        }
+        self.used_builtins.insert("unity_StereoEyeIndex".into());
+        format!("(unity_StereoEyeIndex == 1 ? {other} : {call})")
+    }
+
     /// A source operand read for the destination components `comps`, as type `need`, with its
     /// modifier applied. `comps` are destination components; the operand's swizzle picks the lanes.
     fn src_dst(&mut self, i: usize, o: &Operand, comps: &[usize], need: Ty) -> String {
@@ -1081,6 +1109,17 @@ impl<'a> Emitter<'a> {
             _ => (2, 4),
         };
         let t = ins.operands[res_op].reg();
+        if self.cx.stage == Stage::Pixel
+            && self.textures.get(&t).is_some_and(|(name, _)| name == builtins::SCREEN_SHADOW_TEXTURE)
+        {
+            // Unity's screen-space shadow mask: Kenbu works the main light's shadow out at the pixel.
+            self.used_builtins.insert(builtins::SCREEN_SHADOW.into());
+            let swz = self.result_swizzle(i, res_op, &comps);
+            let call = format!("vec4({})", builtins::SCREEN_SHADOW);
+            let e = Self::sat(&ins, if swz == "xyzw" { call } else { format!("{call}.{swz}") }, Ty::F);
+            self.store(i, 0, &comps, &e, Ty::F);
+            return;
+        }
         let dim = self.dims.get(&t).copied().unwrap_or(3);
         let n = analysis::coord_count(dim);
         let (tex, flip) = self.texture(t);
@@ -1151,6 +1190,7 @@ impl<'a> Emitter<'a> {
             }
             _ => format!("texture({tex}, {uv})"),
         };
+        let call = self.per_eye(&tex, call);
         let swz = self.result_swizzle(i, res_op, &comps);
         let e = Self::sat(&ins, if swz == "xyzw" { call } else { format!("{call}.{swz}") }, Ty::F);
         self.store(i, 0, &comps, &e, Ty::F);
@@ -1179,6 +1219,7 @@ impl<'a> Emitter<'a> {
         } else {
             format!("texelFetch({tex}, {xy}, {mip})")
         };
+        let call = self.per_eye(&tex, call);
         let swz = self.result_swizzle(i, 2, &comps);
         let e = Self::sat(&ins, if swz == "xyzw" { call } else { format!("{call}.{swz}") }, Ty::F);
         self.store(i, 0, &comps, &e, Ty::F);

@@ -61,7 +61,7 @@ const API_TYPES: Dictionary = {
 	"avatar": ["avatar_avatar"], "platform": ["platform_plat"],
 }
 ## Kinds the game can show; the others install and wait.
-const USABLE: PackedStringArray = ["saber", "note", "wall", "avatar"]
+const USABLE: PackedStringArray = ["saber", "note", "wall", "avatar", "platform"]
 ## ui/settings.gd properties holding each kind's chosen model (its MD5, "" for Kenbu's own). A
 ## kind whose property the settings lack is kept in this client's own file instead.
 const SETTING_KEYS: Dictionary = {
@@ -698,42 +698,41 @@ static func matches(asset: Dictionary, query: String, tags: PackedStringArray, o
 
 
 ## Orders `found` in place. Sorts: "newest", "oldest" (by `first_date`), "name", "author",
-## "smallest", "largest".
+## "smallest", "largest". Each model's place is decided by a key made once (`_sort_key`), sorted
+## natively: a comparison called from the sort for each pair took 50 ms on BeatMods' 2,000 avatars,
+## a frame the headset froze on.
 static func sort_assets(found: Array[Dictionary], sort: String) -> void:
+	var keyed: Array = []
+	keyed.resize(found.size())
+	for i in found.size():
+		var key := _sort_key(found[i], sort)
+		key.append(i)
+		keyed[i] = key
+	keyed.sort()
+	var before := found.duplicate()
+	for i in keyed.size():
+		found[i] = before[int((keyed[i] as Array).back())]
+
+
+## What `sort_assets` orders `asset` by, smallest first: the sort's own value, then the higher id
+## first for models that tie. Models whose upload is not known (a placeholder ModelSaber date) go
+## last whichever way the dates run, and models without a known author go last by author.
+static func _sort_key(asset: Dictionary, sort: String) -> Array:
+	var id := -int(asset["id"])
 	match sort:
-		"oldest":
-			found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				return _by_date(a, b, false))
+		"oldest", "newest":
+			var date := first_date(asset)
+			return [0 if date > 0 else 1, date if sort == "oldest" else -date, id]
 		"name":
-			found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				return _before(String(a["name"]).to_lower(), String(b["name"]).to_lower(), a, b))
+			return [String(asset["name"]).to_lower(), id]
 		"author":
-			# Models without a known author go last.
-			found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				var first := String(a["author"]).to_lower()
-				var second := String(b["author"]).to_lower()
-				if first.is_empty() != second.is_empty():
-					return second.is_empty()
-				return _before(first, second, a, b))
+			var author := String(asset["author"]).to_lower()
+			return [1 if author.is_empty() else 0, author, id]
 		"smallest":
-			found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				return _before(int(a["file_size"]), int(b["file_size"]), a, b))
+			return [int(asset["file_size"]), id]
 		"largest":
-			found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				return _before(int(b["file_size"]), int(a["file_size"]), a, b))
-		_:
-			found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				return _by_date(a, b, true))
-
-
-## Whether `a` goes before `b`, newest or oldest first. Models whose upload is not known (a
-## placeholder ModelSaber date) go last either way: the move is not when they were made.
-static func _by_date(a: Dictionary, b: Dictionary, newest: bool) -> bool:
-	var first := first_date(a)
-	var second := first_date(b)
-	if (first > 0) != (second > 0):
-		return first > 0
-	return _before(second, first, a, b) if newest else _before(first, second, a, b)
+			return [-int(asset["file_size"]), id]
+	return _sort_key(asset, "newest")
 
 
 ## What the model's licence lets the player know. Models moved from ModelSaber have `custom` with
@@ -1110,24 +1109,44 @@ func _emit_installed(id: int, md5: String) -> void:
 func _reimport_outdated() -> void:
 	if _reimporting:
 		return
-	var version := Loader.importer_version()
-	if version.is_empty():
-		return
-	var translator := not Translated.translator_version().is_empty()
-	var sources := PackedStringArray()
+	var candidates: Array[Dictionary] = []
 	for md5: String in _installed:
 		var found: Dictionary = _installed[md5]
 		var made_by := String(found.get("importer", ""))
 		var source := _source_path(found)
-		if made_by.is_empty() or not FileAccess.file_exists(source):
-			continue
-		# content/loader.gd `install` translates the shaders again when only the translator changed.
-		if made_by != version or (translator and not Translated.is_current(String(found.get("dir", "")))):
-			sources.append(source)
-	if sources.is_empty():
+		if not made_by.is_empty() and not source.is_empty():
+			candidates.append({"importer": made_by, "source": source, "dir": String(found.get("dir", ""))})
+	if candidates.is_empty():
 		return
 	_reimporting = true
-	_run(_work_reimport, [sources], _on_reimported.bind(version))
+	# Asking the tools their versions starts each of them, which would hold the frame.
+	_run(_work_find_outdated, [candidates], _on_outdated_found)
+
+
+## Which `candidates` ({importer, source, dir}) the importer or the translator built has changed
+## since: their kept files, in "sources", and the importer's version, in "version".
+static func _work_find_outdated(candidates: Array[Dictionary], out: Dictionary) -> void:
+	var version := Loader.importer_version()
+	var sources := PackedStringArray()
+	if not version.is_empty():
+		var translator := not Translated.translator_version().is_empty()
+		for found in candidates:
+			var source := String(found.source)
+			if not FileAccess.file_exists(source):
+				continue
+			# content/loader.gd `install` translates the shaders again when only the translator changed.
+			if found.importer != version or (translator and not Translated.is_current(String(found.dir))):
+				sources.append(source)
+	out["version"] = version
+	out["sources"] = sources
+
+
+func _on_outdated_found(out: Dictionary) -> void:
+	var sources: PackedStringArray = out.get("sources", PackedStringArray())
+	if sources.is_empty():
+		_reimporting = false
+		return
+	_run(_work_reimport, [sources], _on_reimported.bind(String(out.get("version", ""))))
 
 
 func _on_reimported(out: Dictionary, version: String) -> void:
@@ -1480,12 +1499,6 @@ static func _work_trim_cache(dir: String, limit: int, _out: Dictionary) -> void:
 static func _descriptor(dir: String) -> Dictionary:
 	var sidecar := _read_json(dir.path_join("sidecar.json"))
 	return sidecar.get("descriptor", {}) if sidecar.get("descriptor") is Dictionary else {}
-
-
-static func _before(first: Variant, second: Variant, a: Dictionary, b: Dictionary) -> bool:
-	if first == second:
-		return int(a["id"]) > int(b["id"])
-	return first < second
 
 
 static func _read_json(path: String) -> Dictionary:

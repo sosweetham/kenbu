@@ -32,8 +32,11 @@ const SPECTATOR_ONLY: int = 1 << 14
 ## The avatar shown beside the menu panel (avatar/showroom.gd): a figure the player looks at, not
 ## their own body, so every camera draws it.
 const PREVIEW: int = 1 << 15
+## World surfaces that lie on a planar mirror (game/env/mirror.gd): every camera but the mirror's
+## own draws them. Godot's last layer; 16-18 are Vivify's culling layers (game/vivify/post.gd).
+const ON_MIRROR: int = 1 << 19
 
-const ALL: int = (1 << 16) - 1
+const ALL: int = ((1 << 16) - 1) | ON_MIRROR
 
 ## The player never sees their own avatar: a body that trails the real one by any amount is worse
 ## than none.

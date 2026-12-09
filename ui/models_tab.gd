@@ -46,9 +46,8 @@ const KIND_TAGS: Dictionary = {
 	"avatar": ["FBT", "DynamicBones", "Cloth", "Animations", "Anime", "Simple"],
 	"platform": ["Animations", "Particles", "CustomColors", "Reactive", "Simple"],
 }
-const SOON_TEXT: Dictionary = {
-	"platform": "Kenbu can't build BeatMods platforms yet. You can install them now and they'll be ready the day it can.",
-}
+## What the banner over a kind Kenbu cannot show yet says; every kind can be shown now.
+const SOON_TEXT: Dictionary = {}
 const COLUMNS: int = 4
 ## Cards made at a time; more are added as the grid is scrolled.
 const PAGE: int = 40

@@ -207,11 +207,20 @@ func yaw(hand: int, t: float) -> float:
 	return lerpf(passes.yaws[i], passes.yaws[i + 1], smoothstep(passes.ends[i], passes.starts[i + 1], t))
 
 
-## Where a body turns to follow both hands at song time `t`: the circular mean of their yaws.
-func body_yaw(t: float) -> float:
-	var left := yaw(0, t)
-	var right := yaw(1, t)
-	return atan2(sin(left) + sin(right), cos(left) + cos(right))
+## Where the body faces that both hands' passes are turned for at song time `t`, radians about the
+## player's up: the circular mean of where `frame` turns each hand with passes, its pass's yaw and
+## any turn its target carries it by.
+func body_turn(t: float) -> float:
+	var s := 0.0
+	var c := 0.0
+	for hand in _passes.size():
+		if _passes[hand].yaws.is_empty():
+			continue
+		var ahead := frame(hand, t).basis * Vector3.FORWARD
+		var turn := atan2(-ahead.x, -ahead.z)
+		s += sin(turn)
+		c += cos(turn)
+	return atan2(s, c)
 
 
 static func _turn(yaw_: float) -> Transform3D:

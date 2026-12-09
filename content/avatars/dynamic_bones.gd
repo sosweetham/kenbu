@@ -19,7 +19,10 @@
 ## instead (content/dynamic_bone.gd `carry`), so nothing whips or flings from where the body was.
 ## On top of Dynamic Bone, whole segments are kept out of the legs and hips (`_guard_with_body`), and
 ## an author's collider that swallows a component's rest shape is left out for it
-## (`_leave_out_swallowing`).
+## (`_leave_out_swallowing`), and the motion is kept bounded (content/dynamic_bone.gd `bounded`): a
+## player's arms sweep through the hair far faster than an author's test pose, and Miku V3's
+## twintails (no stiffness, no elasticity past their second particle) were flung over her head by
+## her own arm colliders whenever both arms swung up from behind her.
 extends SkeletonModifier3D
 
 const Model = preload("res://content/model.gd")
@@ -56,6 +59,56 @@ func _init() -> void:
 	name = "DynamicBones"
 
 
+## The part of `setup` that needs no scene tree, on the worker that reads the model
+## (content/avatars/wear.gd `prepare`): the glTF's node scales and local transforms, and the body's
+## shape with every bone's reach (`setup` keeps those its components reach). `skeleton` is the
+## humanoid's, already made rigid.
+static func prepare(model: Model, skeleton: Skeleton3D) -> void:
+	var scales := PackedVector3Array()
+	var locals: Array[Transform3D] = []
+	Core.read_gltf_nodes(model.dir.path_join("model.gltf"), scales, locals)
+	model.prepared["scales"] = scales
+	model.prepared["locals"] = locals
+	var meshes: Array[MeshInstance3D] = []
+	var surfaces: Dictionary = {}
+	for r: Variant in model.sidecar.get("renderers", []):
+		var record: Dictionary = r
+		var node := int(record.get("instance", record.get("node", -1)))
+		var instance: MeshInstance3D = model._instances.get(node) if record.get("gltf_mesh") != null else null
+		# As finished (content/model.gd `_refresh`): a renderer under an inactive object has no mesh.
+		if instance == null or not bool(record.get("enabled", true)) or instance.skin == null \
+				or instance.mesh == null or instance.get_node_or_null(instance.skeleton) != skeleton \
+				or not model.active_in_hierarchy(int(record.get("node", -1))):
+			continue
+		meshes.append(instance)
+		var arrays := _importer_arrays(model.gltf_state, node, instance.mesh.get_surface_count())
+		if not arrays.is_empty():
+			surfaces[instance] = arrays
+	var every := PackedByteArray()
+	every.resize(skeleton.get_bone_count())
+	every.fill(1)
+	var shape := BodyShape.new()
+	shape.measure(skeleton, meshes, model.humanoid_bone_names(), every, surfaces)
+	model.prepared["body"] = shape
+
+
+## The surface arrays of glTF node `node`'s mesh as the glTF's ImporterMesh holds them, when it has
+## `count` surfaces as the built mesh does; else none.
+static func _importer_arrays(state: GLTFState, node: int, count: int) -> Array:
+	if state == null or node < 0 or node >= state.get_nodes().size():
+		return []
+	var index := state.get_nodes()[node].mesh
+	if index < 0 or index >= state.get_meshes().size():
+		return []
+	var importer := state.get_meshes()[index].mesh
+	if importer == null or importer.get_surface_count() != count:
+		return []
+	var out: Array = []
+	for s in count:
+		out.append(importer.get_surface_arrays(s))
+	return out
+
+
 ## Takes the DynamicBone components of `model` on `skeleton`, whose body `body` poses (`posed[bone]`
 ## 1 for the bones it sets: wear.gd `posed_bones`). Returns whether there are any.
 func setup(model: Model, skeleton: Skeleton3D, posed: PackedByteArray, body: Solver) -> bool:
@@ -87,7 +140,11 @@ func setup(model: Model, skeleton: Skeleton3D, posed: PackedByteArray, body: Sol
 			children[parents[i]] = kids
 	var scales := PackedVector3Array()
 	var locals: Array[Transform3D] = []
-	Core.read_gltf_nodes(model.dir.path_join("model.gltf"), scales, locals)
+	if model.prepared.has("scales"):
+		scales = (model.prepared["scales"] as PackedVector3Array).duplicate()
+		locals.assign(model.prepared["locals"])
+	else:
+		Core.read_gltf_nodes(model.dir.path_join("model.gltf"), scales, locals)
 	scales.resize(count)
 	_take_rigid_scales(skeleton, bones, scales, locals)
 	var list: Array = model.sidecar.get("components", [])
@@ -98,6 +155,7 @@ func setup(model: Model, skeleton: Skeleton3D, posed: PackedByteArray, body: Sol
 		var bone := NodeBone.new(component, list, model.nodes, bones, parents, children, scales, locals, colliders)
 		bone.pinned = pinned
 		bone.reset_roots_only = true
+		bone.bounded = true
 		bone.use_rigid_path()
 		components.append(bone)
 		_component.append(index)
@@ -148,13 +206,18 @@ func _guard_with_body(model: Model, skeleton: Skeleton3D, probes: Array[NodeBone
 			var b := model.bone(probe.particle_node(k))
 			if not b.is_empty() and b[0] == skeleton:
 				reaching[int(b[1])] = 1
-	var meshes: Array[MeshInstance3D] = []
-	for r: Dictionary in model.renderers:
-		var instance := r.instance as MeshInstance3D
-		if instance != null and bool(r.enabled) and instance.skin != null and instance.mesh != null \
-				and instance.get_node_or_null(instance.skeleton) == skeleton:
-			meshes.append(instance)
-	body_shape.measure(skeleton, meshes, model.humanoid_bone_names(), reaching)
+	var measured := model.prepared.get("body") as BodyShape
+	if measured != null and measured.reach.size() == skeleton.get_bone_count():
+		body_shape = measured.copy() as BodyShape
+		body_shape.keep_reach(reaching)
+	else:
+		var meshes: Array[MeshInstance3D] = []
+		for r: Dictionary in model.renderers:
+			var instance := r.instance as MeshInstance3D
+			if instance != null and bool(r.enabled) and instance.skin != null and instance.mesh != null \
+					and instance.get_node_or_null(instance.skeleton) == skeleton:
+				meshes.append(instance)
+		body_shape.measure(skeleton, meshes, model.humanoid_bone_names(), reaching)
 	if body_shape.count() == 0:
 		return
 	for c in body_shape.count():
@@ -252,6 +315,15 @@ static func _take_rigid_scales(skeleton: Skeleton3D, bones: Dictionary, scales: 
 			scales[index] = rest.get_scale()
 
 
+## Stops for good and lets go of the model, whose nodes the components move: the model is released
+## once its avatar is taken off (avatar/avatar.gd `_take_off`), and never stepped after.
+func release() -> void:
+	active = false
+	_model = null
+	_body = null
+	components.clear()
+
+
 ## The body starts afresh: on the next posed frame the particles go with it.
 func reset() -> void:
 	_fresh = true
@@ -265,7 +337,7 @@ func particle_count() -> int:
 
 
 func _process_modification_with_delta(delta: float) -> void:
-	if _body == null or not _body.has_targets:
+	if _model == null or _body == null or not _body.has_targets:
 		return
 	var step := minf(delta, MAX_STEP)
 	if _active_version != _model.active_version:

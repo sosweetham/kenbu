@@ -15,8 +15,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
+use crate::animation;
 use crate::builtin;
 use crate::bundle::Bundle;
+use crate::cloth;
 use crate::container;
 use crate::gltf::{self, Builder};
 use crate::materials::{self, Tables};
@@ -44,6 +46,15 @@ const SKINNED_MESH_RENDERER: i32 = 137;
 const ASSET_BUNDLE: i32 = 142;
 const SPRITE: i32 = 213;
 const RECT_TRANSFORM: i32 = 224;
+const ANIMATION_CLIP: i32 = 74;
+const ANIMATOR_CONTROLLER: i32 = 91;
+/// What a RectTransform keeps besides its Transform: the rectangle about its pivot.
+const RECT_FIELDS: [&str; 5] = ["m_AnchorMin", "m_AnchorMax", "m_AnchoredPosition", "m_SizeDelta", "m_Pivot"];
+/// What a TextMeshPro font asset (TMP_FontAsset, TextMeshPro 2.x and later) keeps that lays out and
+/// draws its text: the face's metrics, the glyphs' places in the SDF atlas, which glyph each
+/// character is, and the atlas.
+const FONT_FIELDS: [&str; 7] =
+    ["m_FaceInfo", "m_GlyphTable", "m_CharacterTable", "m_AtlasTextures", "m_AtlasWidth", "m_AtlasHeight", "m_AtlasPadding"];
 
 /// Fields that only the editor or the prefab system use.
 const NOISE: [&str; 11] = [
@@ -239,6 +250,9 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         }
     }
     c.resolve_components();
+    c.cloth_as_dynamic_bones(&humanoids);
+    c.bind_animators();
+    let by_path = c.container_assets(&container_entries(&b)?);
     let content_type = content_type(&container_names, &c.components, package.is_some());
     let descriptor = c.descriptor(package.as_ref());
 
@@ -272,6 +286,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         "type_tree": b.file.m_EnableTypeTree,
         "compression": b.compression,
         "serialized": b.serialized_name,
+        "crc": b.crc,
         "container": container_names,
         "externals": b.file.m_Externals.iter().map(|e| e.pathName.clone()).collect::<Vec<_>>(),
     });
@@ -307,6 +322,7 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
         "textures": c.tables.textures,
         "assets": c.assets,
         "humanoids": humanoids,
+        "by_path": by_path,
         "warnings": warnings,
         "stats": summary,
     });
@@ -314,9 +330,9 @@ pub fn run(input: &Path, out_dir: &Path) -> Result<Outcome> {
     Ok(Outcome { summary })
 }
 
-/// The prefab the bundle was built for: its AssetBundle's container lists it
-/// ("assets/_customsaber.prefab", ...); the mods load the GameObject named there.
-fn main_prefab(b: &Bundle) -> Result<(Vec<String>, i64)> {
+/// The AssetBundle's container: each asset path ("assets/notes/arrow.prefab") with the object it
+/// names, in the bundle's order.
+fn container_entries(b: &Bundle) -> Result<Vec<(String, i64)>> {
     let ab = b.of_class(ClassId(ASSET_BUNDLE)).next().ok_or_else(|| anyhow!("no AssetBundle object"))?;
     let Dyn(v) = b.read::<Dyn>(ab)?;
     let mut entries: Vec<(String, i64)> = Vec::new();
@@ -325,6 +341,13 @@ fn main_prefab(b: &Bundle) -> Result<(Vec<String>, i64)> {
             entries.push((name, p));
         }
     }
+    Ok(entries)
+}
+
+/// The prefab the bundle was built for: its AssetBundle's container lists it
+/// ("assets/_customsaber.prefab", ...); the mods load the GameObject named there.
+fn main_prefab(b: &Bundle) -> Result<(Vec<String>, i64)> {
+    let entries = container_entries(b)?;
     let names: Vec<String> = entries.iter().map(|e| e.0.clone()).collect();
     let prefabs: Vec<&(String, i64)> = entries
         .iter()
@@ -421,6 +444,28 @@ fn fin(x: f32, fallback: f32) -> f32 {
 }
 
 impl Converter<'_> {
+    /// What the container names by path, as a Vivify map asks for it (Vivify's `asset` keys): a
+    /// prefab's glTF node, a material's sidecar index (converted here when no renderer uses it, as a
+    /// Blit or SetMaterialProperty target may not be). Other classes are listed by class alone.
+    fn container_assets(&mut self, entries: &[(String, i64)]) -> Value {
+        let mut out = serde_json::Map::new();
+        for (path, id) in entries {
+            let class = self.b.class_of(*id).map(|c| c.0);
+            let value = match class {
+                Some(GAME_OBJECT) => self.node_of_go.get(id).map(|&n| json!({"prefab": n})),
+                Some(materials::MATERIAL) => {
+                    self.tables.material(PPtr { m_FileID: 0, m_PathID: *id }).map(|m| json!({"material": m}))
+                }
+                Some(other) => Some(json!({"class": other})),
+                None => None,
+            };
+            if let Some(v) = value {
+                out.insert(path.clone(), v);
+            }
+        }
+        Value::Object(out)
+    }
+
     /// Adds a transform and everything under it, depth first; returns its node.
     fn add_tree(&mut self, root_transform: i64) -> Result<usize> {
         let mut stack: Vec<(i64, Option<usize>, usize)> = vec![(root_transform, None, 1)];
@@ -510,6 +555,16 @@ impl Converter<'_> {
         let mut entry = json!({"node": node, "unity_id": comp.to_string(), "class": class_name});
         if class == TRANSFORM || class == RECT_TRANSFORM {
             entry["engine"] = json!(true);
+            // A RectTransform's rectangle, which lays out what is drawn in it (TextMeshPro text).
+            if class == RECT_TRANSFORM
+                && let Ok(Dyn(Value::Object(fields))) = self.b.read::<Dyn>(comp)
+            {
+                let rect: Map<String, Value> = fields
+                    .into_iter()
+                    .filter(|(k, _)| RECT_FIELDS.contains(&k.as_str()))
+                    .collect();
+                entry["fields"] = Value::Object(rect);
+            }
             self.components.push(entry);
             return ci;
         }
@@ -969,10 +1024,450 @@ impl Converter<'_> {
                 s.m_RD.texture.local().and_then(|t| self.tables.texture(t)).map_or(Value::Null, |t| json!(t));
             entry["rect"] = json!([r.x, r.y, r.width, r.height]);
         }
+        // Reserved before the fields are read: a controller's clips are assets too.
         self.assets.push(entry);
         let i = self.assets.len() - 1;
         self.asset_index.insert(id, i);
+        match class.0 {
+            ANIMATOR_CONTROLLER => match self.b.read::<Dyn>(id) {
+                Ok(Dyn(fields)) => {
+                    let clips: Vec<Option<usize>> = fields["m_AnimationClips"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|c| PPtr::from_json(c).and_then(|p| p.local()).map(|p| self.asset(p)))
+                        .collect();
+                    self.assets[i]["controller"] = animation::controller(&fields, &|k| clips.get(k).copied().flatten());
+                }
+                Err(e) => self.warnings.push(format!("animator controller {id}: {e:#}")),
+            },
+            MONO_BEHAVIOUR => {
+                if let Ok(Dyn(Value::Object(fields))) = self.b.read::<Dyn>(id) {
+                    let script = fields.get("m_Script").and_then(PPtr::from_json).unwrap_or_default();
+                    if self.b.script(script).is_some_and(|s| s.m_ClassName == "TMP_FontAsset") {
+                        let font: Map<String, Value> =
+                            fields.into_iter().filter(|(k, _)| FONT_FIELDS.contains(&k.as_str())).collect();
+                        let font = self.resolve(Value::Object(font));
+                        self.assets[i]["font"] = font;
+                    }
+                }
+            }
+            ANIMATION_CLIP => match self.b.read::<Dyn>(id) {
+                Ok(Dyn(fields)) => {
+                    let names = self.animation_names();
+                    self.assets[i]["clip"] = animation::clip(&fields, &names);
+                }
+                Err(e) => self.warnings.push(format!("animation clip {id}: {e:#}")),
+            },
+            _ => {}
+        }
         i
+    }
+
+    /// The names a clip's property hashes may stand for: the bundle's shader properties and blend
+    /// shapes.
+    fn animation_names(&self) -> animation::Names {
+        let mut material = Vec::new();
+        for m in &self.tables.materials {
+            for kind in ["textures", "floats", "ints", "colors"] {
+                if let Some(map) = m[kind].as_object() {
+                    material.extend(map.keys().cloned());
+                }
+            }
+        }
+        let shapes: Vec<String> = self.decoded.values().flat_map(|d| d.blend_channels.iter().map(|c| c.name.clone())).collect();
+        animation::Names::new(material.iter().map(String::as_str), shapes.iter().map(String::as_str))
+    }
+
+    /// Each Cloth on a skinned mesh as DynamicBone chains of the bones its free vertices follow
+    /// (cloth.rs), with its colliders as DynamicBoneColliders; appended to the components, each
+    /// entry's "from" naming the component it was made from. A bone stays with the body, and its
+    /// vertices with their skinning, when it is a humanoid bone or above one, or when another
+    /// skinned mesh uses it: a cape or coat skinned to the spine and arms must not take the body.
+    fn cloth_as_dynamic_bones(&mut self, humanoids: &[Value]) {
+        let mut kept: HashSet<usize> = HashSet::new();
+        for h in humanoids {
+            for n in h["bones"].as_object().into_iter().flat_map(|b| b.values()).filter_map(Value::as_u64) {
+                let mut walk = Some(n as usize);
+                while let Some(i) = walk {
+                    if !kept.insert(i) {
+                        break;
+                    }
+                    walk = self.parent.get(i).copied().flatten();
+                }
+            }
+        }
+        let mut colliders: HashMap<(usize, usize), usize> = HashMap::new();
+        for ci in 0..self.components.len() {
+            if self.components[ci]["class"] != "Cloth" {
+                continue;
+            }
+            let Some(node) = self.components[ci]["node"].as_u64().map(|n| n as usize) else { continue };
+            let name = self.node_meta[node]["name"].as_str().unwrap_or("?").to_string();
+            let mut body = kept.clone();
+            body.extend(self.bones_skinned_outside(node));
+            match self.cloth_chains(ci, node, &body, &mut colliders) {
+                Ok(0) => self.warnings.push(format!(
+                    "{name}: Cloth's free vertices follow the body's bones or its pinned ones, so they keep their skinned shape"
+                )),
+                Ok(_) => {}
+                Err(e) => self.warnings.push(format!("{name}: Cloth: {e:#}")),
+            }
+        }
+    }
+
+    /// The bones that some skinned mesh other than the one on `node`, drawn as the prefab is saved,
+    /// gives weight to. A hidden variant (YoRHa's long sword, off until an event shows it) leaves its
+    /// bones to the chain.
+    fn bones_skinned_outside(&self, node: usize) -> HashSet<usize> {
+        let mut out = HashSet::new();
+        for c in &self.components {
+            if c["class"] != "SkinnedMeshRenderer" || c["node"].as_u64() == Some(node as u64) {
+                continue;
+            }
+            let Some(at) = c["node"].as_u64().map(|n| n as usize) else { continue };
+            if !c["enabled"].as_bool().unwrap_or(true) || !self.active_in_hierarchy(at) {
+                continue;
+            }
+            let Some(mi) = c["fields"]["m_Mesh"]["mesh"].as_u64().map(|m| m as usize) else { continue };
+            let Some(key) = self.mesh_index.iter().find(|(_, i)| **i == mi).map(|(k, _)| *k) else { continue };
+            let Some(d) = self.decoded.get(&key) else { continue };
+            let (Some(joints), Some(weights)) = (&d.joints, &d.weights) else { continue };
+            let bones: Vec<Option<u64>> =
+                c["fields"]["m_Bones"].as_array().into_iter().flatten().map(|b| b["node"].as_u64()).collect();
+            let mut used = vec![false; bones.len()];
+            for (j, w) in joints.iter().zip(weights) {
+                for k in 0..4 {
+                    if w[k] > 0.0
+                        && let Some(u) = used.get_mut(j[k] as usize)
+                    {
+                        *u = true;
+                    }
+                }
+            }
+            out.extend(bones.iter().zip(&used).filter(|(_, u)| **u).filter_map(|(b, _)| b.map(|b| b as usize)));
+        }
+        out
+    }
+
+    fn active_in_hierarchy(&self, node: usize) -> bool {
+        let mut walk = Some(node);
+        let mut guard = 0;
+        while let Some(n) = walk {
+            if !self.node_meta[n]["active"].as_bool().unwrap_or(true) || guard > self.parent.len() {
+                return false;
+            }
+            walk = self.parent[n];
+            guard += 1;
+        }
+        true
+    }
+
+    /// The chains made from Cloth component `ci` on `node`, leaving the `body` bones alone; how many.
+    fn cloth_chains(
+        &mut self,
+        ci: usize,
+        node: usize,
+        body: &HashSet<usize>,
+        colliders: &mut HashMap<(usize, usize), usize>,
+    ) -> Result<usize> {
+        let renderer = self.node_meta[node]["components"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .map(|c| c as usize)
+            .find(|&c| self.components[c]["class"] == "SkinnedMeshRenderer")
+            .ok_or_else(|| anyhow!("no SkinnedMeshRenderer beside it"))?;
+        let mi = self.components[renderer]["fields"]["m_Mesh"]["mesh"]
+            .as_u64()
+            .ok_or_else(|| anyhow!("its renderer has no mesh"))? as usize;
+        let key =
+            *self.mesh_index.iter().find(|(_, i)| **i == mi).map(|(k, _)| k).ok_or_else(|| anyhow!("mesh {mi}"))?;
+        let d = &self.decoded[&key];
+        let (Some(joints), Some(weights)) = (&d.joints, &d.weights) else { bail!("its mesh is not skinned") };
+        let cloth = &self.components[ci]["fields"];
+        let free: Vec<bool> = cloth["m_Coefficients"]
+            .as_array()
+            .ok_or_else(|| anyhow!("no m_Coefficients"))?
+            .iter()
+            .map(|c| c["maxDistance"].as_f64().unwrap_or(0.0) > 0.0)
+            .collect();
+        let (particle, count) = cloth::weld(&d.positions);
+        if count != free.len() {
+            bail!("{} coefficients for {count} welded vertices", free.len());
+        }
+        let bones: Vec<Option<usize>> = self.components[renderer]["fields"]["m_Bones"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|b| b["node"].as_u64().map(|n| n as usize))
+            .collect();
+        let per_bone = cloth::bone_weights(&particle, &free, joints, weights, bones.len());
+        let mut moved = HashSet::new();
+        let mut weighted = HashSet::new();
+        for (b, w) in bones.iter().zip(&per_bone) {
+            let Some(b) = *b else { continue };
+            if w.1 > 0.0 {
+                weighted.insert(b);
+            }
+            if cloth::moved(*w) && !body.contains(&b) {
+                moved.insert(b);
+            }
+        }
+        let chains: Vec<cloth::Chain> = cloth::chains(&moved, &weighted, &self.parent, &self.children)
+            .into_iter()
+            .filter(|c| !self.dynamic_bone_moves(c.root))
+            .collect();
+        if chains.is_empty() {
+            return Ok(if moved.is_empty() { 0 } else { 1 });
+        }
+
+        let cloth = self.components[ci]["fields"].clone();
+        let number = |k: &str, d: f64| cloth[k].as_f64().filter(|x| x.is_finite()).unwrap_or(d);
+        let external = [
+            cloth["m_ExternalAcceleration"]["x"].as_f64().unwrap_or(0.0),
+            cloth["m_ExternalAcceleration"]["y"].as_f64().unwrap_or(0.0),
+            cloth["m_ExternalAcceleration"]["z"].as_f64().unwrap_or(0.0),
+        ];
+        let world = self.world(node);
+        let lossy = (world[0] * world[0] + world[1] * world[1] + world[2] * world[2]).sqrt();
+        let force = cloth::force(cloth["m_UseGravity"].as_bool().unwrap_or(true), external, lossy);
+        // Each collider once, however many of the cloth's capsules and pairs name it.
+        let mut shapes: Vec<usize> = Vec::new();
+        let add = |shapes: &mut Vec<usize>, made: Option<usize>| {
+            if let Some(made) = made
+                && !shapes.contains(&made)
+            {
+                shapes.push(made);
+            }
+        };
+        for r in cloth["m_CapsuleColliders"].as_array().into_iter().flatten() {
+            let made = r["component"].as_u64().and_then(|c| self.cloth_collider(c as usize, colliders));
+            add(&mut shapes, made);
+        }
+        for pair in cloth["m_SphereColliders"].as_array().into_iter().flatten() {
+            let first = pair["first"]["component"].as_u64().map(|c| c as usize);
+            let second = pair["second"]["component"].as_u64().map(|c| c as usize);
+            if let (Some(a), Some(b)) = (first, second)
+                && let Some(made) = self.cloth_pair(a, b, colliders)
+            {
+                add(&mut shapes, Some(made));
+                continue;
+            }
+            for source in [first, second].into_iter().flatten() {
+                let made = self.cloth_collider(source, colliders);
+                add(&mut shapes, made);
+            }
+        }
+        let enabled = self.components[ci]["enabled"].as_bool().unwrap_or(true);
+        let inert = (1.0 - number("m_WorldVelocityScale", 0.5)).clamp(0.0, 1.0);
+        let damping = number("m_Damping", 0.0).clamp(cloth::MIN_DAMPING, 1.0);
+        let made = chains.len();
+        for chain in &chains {
+            self.hang_chain(chain.root, &chain.exclusions, &moved);
+        }
+        for chain in chains {
+            let fields = json!({
+                "m_Root": {"node": chain.root},
+                "m_UpdateRate": cloth::RATE, "m_UpdateMode": 0,
+                "m_Damping": damping, "m_Elasticity": cloth::ELASTICITY, "m_Stiffness": cloth::STIFFNESS, "m_Inert": inert,
+                "m_Friction": number("m_Friction", 0.0), "m_Radius": 0.0,
+                "m_EndLength": 0.0, "m_EndOffset": {"x": 0.0, "y": 0.0, "z": 0.0},
+                "m_Gravity": {"x": 0.0, "y": 0.0, "z": 0.0},
+                "m_Force": {"x": force[0], "y": force[1], "z": force[2]},
+                "m_FreezeAxis": 0,
+                "m_Colliders": shapes.iter().map(|&s| json!({"node": self.components[s]["node"], "component": s})).collect::<Vec<_>>(),
+                "m_Exclusions": chain.exclusions.iter().map(|&e| json!({"node": e})).collect::<Vec<_>>(),
+            });
+            self.push_made(json!(node), "DynamicBone", enabled, ci, fields);
+        }
+        Ok(made)
+    }
+
+    /// The DynamicBoneCollider made for Cloth collider component `source` (a capsule or a sphere),
+    /// made the first time it is asked for; None for anything else.
+    fn cloth_collider(&mut self, source: usize, colliders: &mut HashMap<(usize, usize), usize>) -> Option<usize> {
+        if let Some(&made) = colliders.get(&(source, source)) {
+            return Some(made);
+        }
+        let class = self.components.get(source)?["class"].as_str().unwrap_or("").to_string();
+        if class != "CapsuleCollider" && class != "SphereCollider" {
+            return None;
+        }
+        let f = &self.components[source]["fields"];
+        let fields = json!({
+            "m_Center": f["m_Center"], "m_Radius": f["m_Radius"],
+            "m_Height": if class == "CapsuleCollider" { f["m_Height"].clone() } else { json!(0.0) },
+            "m_Direction": if class == "CapsuleCollider" { f["m_Direction"].clone() } else { json!(1) },
+            "m_Bound": 0,
+        });
+        let at = self.components[source]["node"].clone();
+        let enabled = self.components[source]["enabled"].as_bool().unwrap_or(true);
+        let made = self.push_made(at, "DynamicBoneCollider", enabled, source, fields);
+        colliders.insert((source, source), made);
+        Some(made)
+    }
+
+    /// The one DynamicBoneCollider capsule made for a Cloth sphere-collider pair (cloth.rs
+    /// `pair_capsule`), when both are SphereColliders on one node, alike enabled, whose centres part
+    /// along one of its axes; None otherwise, and the spheres are made apart.
+    fn cloth_pair(&mut self, a: usize, b: usize, colliders: &mut HashMap<(usize, usize), usize>) -> Option<usize> {
+        if a == b {
+            return self.cloth_collider(a, colliders);
+        }
+        if let Some(&made) = colliders.get(&(a, b)).or(colliders.get(&(b, a))) {
+            return Some(made);
+        }
+        let (ca, cb) = (self.components.get(a)?, self.components.get(b)?);
+        if ca["class"] != "SphereCollider" || cb["class"] != "SphereCollider" || ca["node"] != cb["node"] {
+            return None;
+        }
+        let enabled = ca["enabled"].as_bool().unwrap_or(true);
+        if cb["enabled"].as_bool().unwrap_or(true) != enabled {
+            return None;
+        }
+        let centre = |c: &Value| {
+            let m = &c["fields"]["m_Center"];
+            [m["x"].as_f64().unwrap_or(0.0), m["y"].as_f64().unwrap_or(0.0), m["z"].as_f64().unwrap_or(0.0)]
+        };
+        let radius = |c: &Value| c["fields"]["m_Radius"].as_f64().unwrap_or(0.0);
+        let (middle, r, height, axis) = cloth::pair_capsule(centre(ca), radius(ca), centre(cb), radius(cb))?;
+        let at = ca["node"].clone();
+        let fields = json!({
+            "m_Center": {"x": middle[0], "y": middle[1], "z": middle[2]}, "m_Radius": r,
+            "m_Height": height, "m_Direction": axis, "m_Bound": 0,
+        });
+        let made = self.push_made(at, "DynamicBoneCollider", enabled, a, fields);
+        colliders.insert((a, b), made);
+        Some(made)
+    }
+
+    /// Turns the moved bones below `root` that point up to hang in the rest pose (cloth.rs `hang`),
+    /// parents first. Runs after the skins are built, so the meshes follow their bones down.
+    fn hang_chain(&mut self, root: usize, exclusions: &[usize], moved: &HashSet<usize>) {
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            let kids: Vec<usize> = self.children[n].iter().copied().filter(|c| !exclusions.contains(c)).collect();
+            if moved.contains(&n)
+                && self.unbranched(n, moved)
+                && let Some(&child) = kids.iter().find(|c| moved.contains(c)).or(kids.first())
+                && let Some(p) = self.parent[n]
+                && let Some(inv) = gltf::inverse(&self.world(p))
+            {
+                let (bone, below) = (self.world(n), self.world(child));
+                let offset = [below[12] - bone[12], below[13] - bone[13], below[14] - bone[14]];
+                let local = |v: [f64; 3]| -> [f64; 3] {
+                    std::array::from_fn(|r| inv[r] * v[0] + inv[4 + r] * v[1] + inv[8 + r] * v[2])
+                };
+                let get = |k: usize, d: f64| self.g.nodes[n]["rotation"].get(k).and_then(Value::as_f64).unwrap_or(d);
+                let rotation = [get(0, 0.0), get(1, 0.0), get(2, 0.0), get(3, 1.0)];
+                let hung = cloth::hang(rotation, local(offset), local([0.0, -1.0, 0.0]));
+                if hung != rotation {
+                    self.g.nodes[n]["rotation"] = json!(hung.map(|x| x as f32));
+                }
+            }
+            stack.extend(kids);
+        }
+    }
+
+    /// Whether the `moved` bones from `node` down form one line (a tassel, a strand), not a garment.
+    fn unbranched(&self, node: usize, moved: &HashSet<usize>) -> bool {
+        let mut n = node;
+        loop {
+            let mut next = self.children[n].iter().filter(|c| moved.contains(c));
+            match (next.next(), next.next()) {
+                (None, _) => return true,
+                (Some(&c), None) => n = c,
+                _ => return false,
+            }
+        }
+    }
+
+    /// Whether a DynamicBone already moves `node`: one of its roots is `node` or above it with no
+    /// exclusion between.
+    fn dynamic_bone_moves(&self, node: usize) -> bool {
+        self.components.iter().filter(|c| c["class"] == "DynamicBone").any(|c| {
+            let f = &c["fields"];
+            let roots: HashSet<u64> = std::iter::once(&f["m_Root"])
+                .chain(f["m_Roots"].as_array().into_iter().flatten())
+                .filter_map(|r| r["node"].as_u64())
+                .collect();
+            let excluded: HashSet<u64> =
+                f["m_Exclusions"].as_array().into_iter().flatten().filter_map(|r| r["node"].as_u64()).collect();
+            let mut walk = Some(node);
+            let mut guard = 0;
+            while let Some(n) = walk {
+                if excluded.contains(&(n as u64)) || guard > self.parent.len() {
+                    return false;
+                }
+                if roots.contains(&(n as u64)) {
+                    return true;
+                }
+                walk = self.parent[n];
+                guard += 1;
+            }
+            false
+        })
+    }
+
+    /// Appends a component the importer made from component `from`; its index.
+    fn push_made(&mut self, node: Value, class: &str, enabled: bool, from: usize, fields: Value) -> usize {
+        let index = self.components.len();
+        if let Some(n) = node.as_u64()
+            && let Some(list) = self.node_meta[n as usize]["components"].as_array_mut()
+        {
+            list.push(json!(index));
+        }
+        self.components.push(json!({
+            "node": node, "unity_id": Value::Null, "class": class, "enabled": enabled, "from": from, "fields": fields,
+        }));
+        index
+    }
+
+    /// Per Animator component: `paths`, the nodes its controller's clips name, by the CRC-32 of
+    /// the transform path from the Animator's GameObject (Unity binds clip curves that way).
+    fn bind_animators(&mut self) {
+        for ci in 0..self.components.len() {
+            if self.components[ci]["class"] != "Animator" {
+                continue;
+            }
+            let Some(controller) = self.components[ci]["fields"]["m_Controller"]["asset"].as_u64() else { continue };
+            let mut wanted = HashSet::new();
+            for state_clip in self.assets[controller as usize]["controller"]["machines"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|m| m["states"].as_array().into_iter().flatten())
+                .flat_map(|s| s["clips"].as_array().into_iter().flatten())
+                .filter_map(Value::as_u64)
+            {
+                for b in self.assets[state_clip as usize]["clip"]["bindings"].as_array().into_iter().flatten() {
+                    if let Some(p) = b["path"].as_u64() {
+                        wanted.insert(p as u32);
+                    }
+                }
+            }
+            let Some(root) = self.components[ci]["node"].as_u64().map(|n| n as usize) else { continue };
+            let mut paths = serde_json::Map::new();
+            let mut stack = vec![(root, String::new())];
+            while let Some((node, path)) = stack.pop() {
+                if paths.len() == wanted.len() {
+                    break;
+                }
+                let h = animation::hash(&path);
+                if wanted.contains(&h) && !paths.contains_key(&h.to_string()) {
+                    paths.insert(h.to_string(), json!(node));
+                }
+                for &child in self.children[node].iter().rev() {
+                    let name = self.g.nodes[child]["name"].as_str().unwrap_or_default();
+                    let child_path = if path.is_empty() { name.to_string() } else { format!("{path}/{name}") };
+                    stack.push((child, child_path));
+                }
+            }
+            self.components[ci]["paths"] = Value::Object(paths);
+        }
     }
 
     /// The node a transform path (relative to `from`, as an Avatar's m_TOS stores it) leads to;

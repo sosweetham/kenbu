@@ -15,6 +15,7 @@ const Settings = preload("res://ui/settings.gd")
 const Scores = preload("res://ui/scores.gd")
 const Style = preload("res://ui/style.gd")
 const Menu = preload("res://ui/menu.gd")
+const Vivify = preload("res://maps/vivify.gd")
 const SongRow = preload("res://ui/song_row.gd")
 const Results = preload("res://ui/results.gd")
 const Pause = preload("res://ui/pause.gd")
@@ -23,6 +24,7 @@ const Art = preload("res://ui/art.gd")
 const Music = preload("res://ui/music.gd")
 const Credits = preload("res://ui/credits.gd")
 const SettingsScreen = preload("res://ui/settings_screen.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 
 const SETTINGS_PATH: String = "user://ui_test_settings.cfg"
 const SCORES_PATH: String = "user://ui_test_scores.json"
@@ -368,7 +370,29 @@ func _check_mod_badges(menu: Menu, songs: Array[Song]) -> void:
 				_expect(badges.contains("Required · supported"),
 					"%s / %s: badges %s" % [song.title, difficulty.name, badges])
 			print("     badges of %s / %s: %s" % [song.title, difficulty.name, badges])
-	_expect(seen_unsupported, "no difficulty in the library needs an unsupported mod")
+	# Lifelike's BeatSaver zip has no Vivify bundle: without one its badge says so, and it still plays.
+	for song in songs:
+		if not song.folder.get_file().begins_with("43a25 ") or song.difficulties.is_empty():
+			continue
+		menu.select_song(song)
+		menu.select_difficulty(song.difficulties[0])
+		var lifelike := " | ".join(menu.badge_texts())
+		var badge := "supported" if Vivify.has_bundle(song.folder) else Menu.VIVIFY_NO_BUNDLE
+		_expect(lifelike.contains("Vivify: Required · " + badge), "Lifelike: badges %s" % lifelike)
+		_expect(not _button(menu, "Play").disabled, "a Vivify map without its bundle cannot be played")
+	# Every mod the library needs may be supported: a requirement no mod has stands in for one.
+	if not seen_unsupported and not songs.is_empty() and not songs[0].difficulties.is_empty():
+		var difficulty := songs[0].difficulties[0]
+		var kept := difficulty.requirements
+		difficulty.requirements = PackedStringArray(["Unknown Test Mod"])
+		# The menu reads requirements from the difficulty's stats once it has them.
+		(menu.get(&"_stats") as Dictionary).clear()
+		menu.select_song(songs[0])
+		menu.select_difficulty(difficulty)
+		var badges := " | ".join(menu.badge_texts())
+		_expect(badges.contains("Unknown Test Mod: Required · not supported yet"), "made-up mod: badges %s" % badges)
+		_expect(not _button(menu, "Play").disabled, "a map needing an unknown mod cannot be played")
+		difficulty.requirements = kept
 
 
 func _check_covers_and_preview(menu: Menu, songs: Array[Song]) -> void:
@@ -601,13 +625,15 @@ func _check_pages(songs: Array[Song]) -> void:
 	_click(screen.find_child("SwingGraceMore", true, false))
 	_click(screen.find_child("HeightLess", true, false))
 	_click(screen.find_child("BladeAngleMore", true, false))
-	_click(screen.find_child("no_fail", true, false))
-	# Below the fold of the page's 1000 px: scrolled to first, as a player would.
-	var flashing := screen.find_child("reduce_flashing", true, false) as Control
+	# Each switch is scrolled to first, as a player would. Where the page's 1000 px end depends on the
+	# system fonts: a line is as tall as the tallest font in Style's fallback chain, and on Linux Noto
+	# Sans CJK puts No fail below the fold as well as Reduce flashing.
 	var page := screen.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
-	page.ensure_control_visible(flashing)
-	await _frames(2)
-	_click(flashing)
+	for key: String in ["no_fail", "reduce_flashing"]:
+		var toggle := screen.find_child(key, true, false) as Control
+		page.ensure_control_visible(toggle)
+		await _frames(2)
+		_click(toggle)
 	await process_frame
 	screen.set_music_volume(0.2)
 	var saved := Settings.new(SETTINGS_PATH)
@@ -632,6 +658,19 @@ func _check_pages(songs: Array[Song]) -> void:
 	_expect(heard.has("changed") and heard.count("folder") == 1, "the settings page emitted %s" % [heard])
 	_expect(screen.set_songs_dir(scratch) and heard.count("folder") == 2,
 		"choosing the same folder again does not read the library again")
+	_expect(_label(screen, "Eclipse") != null and screen.find_child("EnvironmentPreview", true, false) != null,
+		"the World section shows Eclipse with its preview")
+	var more := screen.find_child("EnvironmentMore", true, false) as Control
+	page.ensure_control_visible(more)
+	await _frames(2)
+	_click(more)
+	await process_frame
+	var next := String(EnvCatalog.installed()[1])
+	_expect(Settings.new(SETTINGS_PATH).environment == next
+		and _label(screen, String(EnvCatalog.describe(next).name)) != null,
+		"the environment stepper chose %s" % Settings.new(SETTINGS_PATH).environment)
+	screen.set_environment("user/not-there")
+	_expect(Settings.new(SETTINGS_PATH).environment == EnvCatalog.ECLIPSE, "an unknown environment falls back to Eclipse")
 
 	menu.show_page("credits")
 	await _frames(2)
@@ -646,9 +685,19 @@ func _check_pages(songs: Array[Song]) -> void:
 		_expect(all.contains(wanted), "the credits do not mention %s" % wanted)
 	_check_sizes(menu, "credits")
 
+	# Its script read on a loader thread (main.gd asks after a scan), the page is built once it is
+	# read, here the note that this menu has no BeatSaver client.
+	menu.preload_pages()
 	menu.show_page("beatsaver")
-	await _frames(2)
+	var unavailable := func() -> bool:
+		return menu.find_children("*", "Label", true, false).any(
+			func(label: Node) -> bool: return (label as Label).text == "The BeatSaver browser is not available")
+	for i in 600:
+		if unavailable.call():
+			break
+		await process_frame
 	_expect(menu.current_page() == "beatsaver", "the BeatSaver page does not open")
+	_expect(unavailable.call(), "the BeatSaver page was not built once its script was read")
 	menu.show_page("songs")
 	await _frames(2)
 	_expect(menu.selected_song() == colourful, "changing pages lost the selection")

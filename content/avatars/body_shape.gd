@@ -28,7 +28,10 @@ var reach: PackedFloat32Array = PackedFloat32Array()
 
 ## Measures `skeleton`'s body from `meshes` (the MeshInstance3Ds it skins): the capsules for the
 ## humanoid `bones` (Unity's names to bone names), and every bone's reach where `reaching[bone]` is 1.
-func measure(skeleton: Skeleton3D, meshes: Array[MeshInstance3D], bones: Dictionary, reaching: PackedByteArray) -> void:
+## `surfaces` may give a mesh's surface arrays (MeshInstance3D -> Array of Mesh arrays, as the
+## glTF's ImporterMesh holds them), which are otherwise read back from its mesh. Needs no scene tree.
+func measure(skeleton: Skeleton3D, meshes: Array[MeshInstance3D], bones: Dictionary, reaching: PackedByteArray,
+		surfaces: Dictionary = {}) -> void:
 	var count := skeleton.get_bone_count()
 	reach.resize(count)
 	reach.fill(0.0)
@@ -66,8 +69,10 @@ func measure(skeleton: Skeleton3D, meshes: Array[MeshInstance3D], bones: Diction
 				b = skeleton.find_bone(skin.get_bind_name(i))
 			bound.append(b)
 			binds.append(skin.get_bind_pose(i))
+		var given: Array = surfaces.get(mesh, [])
 		for s in mesh.mesh.get_surface_count():
-			var arrays := mesh.mesh.surface_get_arrays(s)
+			var arrays: Array = given[s] if s < given.size() else mesh.mesh.surface_get_arrays(s)
+			var imported := s < given.size()
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var indices: PackedInt32Array = arrays[Mesh.ARRAY_BONES] if arrays[Mesh.ARRAY_BONES] != null else PackedInt32Array()
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS] if arrays[Mesh.ARRAY_WEIGHTS] != null else PackedFloat32Array()
@@ -79,6 +84,8 @@ func measure(skeleton: Skeleton3D, meshes: Array[MeshInstance3D], bones: Diction
 				var most := OWN_WEIGHT
 				for j in per:
 					var w := weights[v * per + j]
+					if imported:
+						w = stored_weight(w)
 					if w >= most and indices[v * per + j] < bound.size():
 						most = w
 						best = indices[v * per + j]
@@ -122,6 +129,31 @@ func measure(skeleton: Skeleton3D, meshes: Array[MeshInstance3D], bones: Diction
 
 func count() -> int:
 	return bone.size()
+
+
+## A weight as a built mesh holds it: Godot keeps bone weights as 16-bit unorm, truncated
+## (servers/rendering/rendering_server.cpp, `_surface_set_data`, ARRAY_WEIGHTS), so a vertex an
+## ImporterMesh's arrays give belongs to the bone it would in the built mesh's.
+static func stored_weight(w: float) -> float:
+	return floorf(w * 65535.0) / 65535.0
+
+
+## Leaves the reach of the bones `reaching` does not name at 0, as `measure` given it would.
+func keep_reach(reaching: PackedByteArray) -> void:
+	for b in reach.size():
+		if b >= reaching.size() or reaching[b] != 1:
+			reach[b] = 0.0
+
+
+func copy() -> RefCounted:
+	var made: RefCounted = get_script().new()
+	made.bone = bone.duplicate()
+	made.from = from.duplicate()
+	made.to = to.duplicate()
+	made.radius = radius.duplicate()
+	made.part = part.duplicate()
+	made.reach = reach.duplicate()
+	return made
 
 
 func _add(b: int, a: Vector3, c: Vector3, r: float, name: String) -> void:

@@ -7,12 +7,14 @@
 ##     --script res://tools/avatars_shot.gd -- <out dir> <BeatMods avatar id>...
 ## Writes <out dir>/<id>.png: standing (Side), mid-swing (Over the shoulder), mid-swing (Side), the
 ## preview. Avatars come from MODELSABER_DIR/avatar/<id> (default ~/projs/modelsaber); each is
-## converted into AVATARS_WORK (default: the system's temp folder) and removed after its picture.
+## converted and its shaders translated (as content/loader.gd `install` does) into AVATARS_WORK
+## (default: the system's temp folder) and removed after its picture.
 extends SceneTree
 
 const Avatar = preload("res://avatar/avatar.gd")
 const Loader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
+const Translated = preload("res://content/translated/translated.gd")
 const Wear = preload("res://content/avatars/wear.gd")
 const Synthetic = preload("res://avatar/synthetic.gd")
 const Playback = preload("res://avatar/playback.gd")
@@ -70,6 +72,9 @@ func _shoot(id: String) -> void:
 	if not bool(summary.get("ok", false)):
 		print("avatars_shot: %s does not convert: %s" % [id, summary.get("error")])
 		return
+	var translated := Translated.translate(bundle, dir)
+	if not bool(translated.get("ok", false)):
+		print("avatars_shot: %s keeps its fallback materials: %s" % [id, translated.get("error")])
 	var model := Loader.load_model(dir)
 	if model == null:
 		print("avatars_shot: %s does not load" % id)
@@ -221,10 +226,25 @@ func _preview(id: String, dir: String) -> Image:
 		var bytes := FileAccess.get_file_as_bytes(path)
 		if bytes.is_empty():
 			continue
-		for loader: Callable in [image.load_png_from_buffer, image.load_jpg_from_buffer, image.load_webp_from_buffer]:
-			if loader.call(bytes) == OK:
-				return image
+		if _decode(image, bytes):
+			return image
 	return null
+
+
+## Decodes `bytes` into `image` by what they start with, not the file's extension: ModelSaber
+## previews are often a PNG named .jpg or the other way round. Returns whether it worked.
+static func _decode(image: Image, bytes: PackedByteArray) -> bool:
+	var png := bytes.size() >= 4 and bytes.slice(0, 4) == PackedByteArray([0x89, 0x50, 0x4E, 0x47])
+	var jpg := bytes.size() >= 3 and bytes.slice(0, 3) == PackedByteArray([0xFF, 0xD8, 0xFF])
+	var webp := bytes.size() >= 12 and bytes.slice(0, 4).get_string_from_ascii() == "RIFF" \
+		and bytes.slice(8, 12).get_string_from_ascii() == "WEBP"
+	if png:
+		return image.load_png_from_buffer(bytes) == OK
+	if jpg:
+		return image.load_jpg_from_buffer(bytes) == OK
+	if webp:
+		return image.load_webp_from_buffer(bytes) == OK
+	return false
 
 
 func _drop(dir: String) -> void:

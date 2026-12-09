@@ -1,7 +1,7 @@
 ## Plays a small hand-built map through game/game.gd headless and checks the result. With autoplay
 ## the run must be perfect: every note and chain link cut, no bomb hit, score == max_score ==
 ## rules.gd max_score, no node created during play, and a pause in the middle changes nothing; the
-## same with its lanes turned, and as a Noodle map with a fake and an uninteractable note.
+## same built a step a frame (hidden until it begins); the same with its lanes turned, and as a Noodle map with a fake and an uninteractable note.
 ## Further runs judge a player's blades (driven grips: clean cuts, then a bomb, a wrong colour and a
 ## wrong direction, each reported by the `judged` signal with its blade; a blade held still), misses
 ## under no-fail (each reported as a miss), failing inside a wall, a stray note
@@ -154,6 +154,7 @@ func _run() -> void:
 	_check_blade_angle()
 	await _check_clock()
 	await _check_perfect_run()
+	await _check_built_over_frames()
 	await _check_turned_run()
 	await _check_stray_note()
 	Engine.time_scale = PLAYER_TIME_SCALE
@@ -204,6 +205,22 @@ func _check_perfect_run() -> void:
 	_expect(is_equal_approx(float(result.get("accuracy", 0.0)), 1.0), "perfect run: accuracy %s" % result.get("accuracy"))
 	_expect(rig.haptics >= objects, "perfect run: %d haptic pulses" % rig.haptics)
 	print("perfect run: ", result)
+	rig.queue_free()
+
+
+## A play built a step a frame (game.gd `start_over_frames`, as main.gd builds it so the headset
+## never waits on a long frame) is the same play: hidden until it begins, built over several frames
+## with autoplay planned on a worker, then the same perfect run, pause and all.
+func _check_built_over_frames() -> void:
+	var map := _map()
+	var rig := FakeRig.new()
+	root.add_child(rig)
+	var max_score := Rules.max_score(map)
+	var result := await _play(map, rig, {"autoplay": true, "over_frames": true}, 2.0)
+	var objects := map.notes.size() + map.chain_links.size()
+	_expect(result.get("hits") == objects and result.get("score") == max_score and result.get("misses") == 0
+		and result.get("full_combo") == true, "built over frames: the perfect run is not the same: %s" % result)
+	print("built over frames: ", result)
 	rig.queue_free()
 
 
@@ -802,7 +819,21 @@ func _play(
 	var result := {}
 	game.finished.connect(func(r: Dictionary) -> void: result.merge(r))
 	_pose_time = -INF
-	game.start(song, _difficulty(), map, _silence(SONG_SECONDS), rig, options)
+	if bool(options.get("over_frames", false)):
+		game.start_over_frames(song, _difficulty(), map, _silence(SONG_SECONDS), rig, options)
+		var built := [false]
+		game.built.connect(func() -> void: built[0] = true)
+		var frames := 0
+		var hidden := true
+		while not built[0] and frames < 600:
+			_expect(game.is_building(), "built over frames: not building before it began")
+			hidden = hidden and not game.visible
+			await process_frame
+			frames += 1
+		_expect(built[0] and frames >= 8 and hidden and game.visible and not game.is_building(),
+			"built over frames: built %s after %d frames, hidden meanwhile %s" % [built[0], frames, hidden])
+	else:
+		game.start(song, _difficulty(), map, _silence(SONG_SECONDS), rig, options)
 	game.judged.connect(func(_id: int, kind: int, hand: int) -> void: judgements.append([kind, hand]))
 	var nodes_at_start := _count_nodes(game)
 	var nodes_at_end := nodes_at_start

@@ -143,6 +143,15 @@ var _durations: PackedFloat64Array = PackedFloat64Array()
 func setup(beatmap: Beatmap, colors: PackedColorArray, njs: float, lead: float, eye_height: float,
 		chroma_tint: ChromaTint = null, animation: ObjectAnimation = null, frames: Frames = null,
 		bpm: float = 120.0, start_offset: float = 0.0) -> void:
+	plan(beatmap, colors, njs, lead, eye_height, chroma_tint, animation, frames, bpm, start_offset)
+	build()
+
+
+## The first half of `setup`: every arc's path and timing, from the map. It touches no node in the
+## tree and no GPU resource, so game/spawner.gd's `plan` runs it on a worker.
+func plan(beatmap: Beatmap, colors: PackedColorArray, njs: float, lead: float, eye_height: float,
+		chroma_tint: ChromaTint = null, animation: ObjectAnimation = null, frames: Frames = null,
+		bpm: float = 120.0, start_offset: float = 0.0) -> void:
 	_njs = njs
 	_lead = lead
 	_chroma_tint = chroma_tint
@@ -203,11 +212,17 @@ func setup(beatmap: Beatmap, colors: PackedColorArray, njs: float, lead: float, 
 			return spawn_a < spawn_b
 		return _firsts[a] < _firsts[b] or (_firsts[a] == _firsts[b] and a < b))
 	_order = PackedInt32Array(order)
+
+
+## The second half of `setup`, on the main thread: the material and the pooled ribbons.
+func build() -> void:
+	var count := _sources.size()
 	if count == 0:
 		return
+	var njs := _njs
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
-	var half_jump := lead * njs
+	var half_jump := _lead * njs
 	_material.set_shader_parameter(&"half_width", HALF_WIDTH)
 	_material.set_shader_parameter(&"hit_z", Space.HIT_Z)
 	_material.set_shader_parameter(&"appear_z", Space.HIT_Z - APPEAR_SHARE * half_jump)

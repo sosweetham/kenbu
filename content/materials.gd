@@ -92,10 +92,26 @@ const MAIN_TEXTURES: PackedStringArray = ["_MainTex", "_Tex", "_MainTexture", "_
 	"_AlphaTexture", "_AlphaTex", "_Alphatexture", "_Texture1"]
 const MAIN_COLORS: PackedStringArray = ["_Color", "_TintColor", "_MainColor", "_BaseColor", "_AlbedoColor",
 	"_Tint", "_DiffCol", "_Diff"]
+## The uniforms of Kenbu's own family shaders (content/shaders.gd) that stand for a Unity property, so
+## a property set at play time (a Vivify map's SetMaterialProperty) reaches a material built from a
+## family. A direction ("direction") is a Unity world direction, turned into Kenbu's world.
+const FAMILY_UNIFORMS: Dictionary = {
+	&"_Color": [&"color", ""], &"_TintColor": [&"tint", ""], &"_Glow": [&"glow", ""], &"_Bloom": [&"bloom", ""],
+	&"_GlowColor": [&"glow_color", ""], &"_Alpha": [&"alpha", ""], &"_Cutout": [&"cutout", ""],
+	&"_Cutoff": [&"cutoff", ""], &"_Strength": [&"strength", ""], &"_Ambient": [&"ambient", ""],
+	&"_LightDir": [&"light_dir", "direction"],
+}
 const GLOWS: PackedStringArray = ["_Glow", "_Bloom", "_GlowIntensity", "_BloomIntensity", "_Glowness", "_glow"]
 const MATCAPS: PackedStringArray = ["_MatCapImage", "_MatCapTexture", "_Matcap", "_MatCap", "_MatcapTex"]
 const BRIGHTNESS: PackedStringArray = ["_Brightness", "_ColourIntensity", "_ColorIntensity", "_EmissionStrength",
 	"_MatCapIntensity"]
+
+## The key content/loader.gd records on a material entry: the lowest and highest texture coordinate
+## (UV, either axis) of the mesh surfaces drawn with it (`Props.on_mesh`).
+const MESH_UV: String = "mesh_uv"
+## How far past the texture's edge a mesh's coordinates may reach and still count as inside it: a
+## coordinate meant for the edge is stored a float's error either side of it.
+const UV_SLACK: float = 0.002
 
 ## Shaders reproduced outside this file, by shader name: Callable(entry, textures, texture_info)
 ## returning what `build` returns (plus `uniforms`, Unity property name -> shader parameter, for the
@@ -216,6 +232,32 @@ class Props:
 			"default": "black" if dflt == "black" else ("normal" if dflt == "bump" else "white"),
 		}
 
+	## `sampling` of a slot the shader reads at the mesh's coordinates under slot `st`'s scale and
+	## offset ("" for none), clamped where every mesh drawn with the material keeps them inside the
+	## texture. Wrapping then changes only what the filter reads at the texture's edges: the far
+	## edge, which an island of the UV layout lying on the edge bleeds into at the small mip levels.
+	## Vanilla's and Chocola's faces are mirrored about u = 0 on a texture that wraps: from 4 m away a
+	## dark seam ran down the middle of the face, the far edge's eyes and mouth blended in.
+	func on_mesh(name: String, st: String, linear: bool = false) -> Dictionary:
+		var slot := sampling(name, linear)
+		if bool(slot.repeat) and keeps_inside(st):
+			slot.repeat = false
+		return slot
+
+	## Whether every mesh drawn with the material samples inside the texture under slot `st`'s scale
+	## and offset (MESH_UV; unknown is not inside).
+	func keeps_inside(st: String) -> bool:
+		var bounds: Variant = entry.get(MESH_UV)
+		if not bounds is Vector2 or not (bounds as Vector2).is_finite():
+			return false
+		var so := scale_offset(st)
+		for axis in 2:
+			var a: float = bounds.x * so[axis] + so[axis + 2]
+			var b: float = bounds.y * so[axis] + so[axis + 2]
+			if minf(a, b) < -UV_SLACK or maxf(a, b) > 1.0 + UV_SLACK:
+				return false
+		return true
+
 
 ## Builds the Kenbu material for sidecar material `entry`. `textures` are the model's loaded
 ## textures and `texture_info` their sidecar entries, both by sidecar index. Returns
@@ -249,20 +291,20 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 	var main := p.first(MAIN_TEXTURES)
 	match family:
 		Family.UNLIT_GLOW:
-			var glow_map := p.sampling("_GlowMap") if p.has("_GlowMap") else {}
-			code = Shaders.unlit_glow(p.sampling(main), glow_map)
+			var glow_map := p.on_mesh("_GlowMap", "_GlowMap") if p.has("_GlowMap") else {}
+			code = Shaders.unlit_glow(p.on_mesh(main, main), glow_map)
 			_main(mat, p, main)
 			mat.set_shader_parameter(&"glow", p.number("_Glow", 0.0))
 			if not glow_map.is_empty():
 				mat.set_shader_parameter(&"glow_map", p.texture("_GlowMap"))
 				mat.set_shader_parameter(&"glow_st", p.scale_offset("_GlowMap"))
 		Family.LIT_GLOW:
-			code = Shaders.lit_glow(p.sampling(main))
+			code = Shaders.lit_glow(p.on_mesh(main, main))
 			_main(mat, p, main)
 			_fixed_light(mat, p)
 			mat.set_shader_parameter(&"glow", p.number("_Glow", 0.0))
 		Family.CUTOUT_DITHERED:
-			code = Shaders.cutout_dithered(p.sampling(main), p.sampling("_DitherMask", true))
+			code = Shaders.cutout_dithered(p.on_mesh(main, main), p.sampling("_DitherMask", true))
 			_main(mat, p, main)
 			mat.set_shader_parameter(&"bloom", p.number("_Bloom", 0.0))
 			mat.set_shader_parameter(&"alpha", p.number("_Alpha", 1.0))
@@ -271,19 +313,19 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 			mat.set_shader_parameter(&"dither_scale", p.number("_DitherMaskScale", 40.0))
 			approximate = p.number("_Alpha", 1.0) < 1.0
 		Family.TRANSPARENT:
-			code = Shaders.transparent(p.sampling(main))
+			code = Shaders.transparent(p.on_mesh(main, ""))
 			mat.set_shader_parameter(&"main_tex", p.texture(main))
 		Family.METALLIC:
 			code = Shaders.metallic(p.sampling(main))
 			mat.set_shader_parameter(&"color", p.color("_Color", Color.WHITE))
 			mat.set_shader_parameter(&"main_tex", p.texture(main))
 		Family.CELL:
-			code = Shaders.cell(p.sampling(main))
+			code = Shaders.cell(p.on_mesh(main, main))
 			_main(mat, p, main)
 			_fixed_light(mat, p)
 			mat.set_shader_parameter(&"glow", p.number("_Glow", 0.0))
 		Family.CELL_NORMALS:
-			code = Shaders.cell_normals(p.sampling(main), p.sampling("_NormalMap", true))
+			code = Shaders.cell_normals(p.on_mesh(main, main), p.on_mesh("_NormalMap", "", true))
 			_main(mat, p, main)
 			_fixed_light(mat, p)
 			mat.set_shader_parameter(&"glow", p.number("_Glow", 0.0))
@@ -291,7 +333,7 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 			mat.set_shader_parameter(&"strength", p.number("_Strength", 1.0))
 			mat.set_shader_parameter(&"cutout", p.number("_Cutout", 0.5))
 		Family.TEX_LIT:
-			code = Shaders.tex_lit(p.sampling(main))
+			code = Shaders.tex_lit(p.on_mesh(main, main))
 			_main(mat, p, main)
 			_fixed_light(mat, p)
 			mat.set_shader_parameter(&"glow", p.number("_Glow", 0.0))
@@ -306,7 +348,7 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 			code = _standard(mat, p, main)
 			state.lit = true
 		Family.PARTICLE:
-			code = Shaders.particle(p.sampling(main), int(known[1]))
+			code = Shaders.particle(p.sampling(main), int(known[1]), int(state.blend) != Blend.OPAQUE)
 			var tint := p.first(["_TintColor", "_Color"])
 			mat.set_shader_parameter(&"tint", p.color(tint, Color(0.5, 0.5, 0.5, 0.5)) if not tint.is_empty() else Color(0.5, 0.5, 0.5, 0.5))
 			mat.set_shader_parameter(&"main_tex", p.texture(main))
@@ -314,13 +356,13 @@ static func build(entry: Dictionary, textures: Array, texture_info: Array) -> Di
 			mat.set_shader_parameter(&"alpha_one", _alpha_one(state))
 		Family.UNLIT, Family.SPRITE:
 			var blended := int(state.blend) != Blend.OPAQUE
-			code = Shaders.unlit(p.sampling(main), blended, family == Family.SPRITE)
+			code = Shaders.unlit(p.on_mesh(main, main), blended, family == Family.SPRITE)
 			_main(mat, p, main)
 			mat.set_shader_parameter(&"cutout", name == "Unlit/Transparent Cutout")
 			mat.set_shader_parameter(&"cutoff", p.number("_Cutoff", 0.5))
 		Family.LAMBERT:
 			var blended := int(state.blend) != Blend.OPAQUE
-			code = Shaders.lambert(p.sampling(main), blended)
+			code = Shaders.lambert(p.on_mesh(main, main), blended)
 			state.lit = true
 			_main(mat, p, main)
 			if p.has("_SpecColor"):
@@ -379,11 +421,11 @@ static func _standard(mat: ShaderMaterial, p: Props, main: String) -> String:
 	var metal_map := p.first(["_MetallicGlossMap", "_MetalTex"])
 	var normal_map := p.first(["_BumpMap", "_NormalTex", "_NormalMap"])
 	var slots := {
-		"main": p.sampling(main),
-		"metallic": p.sampling(metal_map, true) if not metal_map.is_empty() else {"srgb": false},
-		"normal": p.sampling(normal_map, true) if not normal_map.is_empty() else {"srgb": false, "default": "normal"},
-		"occlusion": p.sampling("_OcclusionMap", true) if p.has("_OcclusionMap") else {"srgb": false},
-		"emission": p.sampling("_EmissionMap") if p.has("_EmissionMap") else {},
+		"main": p.on_mesh(main, main),
+		"metallic": p.on_mesh(metal_map, main, true) if not metal_map.is_empty() else {"srgb": false},
+		"normal": p.on_mesh(normal_map, main, true) if not normal_map.is_empty() else {"srgb": false, "default": "normal"},
+		"occlusion": p.on_mesh("_OcclusionMap", main, true) if p.has("_OcclusionMap") else {"srgb": false},
+		"emission": p.on_mesh("_EmissionMap", main) if p.has("_EmissionMap") else {},
 	}
 	_main(mat, p, main)
 	mat.set_shader_parameter(&"metallic", p.number("_Metallic", 0.0))
@@ -403,9 +445,10 @@ static func _standard(mat: ShaderMaterial, p: Props, main: String) -> String:
 	var emits := p.keyword("_EMISSION") or not p.has("_EmissionMap")
 	mat.set_shader_parameter(&"emission_color", p.color("_EmissionColor", Color.BLACK) if emits else Color.BLACK)
 	mat.set_shader_parameter(&"emission_map", p.texture("_EmissionMap"))
-	mat.set_shader_parameter(&"mode", int(p.number("_Mode", 0.0)))
+	var mode := int(p.number("_Mode", 0.0))
+	mat.set_shader_parameter(&"mode", mode)
 	mat.set_shader_parameter(&"cutoff", p.number("_Cutoff", 0.5))
-	return Shaders.standard(slots)
+	return Shaders.standard(slots, mode)
 
 
 ## A shader without public source, read from what it declares: its main texture and colour, a glow
@@ -434,7 +477,7 @@ static func _guess(mat: ShaderMaterial, p: Props, main: String, state: Dictionar
 	if p.has("_LightDir") and not blended:
 		# The SDK's lit shaders and those modelled on them (BeatSaber P and Tach, Uber) light by a
 		# fixed `_LightDir`, as Lit Glow does.
-		var code := Shaders.lit_glow(p.sampling(main))
+		var code := Shaders.lit_glow(p.on_mesh(main, main))
 		_main(mat, p, main)
 		_fixed_light(mat, p)
 		if not p.has("_Ambient") and p.has("_AmbientLight"):
@@ -442,7 +485,7 @@ static func _guess(mat: ShaderMaterial, p: Props, main: String, state: Dictionar
 		mat.set_shader_parameter(&"glow", glow)
 		return code
 	if p.has("_Glossiness") or p.has("_Metallic") or p.has("_BumpMap"):
-		var code := Shaders.lambert(p.sampling(main), blended)
+		var code := Shaders.lambert(p.on_mesh(main, main), blended)
 		state.lit = true
 		_main(mat, p, main)
 		mat.set_shader_parameter(&"roughness", 1.0 - clampf(p.number("_Glossiness", 0.5), 0.0, 1.0))
@@ -450,7 +493,7 @@ static func _guess(mat: ShaderMaterial, p: Props, main: String, state: Dictionar
 		mat.set_shader_parameter(&"cutout", cutout)
 		mat.set_shader_parameter(&"cutoff", p.number(cutoff_name, 0.5))
 		return code
-	var code := Shaders.unlit(p.sampling(main), blended, false)
+	var code := Shaders.unlit(p.on_mesh(main, main), blended, false)
 	_main(mat, p, main)
 	var bright := p.first(BRIGHTNESS)
 	if not bright.is_empty():
@@ -563,6 +606,20 @@ static func parse_queue(tag: String) -> int:
 ## Whether a saber's material takes the saber colour, by CustomSabersLite 1.0.3's rule
 ## (CustomTrailUtils.cs 41-50): the shader declares _Color and either _CustomColors > 0, or, with no
 ## _CustomColors, _Glow > 0 or _Bloom > 0.
+## The family uniform standing for Unity property `unity` and how its value converts: [name, kind],
+## or [] (FAMILY_UNIFORMS).
+static func family_uniform(unity: StringName) -> Array:
+	return FAMILY_UNIFORMS.get(unity, [])
+
+
+## A Unity property's value as a family uniform of `kind` takes it.
+static func family_value(value: Variant, kind: String) -> Variant:
+	if kind == "direction" and value is Vector4:
+		var v: Vector4 = value
+		return Space.world_direction([v.x, v.y, v.z])
+	return value
+
+
 static func colorable(entry: Dictionary) -> bool:
 	var p := Props.new(entry, [], [])
 	if not p.has("_Color"):

@@ -19,11 +19,12 @@
 ##   while the hand travels on an arc; each swing winds up before and follows through after, and
 ##   lands a little early or late, so the note is met further off or nearer and anywhere along the
 ##   blade. The fist holds the blade as a wrist can (`hold_frame`): the blade on the thumb's side
-##   of the forearm, the fist rolled to where the elbow is. The body (`sample_head`) leans and
-##   shifts ahead of time for what the arm cannot reach from where it stands. A pass it still
-##   cannot reach in its plane (the same hand far left, then far right a moment later) is made
-##   from where the arm ends, through the target at its moment, in a plane turned about the cut:
-##   near the centre, not on it, and counted in `unreached_passes`.
+##   of the forearm, the fist rolled to where the elbow is. The body stands still in the middle
+##   (`sample_head`): nothing about it depends on the notes, so an avatar standing under any
+##   smooth head can hold these blades. A pass the arm cannot reach in its plane is planned again
+##   with the plane turned further (TILT_FREEDOM_FAR), and one it still cannot reach is made from
+##   where the arm ends, through the target at its moment, in a plane turned about the cut: near
+##   the centre, not on it, and counted in `unreached_passes`.
 ##
 ## Where a map turns, moves or carries its objects (game/autoplay_frames.gd), each pass is planned in
 ## the frame turned by its target's yaw, on the target's centre, depth and cut direction there, and the
@@ -52,6 +53,13 @@ const GROUP_SECONDS: float = 0.012
 ## A dot note or chain link this soon after the previous target continues along the path between
 ## them (sliders, bursts, chains); later dot notes alternate down and up.
 const FLOW_SECONDS: float = 0.2
+## A pass whose direction is its own (a chain link, a stacked note) this soon after the last one is
+## cut from where that one left the hand (`_humanise`).
+const CHAIN_SECONDS: float = 0.1
+## The fastest the fist rolls about its blade, radians a second, and the gap between two samples
+## past which it is placed afresh (`_roll_on`).
+const FIST_ROLL_SPEED: float = deg_to_rad(900.0)
+const FIST_ROLL_GAP: float = 0.1
 ## The blade meets an object on the hit plane at this fraction of the light rod's length when the
 ## hand is free to choose (at rest), and between CONTACT_MIN and CONTACT_MAX of it otherwise.
 const CONTACT: float = 0.6
@@ -109,8 +117,8 @@ const BLADE_ANGLE: float = deg_to_rad(20.0)
 const TIMING: float = 0.03
 const TIMING_GAP_SHARE: float = 0.25
 ## An arrow's cut is made up to this far off the arrow, towards the hand's shoulder (the cutter
-## allows rules.gd MAX_CUT_ANGLE_DEGREES), and up to TILT_FREEDOM_FAR once the body has had to
-## move for it; a turn costs as much as the plane's distance from where the hand is held, at
+## allows rules.gd MAX_CUT_ANGLE_DEGREES), and up to TILT_FREEDOM_FAR once the arm has not
+## reached it; a turn costs as much as the plane's distance from where the hand is held, at
 ## TILT_COST metres for the whole freedom.
 const TILT_FREEDOM: float = deg_to_rad(45.0)
 const TILT_FREEDOM_FAR: float = deg_to_rad(54.0)
@@ -155,8 +163,13 @@ const WRIST_MIN: float = deg_to_rad(24.0)
 const WRIST_MAX: float = deg_to_rad(66.0)
 const WRIST_EASE_MIN: float = deg_to_rad(31.0)
 const WRIST_EASE_MAX: float = deg_to_rad(50.0)
-## How much an untwisted forearm weighs in the fist's roll about the blade (`hold_frame`).
+## How much an untwisted forearm weighs in the fist's roll about the blade (`hold_frame`), the
+## twist from it past which autoplay's fist fades back to it, to all the way at half a turn, and
+## how far across the blade the elbow's side must stand (a sine) to count at all, and in full.
 const TWIST_PULL: float = 0.35
+const TWIST_EASY: float = deg_to_rad(100.0)
+const UNTWISTED_FROM: float = 0.15
+const UNTWISTED_FULL: float = 0.5
 ## The blade meets a target between these shares of its length, tilted this much at most.
 const HUMAN_CONTACT_MIN: float = 0.22
 const HUMAN_CONTACT_MAX: float = 0.95
@@ -170,23 +183,19 @@ const HOLD_WANDER: float = 0.05
 const HAND_AHEAD_MIN: float = 0.1
 const REACH_SHARE: float = 0.95
 const REACH_SHARE_SWING: float = 0.98
-## A body dips this share of what a low cut lacks.
-const DIP_SHARE: float = 0.6
-## The body is where the cuts around this moment ask, weighted over this long either side (the
-## standard deviation of a Gaussian), and stands in the middle when none asks.
-const BODY_SECONDS: float = 0.35
-const BODY_HOME_WEIGHT: float = 0.35
-## The body's plan is made again this often for cuts the arm did not reach.
-const BODY_ROUNDS: int = 4
-## The furthest a cut asks the body to the side, as a share of the eye height: a long side step.
-const BODY_SHIFT_MAX: float = 0.35
-## The deepest a cut asks the body to dip, as a share of the eye height.
-const BODY_DIP_MAX: float = 0.008
-## The head leans into a shift (radians a metre), sinks with it (metres a metre) and looks a
-## little down.
-const HEAD_ROLL: float = 0.25
-const HEAD_SINK: float = 0.08
+## Between cuts a swing's wind-up, follow-through and the eases between two swings would carry the
+## wrist well past the arm's reach (to nearly twice it on a fast map), which only a body lunging
+## after the hand could follow. Past REACH_EASE of the reach the wrist is drawn in, smoothly, so it
+## never goes past REACH_SHARE_SWING (`_within_reach`).
+const REACH_EASE: float = 0.9
+## The passes are planned this many times: again for the passes the arm did not reach.
+const PLAN_ROUNDS: int = 2
+## The still body looks a little down and sways STAND_SWAY metres to either side and back over
+## STAND_SWAY_PERIOD seconds, turning STAND_TURN radians a metre swayed (`stand_in_head`).
 const HEAD_PITCH: float = deg_to_rad(-6.0)
+const STAND_SWAY: float = 0.025
+const STAND_SWAY_PERIOD: float = 8.0
+const STAND_TURN: float = 1.0
 ## The joint a head nods about, from the eyes, as a share of the standing eye height (the eyes are
 ## about 9 cm ahead of and 11 cm above it on a 1.7 m body).
 const NOD_JOINT: Vector3 = Vector3(0.0, -0.0645, 0.0544)
@@ -232,10 +241,10 @@ class Path:
 	var flicks: PackedFloat32Array = PackedFloat32Array()
 	var drifts: PackedFloat32Array = PackedFloat32Array()
 	var settles: PackedFloat32Array = PackedFloat32Array()
-	## Per pass: how late the cut lands (seconds; negative early), what it asks of the body
-	## (metres to the side and down), and how far its objects spread along the swing.
+	## Per pass: how late the cut lands (seconds; negative early), 1 once the arm has not reached
+	## it, and how far its objects spread along the swing.
 	var lates: PackedFloat32Array = PackedFloat32Array()
-	var asks: PackedVector2Array = PackedVector2Array()
+	var far: PackedByteArray = PackedByteArray()
 	var spreads: PackedFloat32Array = PackedFloat32Array()
 	## Per pass: 1 for stacks, chain links and dot runs, whose direction is theirs to keep.
 	var straight: PackedByteArray = PackedByteArray()
@@ -256,11 +265,6 @@ var window_end: float = 0.0
 var out_head: Transform3D = Transform3D.IDENTITY
 ## Whether a body plays (HUMAN style).
 var human: bool = false
-## The eyes of the body whose hands `sample` last posed, in the game's space (through `play_frame`),
-## and the process frame it did so in: avatar/avatar.gd stands the preview's avatar under this head,
-## since the blades it holds were planned for this body and no other.
-static var body_head: Transform3D = Transform3D.IDENTITY
-static var body_frame: int = -1
 ## HUMAN: passes made out of their plane, from where the arm ends, because no body reached
 ## their plane in time.
 var unreached_passes: int = 0
@@ -283,12 +287,6 @@ var _velocity: Vector2 = Vector2.ZERO
 var _straight: bool = true
 var _eye_height: float = 1.7
 var _njs: float = 10.0
-## HUMAN: where the cuts ask the body to be, in time order: seconds, metres to the side and down.
-var _body_times: PackedFloat64Array = PackedFloat64Array()
-var _body_shift: PackedFloat32Array = PackedFloat32Array()
-var _body_dip: PackedFloat32Array = PackedFloat32Array()
-var _body_x: float = 0.0
-var _body_y: float = 0.0
 # HUMAN: the grip and the blade's direction `_swing` and `_blend` leave.
 var _grip: Vector3 = Vector3.ZERO
 var _blade: Vector3 = Vector3.FORWARD
@@ -297,6 +295,9 @@ var _blade_b: Vector3 = Vector3.FORWARD
 var _frame: Basis = Basis.IDENTITY
 ## Per hand: the wrist in the blade's frame, metres.
 var _wrist_in_blade: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+# HUMAN, per hand: the fist's up and the song time the last shown `sample` gave them (`_roll_on`).
+var _roll_up: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _roll_time: PackedFloat64Array = PackedFloat64Array([-INF, -INF])
 
 
 ## With `beatmap`, a map that moves the player is planned in the play frame's space, ridden under
@@ -340,9 +341,8 @@ func setup(spawner: Spawner, eye_height: float, one_saber: bool, beatmap: Beatma
 			_wrist_in_blade[hand] = Basis(Vector3.RIGHT, BLADE_ANGLE) * wrist
 		for hand in 2:
 			_time_passes(_paths[hand], hand)
-		for round in BODY_ROUNDS:
-			_plan_body()
-			var last := round == BODY_ROUNDS - 1
+		for round in PLAN_ROUNDS:
+			var last := round == PLAN_ROUNDS - 1
 			if _humanise(_paths[0], 0, last) + _humanise(_paths[1], 1, last) == 0:
 				break
 
@@ -358,6 +358,13 @@ func rides() -> bool:
 	return _frames.rides
 
 
+## Where the body HUMAN's blades are planned around faces at song time `t`, radians about the up
+## of `sample`'s space (`sample_head` is the stand-in turned by it), or NAN where no body is
+## planned for (EXACT) or the map turns nothing, and the stand-in faces down the lanes.
+func body_yaw(t: float) -> float:
+	return _frames.body_turn(t) if human and _frames.turns else NAN
+
+
 ## Whether `hand` cuts object `id`; when it does, `window_start` and `window_end` bound the
 ## straight pass that cuts it.
 func window(id: int, hand: int) -> bool:
@@ -371,19 +378,19 @@ func window(id: int, hand: int) -> bool:
 
 
 ## Poses `hand`'s blade for song time `t`: fills `out_pose`, `out_base`, `out_tip` and
-## `out_velocity` (the tip's).
-func sample(hand: int, t: float) -> void:
+## `out_velocity` (the tip's). Nothing is kept from one call to the next, so the cutter may sample
+## any time, but for `shown`: the pose a frame shows (game.gd's own placing, once a frame), whose
+## fist rolls on from the last shown one (`_roll_on`). Only the fist's roll differs between the
+## two, and nothing cut depends on it.
+func sample(hand: int, t: float, shown: bool = false) -> void:
 	var path := _paths[hand]
 	if human:
 		_pose_human(path, hand, t - VELOCITY_STEP)
 		var earlier_tip := out_tip
 		_pose_human(path, hand, t)
 		out_velocity = (out_tip - earlier_tip) / VELOCITY_STEP
-		var pose := out_pose
-		sample_head(t)
-		out_pose = pose
-		body_head = _frames.play_frame(t) * out_head
-		body_frame = Engine.get_process_frames()
+		if shown:
+			out_pose.basis = _roll_on(hand, t, out_pose.basis)
 	else:
 		_locate(path, t)
 		if _straight:
@@ -402,6 +409,24 @@ func sample(hand: int, t: float) -> void:
 		out_base = frame * out_base
 		out_tip = frame * out_tip
 		out_velocity = frame.basis * out_velocity
+
+
+## `frame` turned about its blade from the fist's last roll towards its own by at most
+## FIST_ROLL_SPEED: `hold_frame` turns the fist half over in one frame where the blade passes the
+## forearm's line, and nothing cut depends on the roll, only the avatar's wrist and elbow, which
+## a player's never flip. A seek or a pause past FIST_ROLL_GAP takes the roll as it is.
+func _roll_on(hand: int, t: float, frame: Basis) -> Basis:
+	var blade := -frame.z
+	var up := frame.y
+	var dt := t - _roll_time[hand]
+	var last := _roll_up[hand] - blade * _roll_up[hand].dot(blade)
+	if dt >= 0.0 and dt < FIST_ROLL_GAP and last.length() > 0.2:
+		last = last.normalized()
+		var turn := FIST_ROLL_SPEED * dt
+		up = last.rotated(blade, clampf(last.signed_angle_to(up, blade), -turn, turn))
+	_roll_up[hand] = up
+	_roll_time[hand] = t
+	return Basis(up.cross(-blade), up, -blade)
 
 
 func _build(path: Path, hand: int, ids: Array[int], spawner: Spawner) -> void:
@@ -644,59 +669,29 @@ static func _turn(from: Vector2, to: Vector2, x: float) -> Vector2:
 # --- HUMAN style --------------------------------------------------------------------------------
 
 ## The eyes of the body that plays at song time `t`, in `out_head` (the play frame's space, as
-## `sample`'s results): over its feet in the middle until cuts ask it to the side or down, and
-## where a map turns its objects, turned to face both hands' passes. EXACT style stands still.
+## `sample`'s results): `stand_in_head`, and where a map turns its objects, turned to face both
+## hands' passes.
 func sample_head(t: float) -> void:
-	_body_at(t)
-	var gaze := Basis.from_euler(Vector3(HEAD_PITCH, 0.0, -_body_x * HEAD_ROLL))
-	# A head nods and tilts about its joint, not about its eyes: looking down lowers them.
-	out_head = Transform3D(gaze, Vector3(_body_x, _eye_height - _body_y - HEAD_SINK * absf(_body_x), 0.0)
-		+ (NOD_JOINT - gaze * NOD_JOINT) * _eye_height)
+	out_head = stand_in_head(_eye_height, t)
 	if _frames.turns:
-		out_head = Transform3D(Basis(Vector3.UP, _frames.body_yaw(t)), Vector3.ZERO) * out_head
+		out_head = Transform3D(Basis(Vector3.UP, _frames.body_turn(t)), Vector3.ZERO) * out_head
 
 
-## Where the body is at `t`, in `_body_x` (to the side) and `_body_y` (down): what the cuts around
-## that moment ask, weighted by how near in time they are.
-func _body_at(t: float) -> void:
-	var x := 0.0
-	var y := 0.0
-	var weight := BODY_HOME_WEIGHT
-	var i := _body_times.bsearch(t - 3.0 * BODY_SECONDS)
-	while i < _body_times.size() and _body_times[i] <= t + 3.0 * BODY_SECONDS:
-		var u := (_body_times[i] - t) / BODY_SECONDS
-		var w := exp(-0.5 * u * u)
-		x += _body_shift[i] * w
-		y += _body_dip[i] * w
-		weight += w
-		i += 1
-	_body_x = x / weight
-	_body_y = y / weight
+## The eyes of a body standing in the middle with eyes `eye_height` up, at time `t` (any clock):
+## looking a little down and swaying slowly (STAND_SWAY). The desktop preview's head (main.gd) and
+## the HUMAN style's own: nothing in it depends on the notes, so an avatar under it never goes
+## after a cut.
+static func stand_in_head(eye_height: float, t: float) -> Transform3D:
+	var sway := STAND_SWAY * sin(TAU * t / STAND_SWAY_PERIOD)
+	var gaze := Basis.from_euler(Vector3(HEAD_PITCH, -sway * STAND_TURN, 0.0))
+	# A head nods about its joint, not about its eyes: looking down lowers them.
+	return Transform3D(gaze, Vector3(sway, eye_height, 0.0) + (NOD_JOINT - gaze * NOD_JOINT) * eye_height)
 
 
-## `hand`'s shoulder joint on the body as it is at `t`.
-func _shoulder(hand: int, t: float) -> Vector3:
-	_body_at(t)
+## `hand`'s shoulder joint on the still body.
+func _shoulder(hand: int) -> Vector3:
 	var side := 1.0 if hand == 1 else -1.0
-	return Vector3(_body_x + side * SHOULDER_SIDE * _eye_height,
-		SHOULDER_HEIGHT * _eye_height - _body_y - HEAD_SINK * absf(_body_x), SHOULDER_BEHIND * _eye_height)
-
-
-## Orders both hands' asks by time for `_body_at`.
-func _plan_body() -> void:
-	var order: Array[Vector3] = []
-	for path in _paths:
-		for i in path.times.size():
-			if path.asks[i] != Vector2.ZERO:
-				order.append(Vector3(path.times[i], path.asks[i].x, path.asks[i].y))
-	order.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x < b.x)
-	_body_times.resize(order.size())
-	_body_shift.resize(order.size())
-	_body_dip.resize(order.size())
-	for i in order.size():
-		_body_times[i] = order[i].x
-		_body_shift[i] = order[i].y
-		_body_dip[i] = order[i].z
+	return Vector3(side * SHOULDER_SIDE * _eye_height, SHOULDER_HEIGHT * _eye_height, SHOULDER_BEHIND * _eye_height)
 
 
 ## Moves each cut of `path` a little early or late (`lates`), keeping the passes in order, and
@@ -716,7 +711,7 @@ func _time_passes(path: Path, hand: int) -> void:
 	for i in count:
 		path.times[i] += path.lates[i]
 	for list: Variant in [path.grips, path.along, path.ahead, path.arms, path.swings, path.rates, path.wrists,
-			path.flicks, path.drifts, path.settles, path.radii, path.asks]:
+			path.flicks, path.drifts, path.settles, path.radii, path.far]:
 		list.resize(count)
 	for i in count:
 		var gap := INF
@@ -725,11 +720,11 @@ func _time_passes(path: Path, hand: int) -> void:
 		if i + 1 < count:
 			gap = minf(gap, path.times[i + 1] - path.times[i])
 		path.settles[i] = clampf(SWING_GAP_SHARE * gap, SETTLE_MIN, SWING_SECONDS)
-		path.asks[i] = Vector2.ZERO
+		path.far[i] = 0
 
 
-## Turns `path`'s passes into a person's swings (see the header) from the body as planned. A pass
-## the arm cannot reach asks the body its way; returns how many asked.
+## Turns `path`'s passes into a person's swings (see the header) from the still body. Marks the
+## passes the arm cannot reach (`far`); returns how many it could not.
 func _humanise(path: Path, hand: int, last_round: bool) -> int:
 	var side := 1.0 if hand == 1 else -1.0
 	var e := _eye_height
@@ -751,16 +746,20 @@ func _humanise(path: Path, hand: int, last_round: bool) -> int:
 			gap = minf(gap, path.times[i + 1] - t)
 		# Quick runs keep the hand where it is: no wandering between their passes.
 		var loose := clampf((gap - 0.1) / 0.3, 0.0, 1.0)
-		var shoulder := _shoulder(hand, t)
+		var shoulder := _shoulder(hand)
 		var hold := shoulder + Vector3(READY.x * side, READY.y, READY.z) * e
 		hold += Vector3(_chance(hand, i, 2) - 0.5, _chance(hand, i, 3) - 0.5, _chance(hand, i, 4) - 0.5) * (2.0 * HOLD_WANDER * loose)
 		if not straight:
-			var freedom := TILT_FREEDOM if path.asks[i] == Vector2.ZERO else TILT_FREEDOM_FAR
+			var freedom := TILT_FREEDOM if path.far[i] == 0 else TILT_FREEDOM_FAR
 			d = _turned(d, centre, Vector2(hold.x, hold.y), freedom * (2.0 if path.free[i] == 1 else 1.0))
 		var along := Vector3(d.x, d.y, 0.0)
 		# The blade leads the forearm in a cut upwards or inwards and trails it otherwise, so the
 		# thumb's side of the fist, where the blade is, stays up or in.
 		var lead := 1.0 if along.dot(Vector3(-0.5 * side, 1.0, 0.0)) > 0.0 else -1.0
+		# A chain link or a stacked note right after the last pass is cut from where that pass left
+		# the hand (below): placed afresh for its own sake, the hand would jump 30 cm between two
+		# passes a few milliseconds apart.
+		var chained := straight and i > 0 and t - path.times[i - 1] < CHAIN_SECONDS
 		var nearest := _grip_in_plane(hold, target, along, reach_min, reach_max, lerpf(1.0 - 0.2 * loose, 1.0 + 0.25 * loose, _chance(hand, i, 5)))
 		var length := nearest.distance_to(target)
 		var grip := nearest
@@ -777,7 +776,7 @@ func _humanise(path: Path, hand: int, last_round: bool) -> int:
 			arm_angle = atan2(forearm.dot(along), -forearm.z)
 			blade_angle = atan2((target - grip).dot(along), grip.z - target.z)
 			var bend := lead * (blade_angle - arm_angle)
-			if bend < least or bend > WRIST_EASE_MAX:
+			if not chained and (bend < least or bend > WRIST_EASE_MAX):
 				var want := lead * (least if bend < least else WRIST_EASE_MAX)
 				var low := -HUMAN_TILT_MAX
 				var high := HUMAN_TILT_MAX
@@ -792,7 +791,7 @@ func _humanise(path: Path, hand: int, last_round: bool) -> int:
 						low = blade_angle
 					else:
 						high = blade_angle
-			_frame = hold((target - grip).normalized(), shoulder, grip, side, e)
+			_frame = hold((target - grip).normalized(), shoulder, grip, side, e, 1.0, TWIST_EASY)
 			if _wrist(hand, grip).distance_to(shoulder) <= arm * REACH_SHARE:
 				break
 		var wrist := blade_angle - arm_angle
@@ -803,17 +802,28 @@ func _humanise(path: Path, hand: int, last_round: bool) -> int:
 		wrist = lead * minf(absf(wrist), WRIST_MAX)
 		arm_angle = blade_angle - wrist
 		var ahead := Vector3(0.0, 0.0, -1.0)
-		_frame = hold((target - grip).normalized(), shoulder, grip, side, e)
+		if chained:
+			# The plane through the cut turns to hold the last pass's hand, as for a pass out of
+			# reach: the blade meets the link a little off its centre line instead of the hand
+			# leaping onto that line between two links.
+			var to_link := target - path.grips[i - 1]
+			var across_link := to_link - along * to_link.dot(along)
+			if across_link.length() > 0.05:
+				ahead = across_link.normalized()
+			grip = target - to_link.normalized() * clampf(to_link.length(), reach_min, reach_max)
+			blade_angle = atan2((target - grip).dot(along), (target - grip).dot(ahead))
+			forearm = forearm_to(shoulder, grip, side, e)
+			arm_angle = blade_angle - lead * clampf(lead * (blade_angle - atan2(forearm.dot(along), forearm.dot(ahead))), WRIST_MIN, WRIST_MAX)
+			wrist = blade_angle - arm_angle
+		_frame = hold((target - grip).normalized(), shoulder, grip, side, e, 1.0, TWIST_EASY)
 		var from_shoulder := _wrist(hand, grip) - shoulder
 		var distance := from_shoulder.length()
 		if distance > arm * REACH_SHARE:
 			asked += 1
+			path.far[i] = 1
 			var over := from_shoulder * (1.0 - arm * REACH_SHARE / distance)
-			var pull := (1.0 + 0.02 / over.length()) * (1.0 + BODY_HOME_WEIGHT)
-			path.asks[i].x = clampf(path.asks[i].x + over.x * pull, -BODY_SHIFT_MAX * e, BODY_SHIFT_MAX * e)
-			path.asks[i].y = clampf(path.asks[i].y + maxf(-over.y, 0.0) * pull * DIP_SHARE, 0.0, BODY_DIP_MAX * e)
 			if last_round and distance > arm * REACH_SHARE_SWING:
-				# No body gets there in time: the hand stays where the arm ends and the blade
+				# The arm does not get there: the hand stays where the arm ends and the blade
 				# goes through the target from there, its plane turned about the cut.
 				unreached_passes += 1
 				grip -= over
@@ -853,7 +863,7 @@ func _humanise(path: Path, hand: int, last_round: bool) -> int:
 				var far := 0.0
 				for end: float in [-3.0, 3.0]:
 					_swing(path, i, t + end * settle)
-					far = maxf(far, _grip.distance_to(_shoulder(hand, t + end * settle)))
+					far = maxf(far, _grip.distance_to(_shoulder(hand)))
 				if far <= grip.distance_to(shoulder) + maxf(arm * REACH_SHARE_SWING - distance, 0.0):
 					break
 				path.swings[i] *= 0.6
@@ -938,24 +948,43 @@ static func forearm_to(shoulder: Vector3, grip: Vector3, side: float, eye_height
 ## the forearm, the frame's up) and where the forearm is not twisted (the thumb's side away from
 ## the elbow), the second weighing TWIST_PULL against the sine of the blade's angle from the
 ## forearm, so it decides alone where the blade runs along the forearm and its side is undefined.
-static func hold_frame(blade: Vector3, forearm: Vector3, side: float, bend: Vector3 = Vector3.ZERO) -> Basis:
-	var up := blade * forearm.dot(blade) - forearm
+## With `ease` below PI (autoplay passes TWIST_EASY) two more rules keep the roll continuous.
+## Where the elbow's side runs along the blade the untwisted roll is undefined and swings fast, so
+## the first decides alone. Where the first asks the fist more than `ease` from the second, its
+## roll fades back to the untwisted one, all the way at half a turn: there the two pulls cancel,
+## and their sum turns the fist half over within a degree of arm motion.
+static func hold_frame(blade: Vector3, forearm: Vector3, side: float, bend: Vector3 = Vector3.ZERO, ease: float = PI) -> Basis:
+	blade = blade.normalized()
 	var untwisted := -bend if bend != Vector3.ZERO else Vector3(-0.35 * side, 1.0, 0.0)
 	untwisted -= blade * untwisted.dot(blade)
-	if untwisted.length() > 1e-3:
-		up += untwisted.normalized() * TWIST_PULL
-	if up.length() < 1e-4:
-		up = Vector3.UP - blade * blade.y
-	up = up.normalized()
+	var defined := untwisted.length()
+	if defined < 1e-3:
+		untwisted = Vector3.UP - blade * blade.y
+		if untwisted.length() < 1e-3:
+			untwisted = Vector3.BACK - blade * blade.z
+	untwisted = untwisted.normalized()
+	var thumb := blade * forearm.dot(blade) - forearm
+	var pull := thumb.length()
+	var up := untwisted
+	if pull > 1e-5:
+		var twist := untwisted.signed_angle_to(thumb, blade)
+		var roll := atan2(pull * sin(twist), pull * cos(twist) + TWIST_PULL)
+		if ease < PI:
+			roll *= 1.0 - smoothstep(ease, PI, absf(twist))
+		up = untwisted.rotated(blade, roll)
+		var trust := smoothstep(UNTWISTED_FROM, UNTWISTED_FULL, defined)
+		if ease < PI and trust < 1.0:
+			var along := thumb / pull
+			up = along.rotated(blade, along.signed_angle_to(up, blade) * trust)
 	return Basis(up.cross(-blade), up, -blade)
 
 
 ## `hold_frame` for the fist of the arm from `shoulder` that holds `grip` with its blade along
 ## `blade`, for a body facing -Z with eyes `eye_height` high and arms `arms` times as long as
-## the preview's. The forearm ends at the wrist, which the fist's own roll moves about the grip,
-## so the frame is found twice.
-static func hold(blade: Vector3, shoulder: Vector3, grip: Vector3, side: float, eye_height: float, arms: float = 1.0) -> Basis:
-	var frame := hold_frame(blade, forearm_to(shoulder, grip, side, eye_height), side, elbow_bend(shoulder, grip, side))
+## the preview's, and `ease` as `hold_frame` takes it. The forearm ends at the wrist, which the
+## fist's own roll moves about the grip, so the frame is found twice.
+static func hold(blade: Vector3, shoulder: Vector3, grip: Vector3, side: float, eye_height: float, arms: float = 1.0, ease: float = PI) -> Basis:
+	var frame := hold_frame(blade, forearm_to(shoulder, grip, side, eye_height), side, elbow_bend(shoulder, grip, side), ease)
 	var in_blade := Basis(Vector3.RIGHT, BLADE_ANGLE) * Vector3(WRIST_IN_GRIP.x * side, WRIST_IN_GRIP.y, WRIST_IN_GRIP.z) * eye_height
 	for round in 2:
 		var wrist := grip + frame * in_blade
@@ -968,7 +997,7 @@ static func hold(blade: Vector3, shoulder: Vector3, grip: Vector3, side: float, 
 		if distance < upper + fore:
 			var reach := clampf((upper * upper - fore * fore + distance * distance) / (2.0 * distance), -upper, upper)
 			forearm = (wrist - (shoulder + axis * reach + bend * sqrt(maxf(upper * upper - reach * reach, 0.0)))).normalized()
-		frame = hold_frame(blade, forearm, side, bend)
+		frame = hold_frame(blade, forearm, side, bend, ease)
 	return frame
 
 
@@ -1013,7 +1042,7 @@ func _swing(path: Path, i: int, t: float) -> void:
 ## The hand held ready beside the body at `t`, blade forward and up, in `_grip` and `_blade`.
 func _ready_pose(hand: int, t: float) -> void:
 	var side := 1.0 if hand == 1 else -1.0
-	_grip = _shoulder(hand, t) + Vector3(READY.x * side, READY.y, READY.z) * _eye_height
+	_grip = _shoulder(hand) + Vector3(READY.x * side, READY.y, READY.z) * _eye_height
 	_blade = Vector3(-0.12 * side, 0.55, -0.83).normalized()
 
 
@@ -1052,10 +1081,27 @@ func _pose_human(path: Path, hand: int, t: float) -> void:
 		else:
 			_ready_pose(hand, t)
 	var side := 1.0 if hand == 1 else -1.0
-	_frame = hold(_blade, _shoulder(hand, t), _grip, side, _eye_height)
+	var shoulder := _shoulder(hand)
+	_frame = hold(_blade, shoulder, _grip, side, _eye_height, 1.0, TWIST_EASY)
+	if _within_reach(hand, shoulder):
+		_frame = hold(_blade, shoulder, _grip, side, _eye_height, 1.0, TWIST_EASY)
 	out_pose = Transform3D(_frame, _grip)
 	out_base = _grip + _blade * Blade.START
 	out_tip = _grip + _blade * (Blade.START + Blade.LENGTH)
+
+
+## Draws `_grip` in towards `shoulder` along the arm when its wrist (in `_frame`) is past
+## REACH_EASE of the arm's reach, so it stays within REACH_SHARE_SWING; returns whether it moved.
+func _within_reach(hand: int, shoulder: Vector3) -> bool:
+	var from := _wrist(hand, _grip) - shoulder
+	var distance := from.length()
+	var arm := ARM_REACH * _eye_height
+	var ease := REACH_EASE * arm
+	if distance <= ease:
+		return false
+	var room := (REACH_SHARE_SWING - REACH_EASE) * arm
+	_grip -= from * ((distance - ease - room * tanh((distance - ease) / room)) / distance)
+	return true
 
 
 func _keep() -> void:

@@ -10,7 +10,7 @@ const Beatmap = preload("res://maps/beatmap.gd")
 ## The part of Kenbu's world a name stands for.
 enum Category { NONE, EVERYTHING, SKY, MOON, FLOOR, PLATFORM, SPECTRUM, MOTES, SHAPES, DECOR, RIG }
 ## The Kenbu-made stand-in drawn for an object a map places or copies.
-enum Kind { NONE, BEAM, TUBE, RING, PAIR, CRYSTAL, SLAB, ARCH, RIDGE }
+enum Kind { NONE, BEAM, TUBE, RING, PAIR, CRYSTAL, SLAB, ARCH, RIDGE, SKYLINE }
 
 const ALL: int = -1
 
@@ -48,7 +48,7 @@ const NAMES: Dictionary = {
 	"SidePSR": [Category.MOTES, Kind.NONE, -1],
 	"Rain": [Category.MOTES, Kind.NONE, -1],
 	"FrontMountains": [Category.SHAPES, Kind.RIDGE, -1],
-	"BackMountains": [Category.SHAPES, Kind.RIDGE, -1],
+	"BackMountains": [Category.SHAPES, Kind.SKYLINE, -1],
 	"NearBuildingLeft": [Category.SHAPES, Kind.CRYSTAL, -1],
 	"NearBuildingRight": [Category.SHAPES, Kind.CRYSTAL, -1],
 	"BackColumns": [Category.SHAPES, Kind.CRYSTAL, -1],

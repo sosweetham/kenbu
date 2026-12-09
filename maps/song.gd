@@ -2,6 +2,7 @@
 extends RefCounted
 
 const Difficulty = preload("res://maps/difficulty.gd")
+const Cinema = preload("res://maps/cinema.gd")
 
 var folder: String = ""
 ## BeatSaver key from the folder name ("1185 (Hikaru Nara - Comrade)" -> "1185"), or "".
@@ -31,6 +32,11 @@ var contributors: Array[Dictionary] = []
 ## Characteristic name -> {"label": String, "icon_path": String} for the sets that carry their own
 ## (`_characteristicLabel` / `_characteristicIconImageFilename`, v4 `characteristicData`).
 var characteristic_info: Dictionary = {}
+## The map's video (its `cinema-video.json`), or null when it has none.
+var cinema: Cinema = null
+## Vivify's bundle checksums from the info's custom data (`_assetBundle`, v4 `assetBundle`): key
+## ("windows2019") -> CRC-32.
+var asset_bundles: Dictionary = {}
 
 
 func characteristics() -> PackedStringArray:

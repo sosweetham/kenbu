@@ -15,6 +15,7 @@ extends SceneTree
 
 const Loader = preload("res://content/loader.gd")
 const Materials = preload("res://content/materials.gd")
+const Shaders = preload("res://content/shaders.gd")
 const Translated = preload("res://content/translated/translated.gd")
 
 ## BeatMods ids: Unlit Glow and Particles/Additive (3947), Lit Glow and Fire Trail (4093), Uber with
@@ -112,6 +113,7 @@ func _run() -> void:
 	_check_complete()
 	_check_synthetic()
 	_check_order()
+	_check_lighting()
 	_check_models()
 	Loader.remove_tree(_work)
 	print("shaders_test: %d checks, %d failures" % [_checks, _failures])
@@ -159,6 +161,9 @@ func _check_headers() -> void:
 	var depth_only := Translated.header_for(_state(1, 0, {"color_mask": 0}))
 	_expect(depth_only.blended and depth_only.defines.has("#define KENBU_ALPHA(c) 0.0") and depth_only.modes.has("depth_draw_always"),
 		"ColorMask 0 draws depth only: %s %s" % [depth_only.modes, depth_only.defines])
+	var alpha_only := Translated.header_for(_state(1, 0, {"color_mask": 1}))
+	_expect(alpha_only.defines.has("#define KENBU_ALPHA(c) 0.0") and alpha_only.modes.has("depth_draw_always"),
+		"ColorMask A writes no colour, only depth: %s %s" % [alpha_only.modes, alpha_only.defines])
 	var mask_only := Translated.header_for(_state(1, 0, {"color_mask": 0, "zwrite": 0}))
 	_expect(mask_only.modes.has("depth_draw_opaque") and not mask_only.modes.has("depth_draw_always"),
 		"ColorMask 0 with ZWrite Off (a stencil mask) writes no depth: %s" % [mask_only.modes])
@@ -331,6 +336,59 @@ func _check_order() -> void:
 	_expect(int(by_queue[3005]) == 5, "an opaque material keeps queue - 3000: %s" % [by_queue])
 
 
+## A depth prepass folded into Godot's alpha prepass, the ForwardAdd pass kept apart from the chain
+## (game/vivify/scene.gd chains copies of it per light), a colourless pass as depth only, Unity's grey
+## default texture, and map properties reaching Kenbu's own family uniforms.
+func _check_lighting() -> void:
+	var alpha_only := Translated.header_for(_state(1, 0, {"color_mask": 1}))
+	_expect(bool(alpha_only.depth_only) and alpha_only.defines.has("#define KENBU_ALPHA(c) 0.0"),
+		"ColorMask A (a depth and alpha prepass) draws depth only: %s" % [alpha_only.defines])
+	var grey: Texture2D = Translated._default_texture("", "sampler2D")
+	_expect(grey != null and absf(grey.get_image().get_pixel(0, 0).r - 0.5) < 0.01, "an empty default name is Unity's grey")
+	var cube := Translated._default_texture("", "samplerCube") as Cubemap
+	_expect(cube != null and cube.get_layers() == 6, "a cube property with no default is a grey cubemap")
+	_expect(Translated._default_texture("white", "sampler2D") == null, "white is left to the hint")
+	_expect(Materials.family_uniform(&"_LightDir") == [&"light_dir", "direction"], "a map's _LightDir reaches Lit Glow's light_dir")
+	_expect(Materials.family_value(Vector4(1.0, 2.0, 3.0, 0.0), "direction") == Vector3(1.0, 2.0, -3.0),
+		"a Unity world direction is turned into Kenbu's world")
+
+	var dir := _work.path_join("lighting")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("shaders"))
+	for f: String in ["cc_0", "cc_1", "cc_2"]:
+		var file := FileAccess.open(dir.path_join("shaders/%s.gdshader" % f), FileAccess.WRITE)
+		file.store_string(TEMPLATE)
+		file.close()
+	var prepass := _state(1, 0, {"color_mask": 1})
+	var blend := _state(5, 10, {"zwrite": 0, "color_mask": 14})
+	var add := _state(1, 1, {"zwrite": 0})
+	var index := {
+		"format": Translated.FORMAT,
+		"translator": "kenbu-shader test",
+		"materials": {"21": {"name": "grass", "shader": "Test/Lit", "shader_id": "7", "translation": "cc", "states": [prepass, blend, add]}},
+		"translations": {"cc": {"shader": "Test/Lit", "keywords": [], "queue": "Transparent", "warnings": [], "passes": [
+			{"file": "shaders/cc_0.gdshader", "light_mode": "FORWARDBASE", "state": prepass, "uniforms": [], "unsupported": []},
+			{"file": "shaders/cc_1.gdshader", "light_mode": "FORWARDBASE", "state": blend, "uniforms": [], "unsupported": []},
+			{"file": "shaders/cc_2.gdshader", "light_mode": "FORWARDADD", "light": "POINT", "state": add, "uniforms": [], "unsupported": []}]}},
+		"shaders": {"7": {"name": "Test/Lit", "translations": ["cc"]}},
+	}
+	var out := FileAccess.open(dir.path_join("shaders.json"), FileAccess.WRITE)
+	out.store_string(JSON.stringify(index))
+	out.close()
+	var entry := {"name": "grass", "unity_id": "21", "render_queue": -1, "shader": {"name": "Test/Lit", "unity_id": "7", "properties": []},
+		"floats": {}, "colors": {}, "textures": {}}
+	Translated.attach([entry], dir)
+	var built := Translated.build(entry, [], [])
+	_expect(not built.is_empty(), "a material with a prepass and a light pass builds")
+	if built.is_empty():
+		return
+	var first: ShaderMaterial = built.material
+	_expect(first.next_pass == null and first.shader.code.contains("depth_prepass_alpha") and first.shader.code.contains("blend_mix"),
+		"a depth prepass becomes the blended pass's alpha prepass, the light pass is not chained: %s" % first.shader.code.substr(0, 160))
+	var light: ShaderMaterial = (built.get("light_passes", {}) as Dictionary).get("POINT")
+	_expect(light != null and light.shader.code.contains("blend_add"), "the point light pass is built apart, additive")
+	_expect(_compiles(first.shader.code).is_empty(), "the blended pass with its prepass compiles: %s" % [_compiles(first.shader.code)])
+
+
 func _compiles(code: String) -> PackedStringArray:
 	_catch.take()
 	var shader := Shader.new()
@@ -394,7 +452,14 @@ func _check_models() -> void:
 				_expect(e.is_empty(), "%s: %s (%s) compiles: %s" % [id, entry.get("name", ""), built.shader, e.slice(0, 3)])
 				compiled += 1
 				mat = mat.next_pass
+			for light: String in (built.get("light_passes", {}) as Dictionary):
+				var e := _compiles((built.light_passes[light] as ShaderMaterial).shader.code)
+				_expect(e.is_empty(), "%s: %s (%s) %s light pass compiles: %s" % [id, entry.get("name", ""), built.shader, light, e.slice(0, 3)])
+				compiled += 1
 			var game: Dictionary = model.materials[m]
+			var game_mat := game.get("material") as ShaderMaterial
+			_expect(game_mat == null or bool(game.get("transparent", false)) or not Shaders.alpha_pass(game_mat.shader.code),
+				"%s: opaque %s (%s) stays in Godot's opaque pass" % [id, entry.get("name", ""), game.get("shader", "")])
 			var ported := Materials.KNOWN.has(String(built.shader)) or Materials.ports.has(String(built.shader))
 			_expect(ported or bool(game.get("translated", false)),
 				"%s: %s without a hand port is translated, not guessed" % [id, built.shader])

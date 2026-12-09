@@ -24,6 +24,11 @@ const fn c(ty: &'static str, array: u32, expr: &'static str) -> Computed {
     Computed { ty, array, expr }
 }
 
+/// Unity's SV_IsFrontFace. Godot draws an instance whose model matrix mirrors (negative
+/// determinant) by culling the other side, so the faces it shows read FRONT_FACING false; Unity
+/// flips the winding instead and keeps VFACE true on them.
+pub const FRONT_FACE: &str = "FRONT_FACING != (determinant(mat3(MODEL_MATRIX)) < 0.0)";
+
 const OBJECT_TO_WORLD: &str = "KENBU_MIRROR_Z * MODEL_MATRIX * KENBU_MIRROR_X";
 const WORLD_TO_OBJECT: &str = "KENBU_MIRROR_X * inverse(MODEL_MATRIX) * KENBU_MIRROR_Z";
 const MATRIX_V: &str = "VIEW_MATRIX * KENBU_MIRROR_Z";
@@ -60,8 +65,15 @@ pub fn computed(name: &str) -> Option<Computed> {
             c("vec4", 0, "vec4(0.0, 0.0, 0.0, determinant(mat3(MODEL_MATRIX)) < 0.0 ? -1.0 : 1.0)")
         }
         "unity_LODFade" => c("vec4", 0, "vec4(1.0, 1.0, 0.0, 0.0)"),
+        SCREEN_SHADOW => c("float", 0, "kenbu_screen_shadow(INV_VIEW_MATRIX, VERTEX, NORMAL)"),
+        "_LightShadowData" => c("vec4", 0, "kenbu_shadow_data"),
+        "unity_ShadowFadeCenterAndType" => c("vec4", 0, "kenbu_shadow_fade"),
         "unity_RenderingLayer" => c("vec4", 0, "vec4(0.0)"),
-        "unity_StereoEyeIndex" => c("int", 0, "0"),
+        // Godot draws both eyes of a headset in one multiview pass, each view with its own matrices.
+        "unity_StereoEyeIndex" => c("int", 0, "int(VIEW_INDEX)"),
+        // Vivify's MultipassKeywordController sets the camera's Camera.MonoOrStereoscopicEye: Left 0,
+        // Right 1, Mono 2. Kenbu's desktop view is drawn as Godot's left (mono) view.
+        "_StereoActiveEye" => c("float", 0, "(VIEW_INDEX == VIEW_RIGHT ? 1.0 : 0.0)"),
         "unity_StereoMatrixVP" => c("mat4", 2, "mat4[2](MATRIX_VP_, MATRIX_VP_)"),
         "unity_StereoMatrixV" => c("mat4", 2, "mat4[2](MATRIX_V_, MATRIX_V_)"),
         "unity_StereoMatrixInvV" => c("mat4", 2, "mat4[2](MATRIX_INV_V_, MATRIX_INV_V_)"),
@@ -119,10 +131,107 @@ pub fn global_default(name: &str) -> Option<&'static str> {
         "unity_OcclusionMaskSelector" => "vec4(1.0, 0.0, 0.0, 0.0)",
         "unity_LightmapST" | "unity_DynamicLightmapST" => "vec4(1.0, 1.0, 0.0, 0.0)",
         "_LightPositionRange" => "vec4(0.0, 0.0, 0.0, 1.0)",
-        "_LightShadowData" => "vec4(1.0, 0.0, 0.0, 0.0)",
         _ => return None,
     })
 }
+
+/// Unity's screen-space shadow mask (`SHADOWS_SCREEN`), which a ForwardBase pass samples at its
+/// pixel for the main light's shadow (AutoLight.cginc SHADOW_ATTENUATION).
+pub const SCREEN_SHADOW_TEXTURE: &str = "_ShadowMapTexture";
+
+/// Unity's own global textures, which Kenbu provides once for both eyes (the lights' falloff, the
+/// shadow mask) or leaves at their default (the `unity_` probes and lightmaps): read the same in each.
+pub fn shared_by_eyes(name: &str) -> bool {
+    name.starts_with("unity_")
+        || matches!(name, "_LightTexture0" | "_LightTextureB0" | "_ShadowMapTexture" | "_CameraDepthNormalsTexture")
+}
+/// The built-in that stands for that sample: the shadow Kenbu works out at the pixel.
+pub const SCREEN_SHADOW: &str = "kenbu_ScreenShadow";
+/// The built-ins that read Kenbu's shadow globals (SHADOW_HELPERS).
+pub const SHADOW_BUILTINS: &[&str] = &[SCREEN_SHADOW, "_LightShadowData", "unity_ShadowFadeCenterAndType"];
+
+/// Kenbu's stand-in for Unity's main-light shadow, in a shader that reads it. The globals are
+/// project.godot's [shader_globals], set by game/vivify/shadow.gd from one depth picture taken from
+/// the light: `kenbu_shadow_view` takes Godot's world into the light camera's view, `kenbu_shadow_frame`
+/// is (on, soft, half the picture's width in metres, offset along the normal in metres) and
+/// `kenbu_shadow_depth` (near, far, depth bias in metres, 0); the bias grows with the surface's slant
+/// to the light by the texels the filter reads. `kenbu_shadow_data` and
+/// `kenbu_shadow_fade` are Unity's _LightShadowData and unity_ShadowFadeCenterAndType. A material
+/// receives only with `kenbu_shadow_receiver` set: Unity draws no shadow on transparent queues.
+/// The mask holds the collected shadow, lerp(_LightShadowData.x, 1, lit) (UnityDeferredLibrary
+/// Internal-ScreenSpaceShadows.shader), and is white outside the shadow distance.
+pub const SHADOW_HELPERS: &str = "global uniform sampler2D kenbu_shadow_map;
+global uniform mat4 kenbu_shadow_view;
+global uniform vec4 kenbu_shadow_frame;
+global uniform vec4 kenbu_shadow_depth;
+global uniform vec4 kenbu_shadow_data;
+global uniform vec4 kenbu_shadow_fade;
+uniform float kenbu_shadow_receiver = 0.0;
+
+float kenbu_shadow_tap(ivec2 p, ivec2 size, float depth) {
+	ivec2 q = clamp(p, ivec2(0), size - 1);
+	// Godot's depth is reversed: nearer the light is larger.
+	return texelFetch(kenbu_shadow_map, q, 0).r > depth ? 0.0 : 1.0;
+}
+
+float kenbu_screen_shadow(mat4 inv_view, vec3 view_position, vec3 view_normal) {
+	if (kenbu_shadow_receiver < 0.5 || kenbu_shadow_frame.x < 0.5) {
+		return 1.0;
+	}
+	vec3 world = (inv_view * vec4(view_position, 1.0)).xyz;
+	// Past shadowDistance (by the distance from the fade centre for StableFit, by view depth for
+	// CloseFit) the forward pass's own fade (UnityComputeForwardShadows) is whole and reads the mask as
+	// lit: skip the taps. The mask itself is not faded; the forward pass fades it once.
+	vec3 centre = vec3(kenbu_shadow_fade.x, kenbu_shadow_fade.y, -kenbu_shadow_fade.z);
+	float reach_out = kenbu_shadow_fade.w > 0.5 ? distance(world, centre) : -view_position.z;
+	float fade = clamp(reach_out * kenbu_shadow_data.z + kenbu_shadow_data.w, 0.0, 1.0);
+	if (fade >= 1.0) {
+		return 1.0;
+	}
+	vec3 normal = normalize(mat3(inv_view) * view_normal);
+	world += normal * kenbu_shadow_frame.w;
+	// Slope-scaled bias: a surface at a slant to the light changes depth across the texels read.
+	vec3 to_light = normalize(vec3(kenbu_shadow_view[0][2], kenbu_shadow_view[1][2], kenbu_shadow_view[2][2]));
+	float facing = clamp(abs(dot(normal, to_light)), 0.1, 1.0);
+	ivec2 size = textureSize(kenbu_shadow_map, 0);
+	float texel = 2.0 * kenbu_shadow_frame.z / float(size.x);
+	float reach = kenbu_shadow_frame.y > 0.5 ? 2.0 : 1.0;
+	float bias = kenbu_shadow_depth.z + texel * reach * sqrt(1.0 - facing * facing) / facing;
+	vec3 l = (kenbu_shadow_view * vec4(world, 1.0)).xyz;
+	vec2 ndc = l.xy / kenbu_shadow_frame.z;
+	float near = kenbu_shadow_depth.x;
+	float far = kenbu_shadow_depth.y;
+	float t = -l.z;
+	if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0 || t >= far) {
+		return 1.0;
+	}
+	float depth = (far - t + bias) / (far - near);
+	vec2 at = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * vec2(size) - 0.5;
+	ivec2 base = ivec2(floor(at));
+	vec2 f = at - vec2(base);
+	float lit = 0.0;
+	if (kenbu_shadow_frame.y > 0.5) {
+		// Soft: a 4 x 4 texel tent, as Unity's soft shadows filter (UnitySampleShadowmap_PCF3x3).
+		float total = 0.0;
+		for (int y = -1; y <= 2; y++) {
+			for (int x = -1; x <= 2; x++) {
+				float wx = x == -1 ? 1.0 - f.x : (x == 2 ? f.x : 1.0);
+				float wy = y == -1 ? 1.0 - f.y : (y == 2 ? f.y : 1.0);
+				lit += wx * wy * kenbu_shadow_tap(base + ivec2(x, y), size, depth);
+				total += wx * wy;
+			}
+		}
+		lit /= total;
+	} else {
+		float a = kenbu_shadow_tap(base, size, depth);
+		float b = kenbu_shadow_tap(base + ivec2(1, 0), size, depth);
+		float c = kenbu_shadow_tap(base + ivec2(0, 1), size, depth);
+		float d = kenbu_shadow_tap(base + ivec2(1, 1), size, depth);
+		lit = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+	}
+	return mix(kenbu_shadow_data.x, 1.0, lit);
+}
+";
 
 /// Helpers the computed built-ins and the wrappers use.
 pub const HELPERS: &str = "const mat4 KENBU_MIRROR_X = mat4(vec4(-1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
@@ -130,10 +239,15 @@ const mat4 KENBU_MIRROR_Z = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0
 // Godot's clip space to OpenGL's (Unity's camera projection): y up, z in [-1, 1] near to far.
 const mat4 KENBU_GL_FROM_GODOT = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, -1.0, 0.0, 0.0), vec4(0.0, 0.0, -2.0, 0.0), vec4(0.0, 0.0, 1.0, 1.0));
 
+// The eye's near and far planes. In a multiview pass Godot folds each eye's offset from the views'
+// shared camera into its projection (RenderSceneData view_projection), so the planes are measured
+// from the eye (inv_projection * (0, 0, 1, 0)), not from that camera; a single camera sits at 0.
 vec2 kenbu_near_far(mat4 inv_projection) {
 	vec4 n = inv_projection * vec4(0.0, 0.0, 1.0, 1.0);
 	vec4 f = inv_projection * vec4(0.0, 0.0, 0.0, 1.0);
-	return vec2(-n.z / n.w, -f.z / f.w);
+	vec4 e = inv_projection * vec4(0.0, 0.0, 1.0, 0.0);
+	float eye = abs(e.w) > 1.0e-20 ? e.z / e.w : 0.0;
+	return vec2(eye - n.z / n.w, eye - f.z / f.w);
 }
 
 vec4 kenbu_projection_params(mat4 inv_projection) {

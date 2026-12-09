@@ -1,9 +1,11 @@
-## Kenbu's world: a night of still dark ground under an eclipsed moon. Around the runway stand its
-## light groups (game/env/lights.gd): two fans of light behind the moon, the halo arcs around it,
-## blades of light standing left and right, the glow of the ground and the horizon, floating shards
-## and the aurora. Idle, they breathe slowly in Kenbu's palette; during a song they play the map's
-## light events (or Kenbu's own show when the map has none), pulse on the beat and move with the
-## music's spectrum. docs/ARCHITECTURE.md, "Environment".
+## Kenbu's world: a night of still dark ground under an eclipsed moon, looked down on from a stand
+## raised above it (a play's runway deck runs out from the stand: game/track.gd). Around the runway
+## stand its light groups (game/env/lights.gd): two fans of light behind the moon, the halo arcs
+## around it, blades of light standing left and right, the glow of the ground and the horizon,
+## floating shards and the aurora. Idle, they breathe slowly in Kenbu's palette; during a song they
+## play the map's light events (or Kenbu's own show when the map has none), pulse on the beat and
+## move with the music's spectrum. A BeatMods platform may stand in it (`set_platform`).
+## docs/ARCHITECTURE.md, "Environment" and "Platforms".
 extends Node3D
 
 const Beatmap = preload("res://maps/beatmap.gd")
@@ -19,6 +21,7 @@ const Shapes = preload("res://game/env/shapes.gd")
 const ChromaStage = preload("res://game/chroma/stage.gd")
 
 const SKY_SHADER: Shader = preload("res://game/env/sky.gdshader")
+const SKY_LANE_SHADER: Shader = preload("res://game/env/sky_lane.gdshader")
 const FLOOR_SHADER: Shader = preload("res://game/env/floor.gdshader")
 const MOON_SHADER: Shader = preload("res://game/env/moon.gdshader")
 const BEAM_SHADER: Shader = preload("res://game/env/beam.gdshader")
@@ -26,11 +29,59 @@ const SHARD_SHADER: Shader = preload("res://game/env/shard.gdshader")
 const MOTES_SHADER: Shader = preload("res://game/env/motes.gdshader")
 const HALO_SHADER: Shader = preload("res://game/env/halo.gdshader")
 const STRIP_SHADER: Shader = preload("res://game/env/strip.gdshader")
+const STAND_SHADER: Shader = preload("res://game/env/stand.gdshader")
 const LightIds = preload("res://game/env/light_ids.gd")
 const ChromaLights = preload("res://game/env/chroma_lights.gd")
+const CinemaScreen = preload("res://game/cinema/screen.gd")
 const LightBoxes = preload("res://game/env/light_boxes.gd")
+const ChromaMotion = preload("res://game/env/chroma_motion.gd")
+const Signals = preload("res://game/env/signals.gd")
 
 const GROUP: StringName = &"kenbu_world"
+## The player's place: the stand, the runway deck and game/track.gd's rails, which a Chroma map
+## (game/chroma/stage.gd) or a custom platform may hide.
+const PLATFORM_GROUP: StringName = &"kenbu_platform"
+## The parts of this world a custom platform's hide flags hide (content/platforms/platform.gd
+## HIDE_FLAGS), each standing in for the game's parts of the same role (CustomPlatforms'
+## EnvironmentHider): the stand for the player's place, the shards for its towers and back columns,
+## the fans for its back and double lasers, the standing blades for its rotating lasers, the ground
+## strips for its track lights, the halo for its big rings, an environment preset's small rings and
+## spectrum for its small rings and spectrograms. An environment preset's portal and its lip's lights
+## (its Portal part) stay, so the lanes never end in the dark. `hideHighway` hides the play's runway
+## (PLATFORM_GROUP but the stand) and `hideEQVisualizer` stills the music reaction too.
+const PLATFORM_HIDES: Dictionary = {
+	"hideDefaultPlatform": [&"Stand"],
+	"hideTowers": [&"ShardsLeft", &"ShardsRight"],
+	"hideBackColumns": [&"ShardsLeft", &"ShardsRight"],
+	"hideBackLasers": [&"Fans"],
+	"hideDoubleColorLasers": [&"Fans"],
+	"hideDoubleLasers": [&"Fans"],
+	"hideRotatingLasers": [&"BladesLeft", &"BladesRight"],
+	"hideTrackLights": [&"Strips"],
+	"hideBigRings": [&"Halo"],
+	"hideSmallRings": [&"SmallRings"],
+	"hideEQVisualizer": [&"Spectrum"],
+}
+
+## What a video screen hides while it stands (unless its config's `disableDefaultModifications`):
+## the moon, its halo and their flare stand far behind the default screen and are HDR bright, so the
+## screen's soft additive blend lets them through even where the picture is bright. An environment
+## preset names its own (game/env/presets/sidecar.gd `screen_hides`, its portal by default).
+const SCREEN_HIDES: Array[StringName] = [&"Moon", &"Halo"]
+## Eclipse's parts an environment preset stands in for, hidden while it stands unless it keeps them.
+const ECLIPSE_SCENERY: Array[StringName] = [
+	&"Moon", &"Fans", &"Halo", &"BladesLeft", &"BladesRight", &"Strips", &"ShardsLeft", &"ShardsRight", &"Motes",
+]
+const MOTION_TYPES: PackedInt32Array = [
+	Lights.TYPE_SPIN, Lights.TYPE_ZOOM, Lights.TYPE_SPEED_LEFT, Lights.TYPE_SPEED_RIGHT,
+]
+## Lasers a side an environment preset's motion keeps start angles for (ChromaMotion.MOST_LASERS).
+const PRESET_LASERS: PackedInt32Array = [ChromaMotion.MOST_LASERS, ChromaMotion.MOST_LASERS]
+## Parts only an environment preset has (`part`).
+const PRESET_ONLY_PARTS: Array[StringName] = [&"Aurora", &"Spectrum", &"SmallRings", &"Decor", &"Shell", &"Portal"]
+## A video screen standing this many metres short of a preset hall's far wall, or past it, takes
+## the wall away so the screen is not behind it (game/env/presets/gltf_preset.gd `hide_far_wall`).
+const FAR_WALL_GAP: float = 2.0
 
 const BACKGROUND := Color("#0b0e1a")
 const ZENITH := Color("#05060f")
@@ -45,8 +96,19 @@ const KEY_ENERGY: float = 0.8
 ## Inside xr/rig.gd's far plane (600 m).
 const DOME_RADIUS: float = 460.0
 const FLOOR_SIZE: float = 1000.0
+## The player stands on a raised stand with the ground this far below its top (y = 0, the player's
+## feet), so the world reads as played from a tower over open ground rather than standing on it; at
+## 3 m it read as a mat on the floor. A custom platform (content/platforms/) is laid with its y = 0
+## on the stand's top, as it was authored.
+const GROUND_DROP: float = 10.0
+## The stand: a block STAND_SIZE across around the player, reaching down to the ground, wide and deep
+## enough for the avatar shown beside the menu (avatar/showroom.gd) to stand on it too; its middle is
+## STAND_AT_Z, a little ahead of the player, towards the menu.
+const STAND_SIZE := Vector3(4.4, GROUND_DROP, 3.2)
+const STAND_AT_Z: float = -0.6
 const FLOOR_BASE := Color("#06070f")
 const FLOOR_LINE := Color("#1c2450")
+const FLOOR_GRID: float = 0.65
 ## One grid cell in metres: two lanes wide and twice as long, so lines run under game/track.gd's
 ## middle divider and outer rails.
 const CELL := Vector2(2.0 * Space.LANE, 4.0 * Space.LANE)
@@ -116,6 +178,7 @@ const BLADE_WAVE: float = 0.7
 const GROUND_STRIPS: int = 8
 ## An instance colour that leaves a light as its group's tint.
 const WHOLE := Color(1.0, 1.0, 1.0, 1.0)
+const DARK := Color(0.0, 0.0, 0.0, 0.0)
 
 ## A pulse decays by e every 1/PULSE_DECAY seconds; its ripple runs out over the floor.
 const PULSE_DECAY: float = 6.0
@@ -145,11 +208,28 @@ var spectrum: Spectrum = Spectrum.new()
 ## How much of the music the scenery moves with, 0..1. A Chroma map that removes the game's
 ## spectrograms stills it for the song (game/chroma/stage.gd).
 var music_reaction: float = 1.0
+## The custom platform standing in the world (content/platforms/platform.gd), null for none.
+var platform: Node3D = null
+## The environment preset standing in place of Eclipse's scenery (game/env/presets/gltf_preset.gd),
+## null for Eclipse, Kenbu's own world.
+var preset: Node3D = null
+## World parts the platform hides, by name.
+var _platform_hidden: Dictionary = {}
+## The play's runway parts the platform's hideHighway hid.
+var _highway_hidden: Array[Node3D] = []
 
 var _lights: Lights = null
 ## The song's Chroma environment, when its map asks for one.
 var _stage: ChromaStage = null
+## The map's video on its screen, while a song with one plays (`begin_song` option `video`).
+var _screen: CinemaScreen = null
+## The `video` option of the song begun, until its screen is built on the next frame: building it
+## stalled the main thread over 10 ms while its decoder started ffmpeg, which on the frame the Chroma
+## stage is built added up to a frame long enough to freeze the headset.
+var _screen_video: Dictionary = {}
 var _song_time: Callable = Callable()
+## The lanes' turn in radians as the song plays (begin_song option `lane_yaw`), or none.
+var _lane_yaw: Callable = Callable()
 var _tempo: Tempo = null
 var _reduce_flashing: bool = false
 var _follow: PackedInt32Array = PackedInt32Array()
@@ -188,6 +268,7 @@ var _blades_right: ShaderMaterial
 var _shards_left: ShaderMaterial
 var _shards_right: ShaderMaterial
 var _motes: ShaderMaterial
+var _stand: ShaderMaterial
 var _floor_part: MeshInstance3D
 var _halo: MultiMeshInstance3D
 var _strips: MultiMeshInstance3D
@@ -209,6 +290,12 @@ var _panel_slots: PackedInt32Array = PackedInt32Array()
 var _panel_colors: PackedColorArray = PackedColorArray()
 var _panels_left: int = 0
 var _laser_restarts: PackedInt32Array = PackedInt32Array([-1, -1])
+## What an environment preset follows each frame, and the ring and laser motion it plays on a map
+## that Chroma does not light (its own or Kenbu's auto show's types 8, 9, 12 and 13).
+var _signals: Signals = Signals.new()
+var _preset_motion: ChromaMotion = null
+## The share of the music the scenery follows this frame (`_apply`).
+var _react: float = 1.0
 var _beatmap: Beatmap = null
 var _difficulty: Difficulty = null
 ## Setting the map's event boxes up off the main thread (reading them first for a map loaded without
@@ -231,6 +318,7 @@ func _init() -> void:
 	_build_light()
 	_build_sky()
 	_build_floor()
+	_build_stand()
 	_build_moon()
 	_build_fans()
 	_blades_left = _build_blades(-1.0)
@@ -258,11 +346,15 @@ func _ready() -> void:
 
 
 ## Starts `beatmap`'s light show. `song_time` returns the song time in seconds; `options` are the
-## game's (`reduce_flashing`), with `song_length` in seconds (0 when unknown).
+## game's (`reduce_flashing`), with `song_length` in seconds (0 when unknown), `lane_yaw` (a Callable
+## giving the lanes' turn in radians, which turns the view an environment preset keeps clear) and,
+## for a map whose video is downloaded, `video`: {"cinema": maps/cinema.gd, "path": the file, "info":
+## game/cinema/decoder.gd probe(), "ffmpeg": its path}, which puts the video on a screen.
 func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, options: Dictionary) -> void:
 	_drop_tasks()
 	_reduce_flashing = bool(options.get("reduce_flashing", reduce_flashing))
 	_song_time = song_time
+	_lane_yaw = options.get("lane_yaw", Callable())
 	_tempo = beatmap.tempo if beatmap != null else null
 	_lights = Lights.new()
 	var events: Array = beatmap.lights if beatmap != null else []
@@ -270,10 +362,13 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 	_lights.setup(events, boosts, Palette.lights(difficulty), _reduce_flashing)
 	# A map that builds or re-lays its world plays the lights it wrote, however few.
 	_auto_show = not _lights.has_lights() and not (ChromaStage.wanted(beatmap) and not events.is_empty())
+	var played: Array = events
 	if _auto_show:
 		_lights = Lights.new()
 		var length := float(options.get("song_length", 0.0))
-		_lights.setup(AutoShow.events(beatmap, length), boosts, Palette.lights(difficulty), _reduce_flashing)
+		played = AutoShow.events(beatmap, length)
+		_lights.setup(played, boosts, Palette.lights(difficulty), _reduce_flashing)
+	_preset_motion = null
 	for g in Lights.Group.COUNT:
 		_follow[g] = -1
 		var other: int = FOLLOWS.get(g, -1)
@@ -291,22 +386,43 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 		_play_chroma(_stage.lights_wanted() if _stage != null else [])
 	if _stage != null:
 		_stage.light_source = _lights.slot_color
+	if preset != null:
+		_start_preset(played, beatmap, float(options.get("song_length", 0.0)))
+		preset.call(&"set_note_luminance", _note_luminance(difficulty))
+		preset.call(&"set_note_colours", PackedColorArray([Palette.blade(difficulty, 0), Palette.blade(difficulty, 1)]))
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
+	_end_screen()
+	_screen_video = options.get("video", {})
+	_apply_platform_hides()
+	if platform != null:
+		var wall := Palette.wall(difficulty) if difficulty != null else Palette.VEIL
+		var typed_boosts: Array[Vector2] = []
+		typed_boosts.assign(boosts)
+		platform.call(&"begin_song", played, typed_boosts,
+			PackedColorArray([Palette.blade(difficulty, 0), Palette.blade(difficulty, 1), wall]))
 
 
 ## Back to the idle look.
 func end_song() -> void:
 	_end_stage()
+	_end_screen()
 	_drop_tasks()
 	if _lights != null and _lights.plays_lights():
 		_lay_lights(null)
+	if platform != null:
+		platform.call(&"end_song")
+	_apply_platform_hides()
 	_beatmap = null
 	_difficulty = null
 	_lights = null
+	_preset_motion = null
 	_song_time = Callable()
 	_tempo = null
 	_reduce_flashing = reduce_flashing
+	if preset != null:
+		preset.call(&"set_note_luminance", _note_luminance(null))
+		preset.call(&"set_note_colours", PackedColorArray([Palette.blade(null, 0), Palette.blade(null, 1)]))
 
 
 func is_song_playing() -> bool:
@@ -322,10 +438,285 @@ func _drop_tasks() -> void:
 	_box_result.clear()
 
 
-## A part of the scenery by its node name: Sky, Floor, Moon, Fans, BladesLeft, BladesRight,
-## ShardsLeft, ShardsRight, Motes; or Environment, the WorldEnvironment.
+## A part of the scenery by its node name: Sky, Floor, Moon, Fans, Halo, BladesLeft, BladesRight,
+## Strips, ShardsLeft, ShardsRight, Motes; Aurora, Spectrum, SmallRings and Decor while an
+## environment preset stands (`set_preset`), whose holder of a part stands in for Eclipse's; or
+## Environment, the WorldEnvironment. Everything that hides or moves scenery by its role (a Chroma
+## stage, a platform's hide flags, a video screen) goes through here.
 func part(part_name: StringName) -> Node:
+	if preset != null:
+		var held := preset.call(&"holder", part_name) as Node
+		if held != null:
+			return held
 	return get_node_or_null(NodePath(part_name))
+
+
+## The scenery parts by name (`part`), those a Chroma stage may hide.
+func scenery_parts() -> Array[StringName]:
+	var parts: Array[StringName] = ChromaStage.ALL_PARTS.duplicate()
+	if preset != null:
+		parts.append_array(PRESET_ONLY_PARTS)
+	return parts
+
+
+## Metres across of the scenery's centrepiece (the moon's disc, or a preset's focal part), which a
+## Chroma map's moon scale is measured against.
+func focal_size() -> float:
+	if preset != null and preset.call(&"holder", &"Moon") != null:
+		return float(preset.call(&"focal_size"))
+	return ChromaStage.MOON_DISC
+
+
+## Stands `next` (content/platforms/platform.gd, built from a loaded model) in the world in place of
+## the platform there, or none for Kenbu's own stand alone; the parts its hide flags name are hidden
+## until another takes its place. Between songs only: a song keeps the platform it started with.
+func set_platform(next: Node3D) -> void:
+	if platform == next:
+		return
+	if platform != null:
+		remove_child(platform)
+		platform.queue_free()
+	platform = next
+	if platform != null:
+		add_child(platform)
+	spectrum.with_bands = _wants_bands()
+	_apply_platform_hides()
+
+
+## Stands environment preset `next` (game/env/presets/gltf_preset.gd, built by
+## game/env/presets/catalog.gd) in place of Eclipse's scenery, or none for Eclipse; Eclipse's parts
+## it does not keep are hidden while it stands, and its holders take their roles (`part`). Between
+## songs only: a song keeps the environment it started with.
+func set_preset(next: Node3D) -> void:
+	if preset == next:
+		return
+	if preset != null:
+		remove_child(preset)
+		preset.queue_free()
+	preset = next
+	if preset != null:
+		add_child(preset)
+		preset.call(&"set_note_luminance", _note_luminance(_difficulty))
+		preset.call(&"set_note_colours", PackedColorArray([Palette.blade(_difficulty, 0), Palette.blade(_difficulty, 1)]))
+	for part_name in ECLIPSE_SCENERY:
+		(get_node(NodePath(part_name)) as Node3D).visible = _eclipse_shows(part_name) \
+			and _eclipse_shown_alone(part_name)
+	_apply_atmosphere()
+	spectrum.with_bands = _wants_bands()
+	_apply_platform_hides()
+
+
+## The linear luminance of the darker of `difficulty`'s two note colours (Kenbu's for null), which
+## dims an environment preset's portal where the notes appear (game/env/presets/sight_line.gd).
+static func _note_luminance(difficulty: Difficulty) -> float:
+	var darkest := INF
+	for hand in 2:
+		var linear := Palette.blade(difficulty, hand).srgb_to_linear()
+		darkest = minf(darkest, 0.2126 * linear.r + 0.7152 * linear.g + 0.0722 * linear.b)
+	return darkest
+
+
+## The id of the environment standing (game/env/presets/catalog.gd).
+func preset_id() -> String:
+	return String(preset.get(&"id")) if preset != null else "kenbu/eclipse"
+
+
+func _wants_bands() -> bool:
+	return (platform != null and bool(platform.call(&"wants_bands"))) \
+		or (preset != null and bool(preset.call(&"wants_bands")))
+
+
+## Whether Eclipse's part `part_name` shows: always without a preset, else only one it keeps.
+func _eclipse_shows(part_name: StringName) -> bool:
+	return preset == null or bool(preset.call(&"keeps", part_name))
+
+
+## The air of the environment standing: its sky, fog, background and ground lines; Eclipse's own
+## where a preset leaves them out.
+func _apply_atmosphere() -> void:
+	var air: Dictionary = preset.get(&"atmosphere") if preset != null else {}
+	var env := (get_node(^"Environment") as WorldEnvironment).environment
+	var haze: Color = air.get("haze", HAZE)
+	var fog: Vector2 = air.get("fog", Vector2(FOG_BEGIN, FOG_END))
+	env.background_color = air.get("background", BACKGROUND)
+	env.fog_light_color = haze
+	env.fog_depth_begin = fog.x
+	env.fog_depth_end = fog.y
+	_sky.set_shader_parameter(&"zenith", air.get("zenith", ZENITH))
+	_sky.set_shader_parameter(&"haze", haze)
+	_sky.set_shader_parameter(&"lane_glow", Vector3.ZERO)
+	if preset != null:
+		preset.call(&"set_air", fog, haze, air.get("zenith", ZENITH))
+		_sky.set_shader_parameter(&"lane_glow", preset.call(&"lane_glow"))
+	_floor.set_shader_parameter(&"haze", haze)
+	_floor.set_shader_parameter(&"base", air.get("floor_base", FLOOR_BASE))
+	_floor.set_shader_parameter(&"line", air.get("floor_line", FLOOR_LINE))
+	if not _eclipse_shows(&"Aurora"):
+		_sky.set_shader_parameter(&"panels_left", 0)
+		_sky.set_shader_parameter(&"panels_right", 0)
+	# Eclipse's own floor follows the music and its sky's veils cross the whole sky; a preset keeps
+	# the view down the lanes still unless its sidecar says otherwise.
+	var clear := preset != null and bool(air.get("clear_cone", true))
+	_floor.set_shader_parameter(&"react", float(air.get("floor_react", 0.0)) if preset != null else 1.0)
+	_sky.shader = SKY_LANE_SHADER if preset != null else SKY_SHADER
+	_sky.set_shader_parameter(&"clear_cone", 1.0 if clear else 0.0)
+	_motes.set_shader_parameter(&"clear_cone", 1.0 if clear else 0.0)
+	_floor_part.visible = preset == null or bool(air.get("floor", true))
+
+
+## The song's ring and laser motion for the environment preset, unless Chroma's lighting brings its
+## own: the map's types 8, 9, 12 and 13, or Kenbu's auto show's when it has none. It feeds only the
+## preset, so the song's lights, Eclipse and a platform see the song as they would without it.
+func _start_preset(played: Array, beatmap: Beatmap, length: float) -> void:
+	preset.call(&"rewind")
+	if _lights.chroma != null:
+		return
+	var feed: Array = []
+	for item: Variant in played:
+		var event := item as Beatmap.LightEvent
+		if event != null and event.type in MOTION_TYPES:
+			feed.append(event)
+	if feed.is_empty() and beatmap != null:
+		feed = AutoShow.motion_events(beatmap, length)
+	_preset_motion = ChromaMotion.new()
+	_preset_motion.ring_speed_scale = Lights.SOFT_RINGS if _reduce_flashing else 1.0
+	_preset_motion.setup(feed, maxi(int(preset.call(&"rings")), 1), PRESET_LASERS)
+
+
+## Fills the preset's signals for this frame and moves it.
+func _advance_preset(t: float, step: float) -> void:
+	var s := _signals
+	var playing := _lights != null
+	s.clock = _clock
+	s.song_time = t if playing else 0.0
+	s.cross = _cross
+	s.has_tempo = playing and _tempo != null
+	s.beats = _tempo.beats(t) if s.has_tempo else 0.0
+	s.pulse = _pulse
+	s.react = _react
+	s.soft = _reduce_flashing
+	var turn := float(_lane_yaw.call()) if playing and _lane_yaw.is_valid() else 0.0
+	if not is_equal_approx(turn, s.lane_turn):
+		_sky.set_shader_parameter(&"lane_turn", turn)
+		_sky.set_shader_parameter(&"lane_glow", preset.call(&"lane_glow"))
+		_motes.set_shader_parameter(&"lane_turn", turn)
+	s.lane_turn = turn
+	s.bass = spectrum.bass * _react
+	s.mids = spectrum.mids * _react
+	s.treble = spectrum.treble * _react
+	var bands := spectrum.bands
+	for k in s.bands.size():
+		s.bands[k] = bands[k] * _react if k < bands.size() else 0.0
+	if _preset_motion != null:
+		_preset_motion.advance(t)
+	s.motion = null
+	if playing:
+		s.motion = _lights.motion if _lights.chroma != null else _preset_motion
+	var plain := not playing or _lights.motion == null
+	s.kick = _spin if plain else 0.0
+	s.zoom_state = clampf((_zoom - 1.0) / (ZOOM_WIDE - 1.0), 0.0, 1.0) if plain else 0.0
+	s.speed_left = _lights.speed_left if playing else 1.0
+	s.speed_right = _lights.speed_right if playing else 1.0
+	for g in Lights.Group.COUNT:
+		s.colors[g] = shown[g]
+		s.idle[g] = _idle[g]
+	s.lights = _lights if playing and _lights.plays_lights() else null
+	preset.call(&"advance", s, step)
+
+
+## The play's score (game/score.gd) for the platform's EventManager, null when the play ends.
+func watch_score(score: RefCounted) -> void:
+	if platform != null:
+		(platform.get(&"events") as RefCounted).call(&"watch", score)
+
+
+## Raises one of the platform's EventManager events (OnLevelFinish, OnLevelFail, ...).
+func raise_platform_event(event: String) -> void:
+	if platform != null:
+		(platform.get(&"events") as RefCounted).call(&"raise", event)
+
+
+## Hides what the platform's flags name, and what a video screen standing clears, and shows again
+## what neither does any longer; the moon's halo arcs are the big rings too.
+func _apply_platform_hides() -> void:
+	var hides: PackedStringArray = platform.get(&"hides") if platform != null else PackedStringArray()
+	var hidden: Dictionary = {}
+	for flag in hides:
+		for part_name: StringName in PLATFORM_HIDES.get(flag, []):
+			hidden[part_name] = true
+	if _screen != null and _screen.cinema.default_modifications:
+		if preset != null:
+			for part_name in preset.get(&"screen_hides") as PackedStringArray:
+				hidden[StringName(part_name)] = true
+		else:
+			for part_name in SCREEN_HIDES:
+				hidden[part_name] = true
+	for part_name: StringName in _platform_hidden:
+		if not hidden.has(part_name):
+			var node := part(part_name) as Node3D
+			if node != null:
+				node.visible = _shown_alone(part_name)
+	for part_name: StringName in hidden:
+		var node := part(part_name) as Node3D
+		if node != null:
+			node.visible = false
+	_platform_hidden = hidden
+	if preset != null and float(preset.get(&"far_wall")) > 0.0:
+		var past := _screen != null and -_screen.cinema.position.z >= float(preset.get(&"far_wall")) - FAR_WALL_GAP
+		preset.call(&"hide_far_wall", past)
+	var chroma := _lights != null and _lights.plays_lights()
+	_moon.set_shader_parameter(&"arcs", 0.0 if chroma or hidden.has(&"Halo") else 1.0)
+	for node in _highway_hidden:
+		if is_instance_valid(node):
+			node.visible = true
+	_highway_hidden.clear()
+	if hides.has("hideHighway") and is_inside_tree():
+		for node: Node in get_tree().get_nodes_in_group(PLATFORM_GROUP):
+			if node is Node3D and node.name != &"Stand" and (node as Node3D).visible:
+				(node as Node3D).visible = false
+				_highway_hidden.append(node)
+
+
+## Whether a part a platform hid shows once it no longer does: an environment preset's holders, and
+## of Eclipse's only those standing (`_eclipse_shown_alone`).
+func _shown_alone(part_name: StringName) -> bool:
+	if preset != null and preset.call(&"holder", part_name) != null:
+		return true
+	return _eclipse_shows(part_name) and _eclipse_shown_alone(part_name)
+
+
+## Eclipse's halo and strips show only while a Chroma map lays them out.
+func _eclipse_shown_alone(part_name: StringName) -> bool:
+	match part_name:
+		&"Halo":
+			return _halo.multimesh.instance_count > 0
+		&"Strips":
+			return _strips.multimesh.instance_count > 0
+	return true
+
+
+## The map's video screen, or null; it is built on the first frame after `begin_song`.
+func screen() -> CinemaScreen:
+	return _screen
+
+
+func _begin_screen(t: float) -> void:
+	var video := _screen_video
+	_screen_video = {}
+	_screen = CinemaScreen.new()
+	_screen.setup(video["cinema"], video["path"], video["info"], video["ffmpeg"], t)
+	add_child(_screen)
+	_apply_platform_hides()
+
+
+func _end_screen() -> void:
+	_screen_video = {}
+	if _screen != null and is_instance_valid(_screen):
+		_screen.finish()
+	var had_screen := _screen != null
+	_screen = null
+	if had_screen:
+		_apply_platform_hides()
 
 
 func _end_stage() -> void:
@@ -348,8 +739,9 @@ func _process(delta: float) -> void:
 	_clock += delta
 	spectrum.update(delta)
 	var step := delta
+	var t := 0.0
 	if _lights != null and _song_time.is_valid():
-		var t := float(_song_time.call())
+		t = float(_song_time.call())
 		step = clampf(t - _last_song_time, 0.0, Lights.LONGEST_STEP) if _last_song_time > -INF else 0.0
 		_last_song_time = t
 		if _box_task >= 0 and WorkerThreadPool.is_task_completed(_box_task):
@@ -357,6 +749,10 @@ func _process(delta: float) -> void:
 		_lights.advance(t)
 		if _stage != null:
 			_stage.advance(t)
+		if not _screen_video.is_empty():
+			_begin_screen(t)
+		elif _screen != null:
+			_screen.advance(t)
 		_follow_beat(t)
 		_follow_triggers()
 	_cross = move_toward(_cross, 1.0 if _lights != null else 0.0, delta / CROSS_SECONDS)
@@ -365,6 +761,10 @@ func _process(delta: float) -> void:
 	_move(step)
 	_mix_colors()
 	_apply()
+	if preset != null:
+		_advance_preset(t, step)
+	if platform != null:
+		platform.call(&"advance", t, shown, spectrum.bands)
 
 
 func _follow_beat(t: float) -> void:
@@ -446,19 +846,22 @@ func _apply() -> void:
 	var left := shown[Lights.Group.BLADES_LEFT]
 	var right := shown[Lights.Group.BLADES_RIGHT]
 	# Light that beats with the music flashes like any other.
-	var react := (SOFT_PULSE if _reduce_flashing else 1.0) * music_reaction
+	var stilled := platform != null and (platform.get(&"hides") as PackedStringArray).has("hideEQVisualizer")
+	var react := (SOFT_PULSE if _reduce_flashing else 1.0) * music_reaction * (0.0 if stilled else 1.0)
+	_react = react
 	var bass := spectrum.bass * react
 	var mids := spectrum.mids * react
 	var treble := spectrum.treble * react
 	_sky.set_shader_parameter(&"ground", ground)
-	_sky.set_shader_parameter(&"aurora", shown[Lights.Group.SKY])
+	_sky.set_shader_parameter(&"aurora", shown[Lights.Group.SKY] if _eclipse_shows(&"Aurora") else DARK)
 	_sky.set_shader_parameter(&"pulse", _pulse)
 	_sky.set_shader_parameter(&"treble", treble)
 	_sky.set_shader_parameter(&"open_below", 0.0 if _floor_part.visible else 1.0)
 	_floor.set_shader_parameter(&"ground", ground)
+	_stand.set_shader_parameter(&"ground", ground)
 	_floor.set_shader_parameter(&"left", left)
 	_floor.set_shader_parameter(&"right", right)
-	_floor.set_shader_parameter(&"moon", halo)
+	_floor.set_shader_parameter(&"moon", halo if _eclipse_shows(&"Moon") else DARK)
 	_floor.set_shader_parameter(&"pulse", _pulse)
 	_floor.set_shader_parameter(&"bass", bass)
 	_floor.set_shader_parameter(&"ripple_radius", _ripple_age * RIPPLE_SPEED)
@@ -545,8 +948,29 @@ func _build_floor() -> void:
 	_floor.set_shader_parameter(&"line", FLOOR_LINE)
 	_floor.set_shader_parameter(&"haze", HAZE)
 	_floor.set_shader_parameter(&"cell", CELL)
+	_floor.set_shader_parameter(&"grid", FLOOR_GRID)
 	_floor.set_shader_parameter(&"blades_x", BLADES_X)
-	_floor_part = _add("Floor", mesh, _floor, Vector3.ZERO)
+	_floor_part = _add("Floor", mesh, _floor, Vector3(0.0, -GROUND_DROP, 0.0))
+
+
+## The player's stand (stand.gdshader), on the PLATFORM layer and in PLATFORM_GROUP.
+func _build_stand() -> void:
+	_stand = slab_material(STAND_SIZE, Vector2(1.0, 1.0))
+	var mesh := BoxMesh.new()
+	mesh.size = STAND_SIZE
+	var node := _add("Stand", mesh, _stand, Vector3(0.0, -STAND_SIZE.y * 0.5, STAND_AT_Z))
+	node.layers = Layers.PLATFORM
+	node.add_to_group(PLATFORM_GROUP)
+
+
+## A stand.gdshader material for a box `size` across with rims on the edges `rims` names.
+static func slab_material(size: Vector3, rims: Vector2) -> ShaderMaterial:
+	var material := _material(STAND_SHADER)
+	material.set_shader_parameter(&"size", size)
+	material.set_shader_parameter(&"base", FLOOR_BASE)
+	material.set_shader_parameter(&"line", FLOOR_LINE)
+	material.set_shader_parameter(&"rims", rims)
+	return material
 
 
 func _build_moon() -> void:
@@ -624,7 +1048,7 @@ func _lay_blades(side: float, lights: int) -> void:
 	slots.resize(count if lights > 1 else 0)
 	for i in count:
 		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY,
-			Vector3(BLADES_X * side, 0.0, BLADES_FIRST_Z - spacing * float(i))))
+			Vector3(BLADES_X * side, -GROUND_DROP, BLADES_FIRST_Z - spacing * float(i))))
 		multimesh.set_instance_custom_data(i, Color(0.0, -side, float(i), 0.0))
 		multimesh.set_instance_color(i, WHOLE)
 		if lights > 1:
@@ -778,8 +1202,8 @@ func _lay_lights(lights: Lights) -> void:
 	_lay_panels(lights if chroma else null)
 	for material: ShaderMaterial in [_blades_left, _blades_right]:
 		material.set_shader_parameter(&"wave", 1.0 if chroma else BLADE_WAVE)
-	_moon.set_shader_parameter(&"arcs", 0.0 if chroma else 1.0)
 	_laser_restarts.fill(-1)
+	_apply_platform_hides()
 
 
 ## The halo's rings, `rings` of four quarter arcs (arc a is ring a / 4, quarter a % 4), for `lights`
@@ -802,7 +1226,7 @@ func _lay_halo(rings: int, lights: int) -> void:
 			_arc_slots[a] = a if a < lights else -1
 		else:
 			_arc_slots[a] = a * lights / arcs
-	_halo.visible = arcs > 0
+	_halo.visible = arcs > 0 and not _platform_hidden.has(&"Halo") and _eclipse_shows(&"Halo")
 
 
 ## The ground lights as bars beside the runway: light s on side s % 2, its row s / 2 from the player
@@ -817,14 +1241,15 @@ func _lay_strips(lights: int) -> void:
 	for side in 2:
 		for row in rows:
 			var index := side * rows + row
-			var at := Vector3((STRIP_INNER + STRIP_LENGTH * 0.5) * (-1.0 if side == 0 else 1.0), STRIP_RISE,
+			var at := Vector3((STRIP_INNER + STRIP_LENGTH * 0.5) * (-1.0 if side == 0 else 1.0),
+				STRIP_RISE - GROUND_DROP,
 				STRIP_FIRST_Z - float(row) * pitch)
 			multimesh.set_instance_transform(index,
 				Transform3D(Basis.from_scale(Vector3(STRIP_LENGTH, STRIP_HEIGHT, 1.0)), at))
 			multimesh.set_instance_color(index, Color(0.0, 0.0, 0.0, 0.0))
 			var light := (row / per) * 2 + side
 			_strip_slots[index] = light if light < lights else -1
-	_strips.visible = rows > 0
+	_strips.visible = rows > 0 and _eclipse_shows(&"Strips")
 
 
 ## One side's shards as `lights` lights of their own, crystal by crystal from the nearest out, or
@@ -859,8 +1284,8 @@ func _lay_panels(lights: Lights) -> void:
 		right = _add_panels(lights, right_type)
 	_panel_colors.resize(MOST_PANELS)
 	_panel_colors.fill(Color(0.0, 0.0, 0.0, 0.0))
-	_sky.set_shader_parameter(&"panels_left", _panels_left)
-	_sky.set_shader_parameter(&"panels_right", right)
+	_sky.set_shader_parameter(&"panels_left", _panels_left if _eclipse_shows(&"Aurora") else 0)
+	_sky.set_shader_parameter(&"panels_right", right if _eclipse_shows(&"Aurora") else 0)
 
 
 func _add_panels(lights: Lights, type: int) -> int:

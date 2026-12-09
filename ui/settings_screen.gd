@@ -21,6 +21,8 @@ const Icons = preload("res://ui/icons.gd")
 const Calibration = preload("res://ui/calibration.gd")
 const Looks = preload("res://game/looks.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
+const Preview = preload("res://ui/models_preview.gd")
 
 const LATENCY_STEP_MS: float = 5.0
 const SWING_GRACE_STEP_MS: float = 10.0
@@ -56,10 +58,14 @@ const MODEL_ROWS: Array = [
 	["saber", "swords", "Sabers", "Kenbu's blades"],
 	["note", "box", "Notes", "Kenbu's notes"],
 	["wall", "brick-wall", "Walls", "Kenbu's walls"],
+	["platform", "land-plot", "Platform", "Kenbu's stand"],
 ]
 const AVATAR_ABOUT: String = ("The body this window shows: Kenbu's own, or an avatar installed from "
 	+ "BeatMods. It changes between songs.")
 const AVATAR_OWN: String = "Kenbu's own"
+const ENVIRONMENT_ABOUT: String = ("The world around the runway. It changes between songs, and "
+	+ "a custom platform still stands in it.")
+const ENVIRONMENT_PREVIEW := Vector2(256, 144)
 const AVATAR_HEIGHT_ABOUT: String = ("How tall this avatar stands against you, kept for each avatar. "
 	+ "Automatic puts its eyes at yours. If it crouches while you stand straight, lower it; if it "
 	+ "rises onto its toes, raise it.")
@@ -98,6 +104,11 @@ var _avatar_model: Label
 var _avatar_about: Label
 var _avatar_height: Label
 var _avatar_height_about: Label
+var _environment: Label
+var _environment_about: Label
+var _environment_preview: Preview
+## The picture `_environment_preview` shows, so a refresh does not read it again.
+var _environment_picture: String = ""
 
 
 func _ready() -> void:
@@ -135,6 +146,9 @@ func _ready() -> void:
 		"Without a headset the map plays itself, so you can watch it.", "autoplay_desktop")
 	_switch(column, "sun-dim", "Reduce flashing",
 		"Turns the lights' flashes into soft fades.", "reduce_flashing")
+	_switch(column, "clapperboard", "Map videos",
+		"Plays a map's music video on a big screen in the world, once you download it from "
+		+ "the song's page.", "map_videos")
 	column.add_child(_section("Comfort"))
 	_choice(column, "train-front", "Ride with the map",
 		"Some maps move you through their world. No turns carries you along but never "
@@ -154,6 +168,8 @@ func _ready() -> void:
 		"How loud the sounds of cutting and missing notes are. Off plays only the song.",
 		"HitVolume", set_hit_volume)
 	_hit_volume_text = _hit_volume.get_meta(&"text") as Label
+	column.add_child(_section("World"))
+	_build_environment(column)
 	column.add_child(_section("Models"))
 	_build_models(column)
 	_note_size = _stepper(column, "scaling", "Custom note size",
@@ -437,6 +453,7 @@ func _refresh() -> void:
 			_slide(toggle, on, false)
 	_show_avatar_model()
 	_show_avatar_height()
+	_show_environment()
 	# Only the headset shows an avatar beside the menu, and only a headset player's stance is
 	# matched by the avatar's height (the desktop preview's body is planned at the set height).
 	_card_of(_choice_buttons["avatar_preview"][0] as Control).visible = _settings.can_measure
@@ -857,6 +874,75 @@ func _build_avatar_model(parent: Container) -> void:
 	_avatar_model.custom_minimum_size.x = 340
 	_avatar_model.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_avatar_model.clip_text = true
+
+
+## The environment picker: a preview of the world chosen, its name and what it is, steppers through
+## the installed ones and a way to the folder players' own go in.
+func _build_environment(parent: Container) -> void:
+	var row := _row(parent, "mountain", "Environment", ENVIRONMENT_ABOUT)
+	_environment_about = (row.get_child(1) as Container).get_child(1) as Label
+	_environment_about.name = "EnvironmentAbout"
+	_environment_preview = Preview.new("mountain", Style.VEIL, 12, 40)
+	_environment_preview.name = "EnvironmentPreview"
+	_environment_preview.custom_minimum_size = ENVIRONMENT_PREVIEW
+	_environment_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_environment_preview)
+	row.move_child(_environment_preview, 1)
+	_environment = _add_stepper(row, "Environment", _nudge_environment)
+	_environment.custom_minimum_size.x = 260
+	_environment.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_environment.clip_text = true
+	var folder := Style.tool_button("folder-open", "Show the folder for your own environments", &"GlassButton")
+	folder.name = "EnvironmentFolder"
+	folder.custom_minimum_size = Vector2(64, 64)
+	folder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	folder.pressed.connect(show_environment_folder)
+	row.add_child(folder)
+
+
+## Picks environment `id` (game/env/presets/catalog.gd); main.gd stands it between songs.
+func set_environment(id: String) -> void:
+	if _settings == null:
+		return
+	_settings.environment = id if EnvCatalog.is_installed(id) else EnvCatalog.ECLIPSE
+	_commit()
+
+
+func _nudge_environment(steps: int) -> void:
+	var choices := EnvCatalog.installed()
+	var at := maxi(choices.find(_settings.environment), 0)
+	set_environment(choices[posmod(at + steps, choices.size())])
+
+
+## Opens the folder players put their own environments in, making it first.
+func show_environment_folder() -> void:
+	var dir := ProjectSettings.globalize_path(EnvCatalog.user_dir)
+	DirAccess.make_dir_recursive_absolute(dir)
+	OS.shell_open(dir)
+
+
+func _show_environment() -> void:
+	var info := EnvCatalog.describe(_settings.environment)
+	var text := String(info.name)
+	_environment.text = text
+	_environment.tooltip_text = text + (" by " + String(info.author) if not String(info.author).is_empty() else "")
+	_environment_about.remove_theme_color_override("font_color")
+	_environment_about.text = String(info.about) if not String(info.about).is_empty() else ENVIRONMENT_ABOUT
+	if not String(info.problem).is_empty():
+		_environment_about.text = "%s cannot be shown: %s. Eclipse is in its place." % [text, info.problem]
+		_environment_about.add_theme_color_override("font_color", Style.CORE)
+	elif not String(info.get("note", "")).is_empty():
+		_environment_about.text += " " + String(info.note)
+	var picture := String(info.preview)
+	if picture == _environment_picture:
+		return
+	_environment_picture = picture
+	var image := Image.load_from_file(picture) if FileAccess.file_exists(picture) else null
+	if image == null or image.is_empty():
+		_environment_preview.clear()
+		return
+	var frames: Array[Texture2D] = [ImageTexture.create_from_image(image)]
+	_environment_preview.set_frames(frames, PackedFloat32Array([0.0]))
 
 
 ## The view picker: a card of its own, one wide button per view with its number key beneath.

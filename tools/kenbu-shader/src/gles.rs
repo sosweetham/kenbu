@@ -57,10 +57,15 @@ const mat4 KENBU_MIRROR_Z = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0
 const mat4 KENBU_GL_FROM_GODOT = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, -1.0, 0.0, 0.0), vec4(0.0, 0.0, -2.0, 0.0), vec4(0.0, 0.0, 1.0, 1.0));
 const mat4 KENBU_GODOT_FROM_GL = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, -1.0, 0.0, 0.0), vec4(0.0, 0.0, -0.5, 0.0), vec4(0.0, 0.0, 0.5, 1.0));
 
+// The eye's near and far planes. In a multiview pass Godot folds each eye's offset from the views'
+// shared camera into its projection (RenderSceneData view_projection), so the planes are measured
+// from the eye (inv_projection * (0, 0, 1, 0)), not from that camera; a single camera sits at 0.
 vec2 kenbu_near_far(mat4 inv_projection) {
 	vec4 n = inv_projection * vec4(0.0, 0.0, 1.0, 1.0);
 	vec4 f = inv_projection * vec4(0.0, 0.0, 0.0, 1.0);
-	return vec2(-n.z / n.w, -f.z / f.w);
+	vec4 e = inv_projection * vec4(0.0, 0.0, 1.0, 0.0);
+	float eye = abs(e.w) > 1.0e-20 ? e.z / e.w : 0.0;
+	return vec2(eye - n.z / n.w, eye - f.z / f.w);
 }
 
 vec4 kenbu_projection_params(mat4 inv_projection) {
@@ -197,7 +202,7 @@ fn rewrite_body(body: &str, epilogue: &str) -> String {
     let body = trimmed.strip_suffix("return;").unwrap_or(trimmed);
     let mut b = strip_precision(body)
         .replace("gl_FragCoord", "kenbu_FragCoord")
-        .replace("gl_FrontFacing", "FRONT_FACING")
+        .replace("gl_FrontFacing", &format!("({})", crate::builtins::FRONT_FACE))
         .replace("gl_VertexID", "VERTEX_ID")
         .replace("gl_InstanceID", "INSTANCE_ID")
         .replace("dFdy(", "(-1.0) * dFdy(");
@@ -233,9 +238,8 @@ pub fn translate(vs_code: &str, ps_code: &str, title: &str, colors: &BTreeSet<St
         }
         if ty.starts_with("sampler") {
             // Unity globals no material sets (reflection probes, light cookies) read black, as in
-            // the translation.
-            let global =
-                name.starts_with("unity_") || name.starts_with("_LightTexture") || name.starts_with("_ShadowMap");
+            // the translation; the screen-space shadow mask reads unshadowed.
+            let global = name.starts_with("unity_") || name.starts_with("_LightTexture");
             let default = if global { "hint_default_black" } else { "hint_default_white" };
             let hint = if ty == "sampler3D" { default.to_string() } else { format!("source_color, {default}") };
             let _ = writeln!(out, "uniform {ty} {name} : {hint}, filter_linear_mipmap, repeat_enable;");

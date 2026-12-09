@@ -58,6 +58,9 @@ to run wherever Godot and OpenXR run.
 - Noodle Extensions: objects that move, turn, scale and dissolve along their own paths, fake
   objects, per-object jump settings, and a player carried along the map's track (with a setting
   for how much of that ride you take).
+- Map videos (the Cinema mod's `cinema-video.json`): download a map's music video from its song
+  page, and it plays on a curved screen in Kenbu's world, in time with the song, where the map puts
+  it and with its colour correction. Needs yt-dlp to download and ffmpeg to play.
 - The base game's v3 and v4 event-box lighting (colour groups so far).
 
 **Play**
@@ -90,13 +93,27 @@ to run wherever Godot and OpenXR run.
   previews. Downloads go straight into your songs folder. No account is needed. In the headset an
   on-panel keyboard types the search.
 
+**Environments**
+
+- Five worlds to play in, picked under Settings, World: Eclipse, Kenbu's still night, and four
+  with moving machinery that follows the map's lights, ring and laser events and the music:
+  Foundry (a roofless iron hall of hammers and cranes over an abyss), Orrery (planets wheeling on
+  brass arms in deep space), Nave (a cyber cathedral with an organ that breathes with the music)
+  and Transit (a skyport over a night city). Each keeps the view down the lanes clear but for its
+  own portal far ahead, a calm lit gateway the notes seem to come out of. Custom platforms stand in
+  any of them.
+- Make your own as a glTF scene with a `preset.json` beside it, in the `environments` folder of
+  Kenbu's data (the settings' folder button opens it). The format is in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#environment-presets-gameenvpresets).
+
 **Custom models from BeatMods**
 
 - A Models page browses the sabers, note sets, avatars and platforms on BeatMods (and walls,
   though BeatMods lists none at present), with search, tags, sorting and previews. **Get**
   downloads and converts a model, and **Use** puts it in your next play.
 - Custom sabers (`.saber`, `.whacker`) with their trails, colours and events; note sets (`.bloq`);
-  walls (`.pixie`). Kenbu's own blades, notes and walls stay the default.
+  walls (`.pixie`); platforms (`.plat`) with their lights, rings, spectrograms and events, in the
+  menus and in play. Kenbu's own blades, notes, walls and raised stand stay the default.
 - Kenbu converts each model on your machine with two command-line tools of its own, written in
   Rust: `kenbu-import` (Unity asset bundles to glTF, textures and a JSON description) and
   `kenbu-shader` (the models' compiled Direct3D 11 shaders to Godot shaders).
@@ -110,8 +127,9 @@ to run wherever Godot and OpenXR run.
 | Noodle Extensions, 360 and 90 degree rotation | The newest part; tried in the desktop preview only. |
 | Custom sabers, note sets and walls | Work in the desktop preview; not yet tried in a headset. Animations, particle systems and sounds inside models are not played, and shader stages Godot cannot express are approximated. |
 | Avatar and body calibration | Checked in the desktop preview and against recorded play. Known issues are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). |
-| Avatars and platforms from BeatMods | Avatars can be used as your body, with known issues. Platforms: download only. |
-| Vivify | Not supported. A map that needs it plays with its Chroma and Noodle parts. |
+| Avatars and platforms from BeatMods | Avatars can be used as your body, with known issues. Platforms stand in place of Kenbu's stand in the menus and in play; animations and particles inside them are not played. |
+| Map videos (Cinema) | Works in the desktop preview; not yet tried in a headset. The screen clears Kenbu's moon from behind it, as the mod's default changes clear the game's objects; the mod's other changes to the game's own environment are not played. |
+| Vivify | The newest part; tried in the desktop preview only (post-processing is drawn per eye, but not yet seen on the headset). Prefabs, their tracks, material and global properties, their Unity Animators (SetAnimatorProperty too) and the map's prefabs for notes, dots, chains, bombs, cut pieces, sabers and trails from the map's own bundle; post-processing (Blit with the map's materials, passes, orders, priorities, screen textures as sources and destinations), second cameras (CreateCamera) and camera properties (depth texture, clear colour, culling by track, glow); SetRenderingSettings' ambient light and shadows (the main light's, one picture over shadowDistance; cascades are not played); the bundle's lights as their Animators drive them (the brightest directional Light is the main light; with Beat Saber's pixel light count of 0, unless SetRenderingSettings raises it, the four point Lights nearest the player are the base passes' vertex lights, and pixel lights go through the shaders' ForwardAdd passes); particle systems (main, emission, shape, velocity, orbital, size and rotation modules); TextMeshPro text in the bundle's own font. All Blit orders run after the transparent pass and before Kenbu's glow; video players, UI text, LineRenderer and TrailRenderer are not played, nor are fog, light cookies, keyword changes or geometry and tessellation shader stages (but Bytesized/Grass, whose blades are grown on the CPU); Billie's mirror is a planar mirror under a scene; Kenbu's own ground is hidden while a map's prefabs show, and its score plates draw over the map's scenery; a sun disc or halo of Beat Saber's own environment (Turret Orchestra's sky shows one over its shed) is not drawn; what is skipped is listed on the map's notes. A map whose folder has no bundle says so on its song page. |
 
 Known issues and gaps are listed part by part in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Planned work is tracked in the repository's [issues](https://github.com/sosweetham/kenbu/issues).
@@ -159,7 +177,9 @@ For a bigger change, please open an issue first so the design can be agreed befo
   `PATH`. Other 4.7 releases may work; 4.7.2 is the one tested.
 - A songs folder: one folder per map, the way BeatSaver's zip files unpack. It can start empty,
   since the BeatSaver page downloads into it.
-- For custom models: Rust 1.85 or newer, with Cargo and Clippy.
+- For custom models: Rust 1.88 or newer, with Cargo and Clippy.
+- For map videos: [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download them and
+  [FFmpeg](https://ffmpeg.org) to play them (on a Mac: `brew install yt-dlp ffmpeg`).
 - For VR on a Mac: [OpenLoop][openloop] and a Meta Quest 3. Elsewhere: an OpenXR runtime (untested).
 - The scripts in `scripts/` are Bash. On Windows, run the Godot commands they wrap directly
   (shown below), or use a Bash such as Git Bash.
@@ -250,8 +270,8 @@ lists the other folders some tests can use.
 
 ### Where Kenbu keeps its data
 
-Settings, scores, BeatMods downloads and converted models are kept in Godot's user data folder
-for Kenbu:
+Settings, scores, BeatMods downloads, converted models, downloaded map videos (`cinema/`) and
+your own environments (`environments/`) are kept in Godot's user data folder for Kenbu:
 
 - macOS: `~/Library/Application Support/Godot/app_userdata/Kenbu/`
 - Windows: `%APPDATA%\Godot\app_userdata\Kenbu\`
@@ -304,7 +324,7 @@ folders, the format rules the loader follows, the timing model, and the source o
 | `avatar/` | The player's body: the solver, sizing, recorded motion |
 | `content/` | Custom sabers, note sets and walls, the BeatMods client, loading converted models |
 | `tools/kenbu-import/`, `tools/kenbu-shader/` | The Rust model importer and shader translator |
-| `tools/*.gd` | Capture and movie tools for visual checks |
+| `tools/*.gd` | Capture and movie tools for visual checks; `hitch_probe.gd` times the longest frames while Kenbu starts, opens its pages and loads songs |
 | `tests/` | Headless checks, run by `scripts/test.sh` |
 | `assets/` | Menu music, the typeface and the default avatar, each with its credits |
 | `addons/lucide/` | The Lucide icon set (third-party; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) |
@@ -343,14 +363,16 @@ Kenbu rests on the work of the community around custom maps. It follows the docu
 of the projects below, and adapts code only from the MIT-licensed ones, as
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records.
 
-- **Maps and map mods:** Heck, Chroma and Noodle Extensions; Mapping Extensions and SongCore; the
-  BSMG wiki and heckdocs; BeatSaber-JSMap; ArcViewer; ChroMapper; BeatSaver's map validator.
+- **Maps and map mods:** Heck, Chroma and Noodle Extensions; Mapping Extensions and SongCore;
+  Cinema; the BSMG wiki and heckdocs; BeatSaber-JSMap; ArcViewer; ChroMapper; BeatSaver's map
+  validator.
 - **Gameplay rules:** JDFixer, SimSaber, ReBeat and bs-cordl.
 - **Models:** CustomSabersLite and SabersCore; CustomNotes; CustomWalls; Beat Saber Custom Avatars;
   CustomPlatforms; AssetBundleLoadingTools and SiraUtil; the modding SDK shaders in
   AssetCreationProject; and, for Unity's file formats, UnityPy, AssetStudio and rabex.
 - **Cameras and replays:** Camera2; BeatLeader's open replay format.
 - **Services:** BeatSaver and BeatMods, whose public APIs Kenbu's browsers use.
+- **Tools Kenbu runs when installed:** yt-dlp and FFmpeg, for map videos.
 - **Assets:** menu music by yd, The Cynic Project, Cleyton Kauffman, HitCtrl and Bogart VGM; the
   avatar's body by Quaternius; the Outfit typeface by The Outfit Project Authors; Lucide icons.
 - **Engine:** Godot Engine and its contributors.

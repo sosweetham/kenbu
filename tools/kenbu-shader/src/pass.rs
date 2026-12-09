@@ -252,7 +252,7 @@ fn assemble(
     let stages: Vec<&StageFunction> = [Some(vf), domain.map(|d| d.1), Some(pf)].into_iter().flatten().collect();
     let mut uniforms: Vec<Uniform> = Vec::new();
     for u in stages.iter().flat_map(|f| &f.uniforms) {
-        match uniforms.iter_mut().find(|x| x.unity == u.unity) {
+        match uniforms.iter_mut().find(|x| x.unity == u.unity && x.name == u.name) {
             Some(existing) => {
                 // A screen or depth texture in either stage decides how it is bound.
                 if matches!(u.role.as_str(), "screen" | "depth") {
@@ -290,7 +290,7 @@ fn assemble(
                 t,
                 "vec4(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y, FRAGCOORD.z, 1.0 / FRAGCOORD.w)".into(),
             )),
-            Some(sv::IS_FRONT_FACE) => ps_inputs.push((r, t, "bvec4(FRONT_FACING)".into())),
+            Some(sv::IS_FRONT_FACE) => ps_inputs.push((r, t, format!("bvec4({})", builtins::FRONT_FACE))),
             Some(sv::SAMPLE_INDEX | sv::PRIMITIVE_ID) => ps_inputs.push((r, t, "uvec4(0u)".into())),
             _ => linked.push((r, t)),
         }
@@ -339,6 +339,10 @@ fn assemble(
     let _ = writeln!(code);
     code.push_str(builtins::HELPERS);
     let _ = writeln!(code);
+    if stages.iter().any(|f| f.builtins.iter().any(|b| builtins::SHADOW_BUILTINS.contains(&b.as_str()))) {
+        code.push_str(builtins::SHADOW_HELPERS);
+        let _ = writeln!(code);
+    }
     code.push_str(&vf.code);
     let _ = writeln!(code);
     if let Some((_, f)) = domain {

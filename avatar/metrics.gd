@@ -100,6 +100,9 @@ var hand_speed: PackedFloat32Array = PackedFloat32Array()
 var blade_turn: PackedFloat32Array = PackedFloat32Array()
 var elbow_speed: PackedFloat32Array = PackedFloat32Array()
 var elbow_flips: int = 0
+## Frames in which a forearm rolls more than FLIP_ANGLE about its own length: a forearm turned
+## half over between two frames, which no arm does and a twist split wrapping at half a turn did.
+var forearm_flips: int = 0
 var elbow_pops: int = 0
 var elbow_flings: int = 0
 var spine_bend: PackedFloat32Array = PackedFloat32Array()
@@ -163,6 +166,7 @@ var _prev_knee_dir: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vecto
 var _prev_knee_angle: PackedFloat32Array = PackedFloat32Array([-1.0, -1.0])
 var _prev_elbow_dir: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _prev_arm_axis: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _prev_forearm: Array[Quaternion] = [Quaternion(), Quaternion()]
 var _prev_arm: Array[PackedVector3Array] = [PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]),
 	PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])]
 var _flinging: PackedByteArray = PackedByteArray([0, 0])
@@ -175,6 +179,8 @@ var _prev_head_error: float = -1.0
 var _prev_eyes: Vector3 = Vector3.ZERO
 var _head_glitch_until: float = -INF
 var _body_bones: PackedInt32Array = PackedInt32Array()
+## Per body bone: the arm it lies on below the upper arm, or -1.
+var _body_bone_arm: PackedInt32Array = PackedInt32Array()
 var _rest_ankle: PackedFloat32Array = PackedFloat32Array([-1.0, -1.0])
 
 
@@ -238,7 +244,7 @@ func capture(t: float, avatar: Node3D, head: Transform3D, grips: Array[Transform
 		spine_bend.append(rad_to_deg(hips_up.angle_to(chest_up)))
 		reach_lean.append(body.reach_lean.length() * avatar.model.scale.x)
 		reach_shift.append(limbs.reach_shift.length() * avatar.model.scale.x)
-		_measure_bones(skeleton, h)
+		_measure_bones(skeleton, h, limbs)
 		_measure_stance(skeleton, h, body, limbs)
 		if head.origin.y < CROUCH_HEAD * avatar.eye_height:
 			_measure_crouch(skeleton, h, avatar, limbs, head)
@@ -265,16 +271,27 @@ func _forget() -> void:
 
 ## Every body bone's distance to its parent against the same distance at rest (the hips hang from
 ## no bone), both in the skeleton's space: a rig may scale a bone, and its children's offsets with it.
-func _measure_bones(skeleton: Skeleton3D, h: Humanoid) -> void:
+## An arm's bones below its upper arm are held to the length the solver drew that arm with this
+## frame (solver.gd `arm_share`).
+func _measure_bones(skeleton: Skeleton3D, h: Humanoid, limbs: Node) -> void:
 	var size := avatar_scale(skeleton) * skeleton.transform.basis.get_scale().x
 	if _body_bones.is_empty():
 		for bone in skeleton.get_bone_count():
 			if Humanoid._is_under(skeleton, bone, h.hips):
 				_body_bones.append(bone)
-	for bone in _body_bones:
+				var side := -1
+				for s in 2:
+					if bone != h.upper_arm[s] and (bone == h.hand[s] or Humanoid._is_under(skeleton, h.hand[s], bone)) \
+							and Humanoid._is_under(skeleton, bone, h.upper_arm[s]):
+						side = s
+				_body_bone_arm.append(side)
+	for i in _body_bones.size():
+		var bone := _body_bones[i]
 		var parent := skeleton.get_bone_parent(bone)
 		var length := skeleton.get_bone_global_pose(bone).origin.distance_to(skeleton.get_bone_global_pose(parent).origin)
 		var rest := skeleton.get_bone_global_rest(bone).origin.distance_to(skeleton.get_bone_global_rest(parent).origin)
+		if _body_bone_arm[i] >= 0:
+			rest *= float(limbs.arm_share[_body_bone_arm[i]])
 		bone_length_error = maxf(bone_length_error, absf(length - rest) * size)
 
 
@@ -411,6 +428,14 @@ func _measure_arm(skeleton: Skeleton3D, h: Humanoid, limbs: Node, side: int, dt:
 		if flung and _flinging[side] == 0:
 			elbow_flings += 1
 		_flinging[side] = 1 if flung else 0
+	var forearm := (skeleton.global_basis * skeleton.get_bone_global_pose(h.lower_arm[side]).basis).get_rotation_quaternion()
+	if judge and _prev_elbow_dir[side] != Vector3.ZERO:
+		var turned := forearm * _prev_forearm[side].inverse()
+		var length := (wrist - elbow).normalized()
+		var roll := 2.0 * atan2(Vector3(turned.x, turned.y, turned.z).dot(length), turned.w)
+		if absf(wrapf(roll, -PI, PI)) > FLIP_ANGLE:
+			forearm_flips += 1
+	_prev_forearm[side] = forearm
 	_prev_arm[side][0] = shoulder
 	_prev_arm[side][1] = elbow
 	_prev_arm[side][2] = wrist
@@ -520,6 +545,7 @@ func summary() -> Dictionary:
 		"knee_speed_p999": percentile(knee_speed, 99.9),
 		"knee_speed_max": _max(knee_speed),
 		"elbow_flips": elbow_flips,
+		"forearm_flips": forearm_flips,
 		"elbow_pops_per_min": elbow_pops / minutes,
 		"elbow_flings_per_min": elbow_flings / minutes,
 		"elbow_speed_p99": percentile(elbow_speed, 99.0),

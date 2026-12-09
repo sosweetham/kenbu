@@ -60,7 +60,8 @@ static func load_async(dir: String, done: Callable = Callable()) -> void:
 		var callbacks := _waiting.duplicate()
 		_waiting.clear()
 		for c: Callable in callbacks:
-			c.call(_asset if model != null else null))
+			if c.is_valid():
+				c.call(_asset if model != null else null))
 
 
 static func _keep(dir: String, model: Model) -> void:

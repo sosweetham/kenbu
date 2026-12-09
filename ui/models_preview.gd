@@ -101,6 +101,11 @@ func _draw_emblem() -> void:
 					Color(Style.EMBER, alpha), false, thick, true)
 				_emblem.draw_rect(Rect2(centre + Vector2(reach * 0.15, -reach * 0.6), block),
 					Color(Style.TIDE, alpha), false, thick, true)
+			"platform":
+				_emblem.draw_rect(Rect2(centre + Vector2(-reach, -reach * 0.3), Vector2(reach * 2.0, reach * 1.5)),
+					Color(Style.CORE.lerp(Style.VEIL, 0.3), alpha), false, thick, true)
+				_emblem.draw_line(centre + Vector2(-reach * 1.6, -reach * 0.3), centre + Vector2(reach * 1.6, -reach * 0.3),
+					Color(Style.TIDE, alpha), thick, true)
 			_:
 				_emblem.draw_rect(Rect2(centre - Vector2(reach * 0.75, reach * 1.2), Vector2(reach * 1.5, reach * 2.4)),
 					Color(Style.CORE.lerp(Style.VEIL, 0.3), alpha), false, thick, true)

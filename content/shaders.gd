@@ -20,6 +20,8 @@
 ##   on back faces).
 extends RefCounted
 
+const DepthMsaaGuard = preload("res://xr/depth_msaa_guard.gd")
+
 enum Family {
 	UNLIT_GLOW,
 	LIT_GLOW,
@@ -43,6 +45,12 @@ enum Family {
 ## saturated colour then blooms clearly without washing it to white).
 const GLOW_ENERGY: float = 2.0
 const GLOW_WHITEN: float = 0.8
+## A scene's own glow (a Vivify bundle's translated shaders): Beat Saber's bloom blurs colour x
+## alpha and adds it back, so a large surface gains about this much of its colour per unit of alpha and
+## keeps its hue. Measured on Turret Orchestra's sky (alpha its luminance, about 0.6), which the
+## reference footage shows at this brightness and no whiter.
+const SCENE_GLOW_ENERGY: float = 0.25
+const SCENE_GLOW_WHITEN: float = 0.0
 
 ## Godot blend modes for the Unity blend factor pairs (UnityEngine.Rendering.BlendMode).
 enum Blend { OPAQUE, MIX, ADD, PREMUL, MUL }
@@ -59,6 +67,7 @@ static func shader(code: String) -> Shader:
 	if s == null:
 		s = Shader.new()
 		s.code = code
+		DepthMsaaGuard.note(code)
 		_cache[code] = weakref(s)
 	return s
 
@@ -85,6 +94,55 @@ static func sampler(name: String, slot: Dictionary) -> String:
 			("filter_linear_mipmap" if mips else "filter_linear"))
 	hints.append("repeat_enable" if bool(slot.get("repeat", true)) else "repeat_disable")
 	return "uniform sampler2D %s : %s;\n" % [name, ", ".join(hints)]
+
+
+## Whether Godot draws spatial shader `code` in its transparent pass (sorted by object, no depth
+## written): a blend mode other than blend_mix, or ALPHA written in code its preprocessor keeps
+## (under any condition, a uniform's too) without ALPHA_SCISSOR_THRESHOLD or ALPHA_HASH_SCALE
+## (SceneShaderForwardClustered::ShaderData::uses_alpha_pass). `#if` expressions count as true.
+## Screen, depth and normal texture reads, which also make it transparent, are not looked at.
+static func alpha_pass(code: String) -> bool:
+	var write := RegEx.create_from_string("(?<![\\w.])(ALPHA|ALPHA_SCISSOR_THRESHOLD|ALPHA_HASH_SCALE)\\s*[-+*/]?=(?!=)")
+	var defined: Dictionary = {}
+	var open: Array[PackedByteArray] = []
+	var live := true
+	var alpha := false
+	var clipped := false
+	for raw: String in code.split("\n"):
+		var line := raw.get_slice("//", 0).strip_edges()
+		if line.begins_with("#"):
+			var words := line.substr(1).strip_edges().split(" ", false)
+			var directive := words[0] if words.size() > 0 else ""
+			var symbol := words[1].get_slice("(", 0) if words.size() > 1 else ""
+			match directive:
+				"define":
+					if live:
+						defined[symbol] = true
+				"undef":
+					if live:
+						defined.erase(symbol)
+				"ifdef", "ifndef", "if":
+					var taken := directive == "if" or defined.has(symbol) == (directive == "ifdef")
+					open.append(PackedByteArray([int(live), int(taken)]))
+					live = live and taken
+				"elif", "else":
+					if not open.is_empty():
+						var top := open[-1]
+						live = bool(top[0]) and (directive == "elif" or not bool(top[1]))
+				"endif":
+					if not open.is_empty():
+						live = bool(open.pop_back()[0])
+			continue
+		if line.begins_with("render_mode") and line.contains("blend_") and not line.contains("blend_mix"):
+			return true
+		if not live:
+			continue
+		for m: RegExMatch in write.search_all(line):
+			if m.get_string(1) == "ALPHA":
+				alpha = true
+			else:
+				clipped = true
+	return alpha and not clipped
 
 
 ## The whole shader: `state` = {blend: Blend, cull: 0 off / 1 front / 2 back, zwrite: bool,
@@ -350,8 +408,10 @@ void fragment() {
 ## set, else _Metallic and _Glossiness; _BumpMap unpacked as UnpackScaleNormal does (x from alpha
 ## times red, so DXT5nm and RGB maps both work); occlusion from the map's green; emission
 ## _EmissionColor x _EmissionMap when _EMISSION is on; `mode` 1 cuts out below _Cutoff, 2 fades
-## (alpha blend), 3 is transparent (premultiplied diffuse).
-static func standard(slots: Dictionary) -> String:
+## (alpha blend), 3 is transparent (premultiplied diffuse). Only a fade or transparent `mode` writes
+## ALPHA: Godot draws a shader that writes it at all, under a uniform that never asks, in its
+## transparent pass, sorted by object and writing no depth.
+static func standard(slots: Dictionary, mode: int) -> String:
 	var code := "uniform vec4 color : source_color = vec4(1.0);\n" + sampler("main_tex", slots.main)
 	code += """uniform vec4 main_st = vec4(1.0, 1.0, 0.0, 0.0);
 uniform float metallic = 0.0;
@@ -396,15 +456,12 @@ void fragment() {
 	AO = mix(1.0, texture(occlusion_map, uv).g, occlusion_strength);
 	EMISSION = emission_color.rgb * texture(emission_map, uv).rgb;
 	ALBEDO = albedo.rgb;
-	if (mode == 2) {
-		ALPHA = albedo.a;
-	} else if (mode == 3) {
-		ALBEDO *= albedo.a;
-		ALPHA = albedo.a;
-	}
-}
 """
-	return code
+	if mode == 2:
+		code += "\tALPHA = albedo.a;\n"
+	elif mode == 3:
+		code += "\tALBEDO *= albedo.a;\n\tALPHA = albedo.a;\n"
+	return code + "}\n"
 
 
 ## Unity's legacy and standard particle shaders (DefaultResourcesExtra Particle*.shader):
@@ -412,8 +469,9 @@ void fragment() {
 ## 1: vertex colour x tex x vertex alpha (Alpha Blended Premultiply);
 ## 2: vertex colour x tex, rgb x alpha (Additive Soft);
 ## 3: lerp(1, vertex colour x tex, its alpha) (Multiply);
-## 4: _Color x tex x vertex colour (Particles/Standard Unlit, Mobile particles).
-static func particle(slot: Dictionary, formula: int) -> String:
+## 4: _Color x tex x vertex colour (Particles/Standard Unlit, Mobile particles). Only a `blended`
+## pass writes ALPHA (Particles/Standard Unlit can be opaque).
+static func particle(slot: Dictionary, formula: int, blended: bool) -> String:
 	var body: String
 	match formula:
 		1:
@@ -433,9 +491,8 @@ uniform bool alpha_one = false;
 void fragment() {
 	vec4 tex = texture(main_tex, st(UV, main_st).xy);
 %s	ALBEDO = col.rgb;
-	ALPHA = alpha_one ? 1.0 : clamp(col.a, 0.0, 1.0);
-}
-""" % body
+%s}
+""" % [body, "\tALPHA = alpha_one ? 1.0 : clamp(col.a, 0.0, 1.0);\n" if blended else ""]
 
 
 ## Unity's Unlit/Color, Unlit/Texture, Unlit/Transparent (Cutout), Sprites/Default and the

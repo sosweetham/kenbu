@@ -219,9 +219,9 @@ pub fn decode(bundle: &Bundle, mesh: &Mesh) -> Result<Decoded> {
         let ib = &mesh.m_IndexBuffer;
         ensure!(ib.len() / index_size <= MAX_INDICES, "{} indices", ib.len() / index_size);
         indices = if short {
-            ib.chunks_exact(2).map(|c| u32::from(u16::from_le_bytes([c[0], c[1]]))).collect()
+            ib.as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_le_bytes([c[0], c[1]]))).collect()
         } else {
-            ib.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+            ib.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
         };
     }
     out.index_count = indices.len();
@@ -300,7 +300,7 @@ fn triangulate(raw: Vec<u32>, unity_topology: i32) -> Result<SubMesh> {
         }
         QUADS => {
             let mut tris = Vec::with_capacity(raw.len() / 4 * 6);
-            for q in raw.chunks_exact(4) {
+            for q in raw.as_chunks::<4>().0 {
                 tris.extend_from_slice(&[q[0], q[1], q[2], q[0], q[2], q[3]]);
             }
             (tris, TRIANGLES)
@@ -510,26 +510,26 @@ fn decode_compressed(mesh: &Mesh, out: &mut Decoded) -> Result<()> {
     ensure!(n <= MAX_VERTICES, "{n} vertices");
     out.vertex_count = n;
     let v = cm.m_Vertices.floats(0, n * 3)?;
-    out.positions = v.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    out.positions = v.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
 
     if cm.m_UV.m_NumItems > 0 {
         if cm.m_UVInfo != 0 {
             let mut src = 0usize;
-            for uv in 0..8 {
+            for (uv, slot) in out.uvs.iter_mut().enumerate().take(8) {
                 let info = (cm.m_UVInfo >> (uv * 4)) & 0xF;
                 if info & 4 != 0 {
                     let dim = 1 + (info & 3) as usize;
                     let f = cm.m_UV.floats(src, n * dim)?;
-                    out.uvs[uv] = Some(f.chunks_exact(dim).map(|c| [c[0], if dim > 1 { c[1] } else { 0.0 }]).collect());
+                    *slot = Some(f.chunks_exact(dim).map(|c| [c[0], if dim > 1 { c[1] } else { 0.0 }]).collect());
                     src += dim * n;
                 }
             }
         } else {
             let f = cm.m_UV.floats(0, n * 2)?;
-            out.uvs[0] = Some(f.chunks_exact(2).map(|c| [c[0], c[1]]).collect());
+            out.uvs[0] = Some(f.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect());
             if cm.m_UV.m_NumItems as usize >= n * 4 {
                 let f = cm.m_UV.floats(n * 2, n * 2)?;
-                out.uvs[1] = Some(f.chunks_exact(2).map(|c| [c[0], c[1]]).collect());
+                out.uvs[1] = Some(f.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect());
             }
         }
     }
@@ -540,7 +540,12 @@ fn decode_compressed(mesh: &Mesh, out: &mut Decoded) -> Result<()> {
         let d = cm.m_Normals.floats(0, count * 2)?;
         let signs = cm.m_NormalSigns.ints()?;
         out.normals = Some(
-            d.chunks_exact(2).enumerate().map(|(i, c)| unit_from_xy(c[0], c[1], signs.get(i) != Some(&0))).collect(),
+            d.as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(i, c)| unit_from_xy(c[0], c[1], signs.get(i) != Some(&0)))
+                .collect(),
         );
     }
     if cm.m_Tangents.m_NumItems > 0 {
@@ -549,7 +554,9 @@ fn decode_compressed(mesh: &Mesh, out: &mut Decoded) -> Result<()> {
         let d = cm.m_Tangents.floats(0, count * 2)?;
         let signs = cm.m_TangentSigns.ints()?;
         out.tangents = Some(
-            d.chunks_exact(2)
+            d.as_chunks::<2>()
+                .0
+                .iter()
                 .enumerate()
                 .map(|(i, c)| {
                     let v = unit_from_xy(c[0], c[1], signs.get(i * 2) != Some(&0));
@@ -563,7 +570,7 @@ fn decode_compressed(mesh: &Mesh, out: &mut Decoded) -> Result<()> {
         let count = cm.m_FloatColors.m_NumItems as usize / 4;
         ensure!(count == n, "{count} compressed colours for {n} vertices");
         let c = cm.m_FloatColors.floats(0, count * 4)?;
-        out.colors = Some(c.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect());
+        out.colors = Some(c.as_chunks::<4>().0.iter().map(|c| [c[0], c[1], c[2], c[3]]).collect());
     }
     if cm.m_Weights.m_NumItems > 0 {
         // Weights are 31sts per bone until they sum to 31; after three, a fourth is implied

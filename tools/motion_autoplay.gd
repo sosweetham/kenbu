@@ -6,8 +6,9 @@
 ##     <song folder, or part of its name under SONGS_DIR> <difficulty> <start s> <seconds> <out.json> \
 ##     [human|exact] [own-head|stand-in]
 ## `human` (the default) is autoplay's HUMAN style, `exact` its EXACT one. `own-head` (the default)
-## takes the head of autoplay's own body (`sample_head`); `stand-in` the head main.gd makes up
-## from the blades (its `_pose_desktop_head`, repeated here).
+## takes the head of autoplay's own body (`sample_head`, turned where a map turns); `stand-in` the
+## desktop preview's (`stand_in_head`, as main.gd poses it on a map that does not turn). Neither
+## depends on the notes.
 extends SceneTree
 
 const Take = preload("res://avatar/take.gd")
@@ -22,11 +23,6 @@ const Settings = preload("res://ui/settings.gd")
 
 const RATE: float = 90.0
 const BLADE_ANGLE: float = 20.0
-## main.gd's stand-in head.
-const HEAD_PITCH: float = deg_to_rad(-6.0)
-const HEAD_SWAY: float = 0.22
-const HEAD_TURN: float = 1.0
-const HEAD_SWAY_RATE: float = 5.0
 ## A person's arms span their height, and their eyes are this share of it up (xr/stature.gd).
 const EYES_PER_HEIGHT: float = 0.936
 
@@ -65,21 +61,17 @@ func _initialize() -> void:
 	take.arm_span = eye_height / EYES_PER_HEIGHT
 	var held := Blade.grip_offset(BLADE_ANGLE).affine_inverse()
 	var start := args[2].to_float()
-	var sway := 0.0
 	for i in int(args[3].to_float() * RATE):
 		var t := start + float(i) / RATE
-		autoplay.sample(0, t)
+		autoplay.sample(0, t, true)
 		var left := autoplay.out_pose
-		autoplay.sample(1, t)
+		autoplay.sample(1, t, true)
 		var right := autoplay.out_pose
 		autoplay.sample_head(t)
-		var head := autoplay.out_head
-		if stand_in:
-			sway = lerpf(sway, (left.origin.x + right.origin.x) * 0.5 * HEAD_SWAY, 1.0 - exp(-HEAD_SWAY_RATE / RATE))
-			head = Transform3D(Basis.from_euler(Vector3(HEAD_PITCH, -sway * HEAD_TURN, 0.0)), Vector3(sway, eye_height, 0.0))
+		var head := Autoplay.stand_in_head(eye_height, t) if stand_in else autoplay.out_head
 		take.add(float(i) / RATE, head, left * held, right * held)
 	var error := take.save(args[4])
-	print("motion_autoplay: %s %s %s, %d frames from %.1f s, %d passes beyond the planned body's reach in the map -> %s (%s)" % [
+	print("motion_autoplay: %s %s %s, %d frames from %.1f s, %d passes beyond the arm's reach in the map -> %s (%s)" % [
 		song.folder.get_file(), difficulty.name, "human" if autoplay.human else "exact", take.count(), start,
 		autoplay.unreached_passes, args[4], error_string(error)])
 	quit(0 if error == OK else 1)

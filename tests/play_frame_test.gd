@@ -784,6 +784,10 @@ func _check_main() -> void:
 	main.set(&"_song", song)
 	main.set(&"_difficulty", _difficulty())
 	main.call(&"_start_game", _ride_map(), _silence(SONG_SECONDS))
+	for i in 600:
+		if main.state == Main.State.PLAYING:
+			break
+		await process_frame
 	var game := main.game
 	_expect(game != null and main.state == Main.State.PLAYING, "main.gd plays the made-up ride")
 	if game == null:

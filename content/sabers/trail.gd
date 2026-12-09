@@ -15,12 +15,16 @@ extends MeshInstance3D
 
 const SAMPLES_PER_SECOND: float = 120.0
 const CROSS_SECTIONS: int = 45
+## The vertices of a ribbon of CROSS_SECTIONS.
 const VERTICES: int = CROSS_SECTIONS * 3
 ## A trail whose Length asks for more (one in the catalogue asks for 133 s) keeps its last 10 s.
 const LONGEST_SECONDS: float = 10.0
 const VERTEX_BYTES: int = 12
 
 var seconds: float = 0.4
+## Samples a second and cross-sections: the mod's unless `setup` is given others (a Vivify trail's).
+var samples_per_second: float = SAMPLES_PER_SECOND
+var cross_sections: int = CROSS_SECTIONS
 var white_seconds: float = 0.0
 var color: Color = Color.WHITE:
 	set(value):
@@ -49,17 +53,21 @@ var _bytes: PackedByteArray = PackedByteArray()
 var _array_mesh: ArrayMesh = null
 
 
-## `seconds_` is the trail's duration; `trail_material` draws it.
-func setup(seconds_: float, trail_material: Material) -> void:
+## `seconds_` is the trail's duration; `trail_material` draws it; `samples` a second and `sections`
+## along the ribbon (at least 2) when not the mod's.
+func setup(seconds_: float, trail_material: Material, samples: float = SAMPLES_PER_SECOND,
+		sections: int = CROSS_SECTIONS) -> void:
 	seconds = clampf(seconds_, 0.0, LONGEST_SECONDS)
-	_capacity = ceili(SAMPLES_PER_SECOND * seconds) + 3
+	samples_per_second = maxf(samples, 1.0)
+	cross_sections = maxi(sections, 2)
+	_capacity = ceili(samples_per_second * seconds) + 3
 	_tops.resize(_capacity)
 	_bottoms.resize(_capacity)
 	_times.resize(_capacity)
 	_mids.resize(_capacity + 1)
 	_ups.resize(_capacity + 1)
 	_along.resize(_capacity + 1)
-	_bytes.resize(VERTICES * VERTEX_BYTES)
+	_bytes.resize(cross_sections * 3 * VERTEX_BYTES)
 	top_level = true
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# The ribbon is placed in world space wherever this node is.
@@ -91,7 +99,7 @@ func record(top: Vector3, bottom: Vector3, t: float) -> void:
 		_prev_bottom = bottom
 		_prev_time = t
 		visible = true
-	var step := 1.0 / SAMPLES_PER_SECOND
+	var step := 1.0 / samples_per_second
 	var span := t - _prev_time
 	# Samples at fixed steps between the last frame's pose and this one's (SaberTrail.LateUpdate).
 	while _last_sample + step <= t:
@@ -146,8 +154,8 @@ func _draw(top: Vector3, bottom: Vector3, t: float) -> void:
 	var total := _along[n - 1]
 	var width := (top - bottom).length() * 0.5
 	var segment := 0
-	for s in CROSS_SECTIONS:
-		var at := total * float(s) / float(CROSS_SECTIONS - 1)
+	for s in cross_sections:
+		var at := total * float(s) / float(cross_sections - 1)
 		while segment < n - 2 and _along[segment + 1] < at:
 			segment += 1
 		var p := _mids[0]
@@ -199,14 +207,15 @@ func _paint() -> void:
 	if _array_mesh == null:
 		return
 	var white_share := clampf(white_seconds / seconds, 0.0, 1.0) if seconds > 0.0 else 0.0
+	var count := cross_sections * 3
 	var vertices := PackedVector3Array()
-	vertices.resize(VERTICES)
+	vertices.resize(count)
 	var uvs := PackedVector2Array()
-	uvs.resize(VERTICES)
+	uvs.resize(count)
 	var colors := PackedColorArray()
-	colors.resize(VERTICES)
-	for s in CROSS_SECTIONS:
-		var v := float(s) / float(CROSS_SECTIONS - 1)
+	colors.resize(count)
+	for s in cross_sections:
+		var v := float(s) / float(cross_sections - 1)
 		var c := color
 		if v < white_share:
 			c = Color.WHITE.lerp(color, v / white_share)
@@ -214,7 +223,7 @@ func _paint() -> void:
 			uvs[s * 3 + side] = Vector2(float(side) * 0.5, v)
 			colors[s * 3 + side] = c
 	var indices := PackedInt32Array()
-	for s in CROSS_SECTIONS - 1:
+	for s in cross_sections - 1:
 		var a := s * 3
 		var b := (s + 1) * 3
 		for corner: int in [b, b + 1, a, b + 1, a + 1, a, b + 1, b + 2, a + 1, b + 2, a + 2, a + 1]:

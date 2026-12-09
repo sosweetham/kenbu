@@ -11,8 +11,10 @@
 //! Exit status: 0 converted; 1 the bundle cannot be converted (malformed, unsupported or a crash
 //! inside the parser, all reported, never a panic); 2 bad usage; 3 the time limit ran out.
 
+mod animation;
 mod builtin;
 mod bundle;
+mod cloth;
 mod container;
 mod convert;
 #[cfg(test)]

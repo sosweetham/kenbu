@@ -1,9 +1,10 @@
-## Headless check of main.gd's scene flow: the library scan, menu music, play, pause from the menu
-## button and from Escape, headset focus, restart, results with retry and back, a downloaded song
-## joining the library, the avatar shown beside the menu on the settings page (as in the headset,
-## KENBU_SHOWROOM), a song moved to the Trash (a stand-in Trash), quit, and an empty songs folder. Runs with
-## --xr-mode off, so the rig is the desktop one; game.finished is emitted with a made-up result.
-## Settings and scores go to scratch files in user://, removed afterwards.
+## Headless check of main.gd's scene flow: the library scan, menu music, play with the chosen models
+## read beside the map, pause from the menu button and from Escape, headset focus, restart, results
+## with retry and back, a downloaded song joining the library, the avatar shown beside the menu on
+## the settings page (as in the headset, KENBU_SHOWROOM), a song moved to the Trash (a stand-in
+## Trash), quit, and an empty songs folder. Runs with --xr-mode off, so the rig is the desktop one;
+## game.finished is emitted with a made-up result. Settings and scores go to scratch files in
+## user://, removed afterwards.
 ##   godot --headless --xr-mode off --path . --script res://tests/flow_test.gd
 extends SceneTree
 
@@ -56,7 +57,7 @@ func _initialize() -> void:
 		["library scan", _wait_for_scan],
 		["menu music", _wait_for_music],
 		["the avatar beside the menu follows its pages", _check_showroom],
-		["play request", _request_play],
+		["play request reads the chosen models beside the map", _request_play_with_models],
 		["start of play", _wait_for_play],
 		["pause with the menu button", _pause_with_menu_button],
 		["resume from the pause screen", _resume_from_pause_screen],
@@ -233,6 +234,22 @@ func _request_play() -> bool:
 	_expect(not _main.menu_panel.is_shown(), "the song list stays up while loading")
 	_expect(_main.notice_panel.is_shown(), "no loading indicator while loading")
 	return true
+
+
+## Play reads the chosen notes, walls and sabers on workers while the map loads (main.gd
+## `_read_content`), so the play's build finds them kept instead of reading them in one frame.
+## The folders need not exist: an unreadable model is left to the build, which warns and goes on.
+func _request_play_with_models() -> bool:
+	print("     the next two errors are expected: the chosen models' folders do not exist")
+	var unread := "0123456789abcdef0123456789abcdef"
+	_main.settings.note_model = unread
+	_main.settings.wall_model = unread
+	var played := _request_play()
+	_expect(_main._content_pending == 2,
+		"play() reads %d of the chosen note set and walls, not 2" % _main._content_pending)
+	_main.settings.note_model = ""
+	_main.settings.wall_model = ""
+	return played
 
 
 func _wait_for_play() -> bool:

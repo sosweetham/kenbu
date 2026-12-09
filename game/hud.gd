@@ -38,6 +38,9 @@ const RANK_COLORS: Dictionary = {
 }
 ## Seconds a broken combo stays marked.
 const BREAK_SECONDS: float = 0.5
+## Over a map's own scenery (`draw_over_scenery`) the read-outs draw last, after every transparent
+## queue a map's materials take (content/translated/translated.gd `priority`), texts over plates.
+const OVER_PRIORITY: int = Material.RENDER_PRIORITY_MAX - 2
 
 var _combo: Label3D
 var _multiplier: Label3D
@@ -104,6 +107,44 @@ func setup(eye_height: float, energy_color: Color, length: float, scored: bool) 
 	_progress = _bar(right, Vector3(0.0, -0.4 if scored else -0.07, 0.0), BAR_WIDTH, Palette.TEXT,
 		_flat(Palette.TEXT))
 	Layers.apply(self, Layers.HUD)
+
+
+## Draws the plates through whatever stands between them and the player, or depth-tested again.
+## A Vivify map builds its own world around the lanes, where Beat Saber's environment keeps clear of
+## the game's HUD; Kenbu's plates stand beside the runway and would sink into that world.
+func draw_over_scenery(over: bool) -> void:
+	for node in find_children("*", "GeometryInstance3D", true, false):
+		# The energy line lies on the floor under the notes, which it must not cover.
+		if node == _floor_energy:
+			continue
+		if node is Label3D:
+			var label := node as Label3D
+			label.no_depth_test = over
+			label.render_priority = OVER_PRIORITY + 2 if over else 2
+			label.outline_render_priority = OVER_PRIORITY + 1 if over else 1
+		elif node is MeshInstance3D:
+			var mesh := node as MeshInstance3D
+			var flat := mesh.material_override as StandardMaterial3D
+			if flat != null:
+				flat.no_depth_test = over
+				flat.render_priority = OVER_PRIORITY if over else 0
+				if over:
+					flat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				elif flat.albedo_color.a >= 1.0 and flat.blend_mode == BaseMaterial3D.BLEND_MODE_MIX:
+					flat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			elif mesh.material_override == _steps and _steps != null:
+				_steps.shader = _gauge_over() if over else GAUGE_SHADER
+				_steps.render_priority = OVER_PRIORITY + 1 if over else 0
+
+
+static var _gauge_over_shader: Shader = null
+
+
+static func _gauge_over() -> Shader:
+	if _gauge_over_shader == null:
+		_gauge_over_shader = Shader.new()
+		_gauge_over_shader.code = GAUGE_SHADER.code.replace("depth_draw_never,", "depth_draw_never, depth_test_disabled,")
+	return _gauge_over_shader
 
 
 ## `accuracy` is the score so far against a perfect run so far, 0..1; `seconds` the song time.

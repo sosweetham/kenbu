@@ -83,7 +83,6 @@ const CENTRE_WEIGHT: float = 0.02
 ## pose its own motion shows: see `_estimate_hands`.
 func setup(avatar_: Node3D, take_: Take, arm_span: float = 0.0) -> void:
 	avatar = avatar_
-	avatar.follows_autoplay = false
 	take = take_
 	metrics = Metrics.new()
 	frame = 0
@@ -106,6 +105,8 @@ func setup(avatar_: Node3D, take_: Take, arm_span: float = 0.0) -> void:
 			_refine_hands()
 		if span <= 0.0:
 			_size_from_reach(eyes)
+	# A take starts the body afresh, sized anew or not.
+	avatar.reset()
 	if not skeleton.skeleton_updated.is_connected(_on_updated):
 		skeleton.skeleton_updated.connect(_on_updated)
 

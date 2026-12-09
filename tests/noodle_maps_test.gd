@@ -327,7 +327,8 @@ func _check_noodle_v3(folder: String) -> void:
 	_expect(notes[3].x == 3.0 and notes[3].noodle != null and notes[3].noodle.flags == Beatmap.Noodle.WORLD_ROTATED
 		and _same_quaternion(notes[3].noodle.world_rotation, Points.unity_euler(Vector3(0, 45, 0))),
 		"v3 a bad coordinates value keeps the place vanilla and the worldRotation read before it")
-	_expect(notes[4].noodle == null, "v3 gravity, look and flip are counted, an undefined path name reads as none")
+	_expect(notes[4].noodle != null and notes[4].noodle.flags == Beatmap.Noodle.NO_GRAVITY
+		and notes[4].noodle.paths.is_empty(), "v3 disableNoteGravity is read and counted, look and flip are counted, an undefined path name reads as none")
 	_expect(notes[5].noodle == null, "v3 a worldRotation of two numbers drops the object's Noodle data")
 	_expect(notes[6].x == 1.5 and notes[7].x == 2.25 and notes[7].y == 1.0 and notes[7].chain_head,
 		"v3: the chain's head is found at its converted place")
@@ -531,6 +532,9 @@ func _check_noodle_v2(folder: String) -> void:
 				_quaternion(sample["player_root_rotation_godot"])), "v2 spin at %s" % sample["event_fraction"])
 	else:
 		_fail("v2: %d track events" % events.size())
+	var free := beatmap.notes.filter(func(n: Beatmap.Note) -> bool:
+		return n.noodle != null and n.noodle.flags & Beatmap.Noodle.NO_GRAVITY != 0)
+	_expect(free.size() == 1 and is_equal_approx(free[0].beat, 6.0), "v2 _disableNoteGravity is read")
 	for warning: String in ["Noodle Extensions data Kenbu does not play: _disableNoteGravity (1), _flip (1)",
 			"unknown custom data ignored on notes: _scale (1), _animation._time (1)"]:
 		_expect(_has_warning(beatmap, warning), "noodle v2: no warning \"%s\" in %s" % [warning, beatmap.warnings])
@@ -755,7 +759,7 @@ func _check_library(songs_dir: String) -> void:
 				_expect(beatmap.fake_notes.is_empty() and beatmap.fake_obstacles.is_empty() and beatmap.fake_bombs.is_empty()
 					and beatmap.fake_chain_links.is_empty() and beatmap.player_tracks.is_empty() and beatmap.links.is_empty()
 					and _without_noodle(beatmap), "%s %s %s: Noodle data without Noodle" % [song.key, d.characteristic, d.name])
-	_expect_eq("library: difficulties that read Noodle Extensions", noodle_difficulties, 37)
+	_expect_eq("library: difficulties that read Noodle Extensions", noodle_difficulties, 38)
 	_expect_eq("library: difficulties whose objects turn", rotating, 7)
 	_check_load_time(songs)
 
@@ -1092,7 +1096,7 @@ func _check_load_time(songs: Array[Song]) -> void:
 			with_noodle += spent
 		else:
 			without += spent
-	print("noodle_maps_test: library loaded in %.2f s with Noodle Extensions read, %.2f s without (two passes each); its 37 Noodle difficulties %.2f s and %.2f s"
+	print("noodle_maps_test: library loaded in %.2f s with Noodle Extensions read, %.2f s without (two passes each); its 38 Noodle difficulties %.2f s and %.2f s"
 		% [with_noodle / 1e6, without / 1e6, noodle_only[0] / 1e6, noodle_only[1] / 1e6])
 	_expect(with_noodle <= without * LOAD_SLACK, "loading the library with Noodle Extensions takes %.2f s, without %.2f s"
 		% [with_noodle / 1e6, without / 1e6])

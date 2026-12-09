@@ -4,6 +4,8 @@
 extends Node3D
 
 enum State { BROWSE, LOADING, PLAYING, PAUSED, RESULTS }
+## Where a hand's grip comes from (`_grip_pose`).
+enum GripFrom { NONE, CONTROLLER, BLADE, REST }
 
 ## Every change of `state`.
 signal state_changed(new_state: State)
@@ -21,6 +23,7 @@ const Media = preload("res://maps/media.gd")
 const Song = preload("res://maps/song.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
 const Beatmap = preload("res://maps/beatmap.gd")
+const VivifyBundle = preload("res://game/vivify/bundle.gd")
 const Game = preload("res://game/game.gd")
 const Blade = preload("res://game/blade.gd")
 const Autoplay = preload("res://game/autoplay.gd")
@@ -32,6 +35,16 @@ const Stature = preload("res://xr/stature.gd")
 const WorldPanel = preload("res://xr/panel.gd")
 const Notice = preload("res://xr/notice.gd")
 const Avatars = preload("res://content/avatars/avatars.gd")
+const NoteSet = preload("res://content/notes/note_set.gd")
+const WallSet = preload("res://content/walls/wall_set.gd")
+const Sabers = preload("res://content/sabers/library.gd")
+const Sfx = preload("res://game/sfx.gd")
+const Platforms = preload("res://content/platforms/platforms.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
+const Platform = preload("res://content/platforms/platform.gd")
+const ContentLoader = preload("res://content/loader.gd")
+const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
+const Decoder = preload("res://game/cinema/decoder.gd")
 
 ## Panel distances from the eyes in VR, in metres.
 const SCREEN_DISTANCE: float = 2.1
@@ -68,13 +81,9 @@ const MEASURED_HAPTIC_SECONDS: float = 0.12
 ## heading, holding its grip tilted up by REST_TILT.
 const REST_HAND := Vector3(0.22, -0.52, -0.28)
 const REST_TILT: float = deg_to_rad(15.0)
-## The desktop player's head when no body plays (autoplay's exact style, or no song): it looks
-## down the track, a little down, and leans after the hands by HEAD_SWAY of their mean offset,
-## turning HEAD_TURN radians per metre leaned.
-const HEAD_PITCH: float = deg_to_rad(-6.0)
-const HEAD_SWAY: float = 0.22
-const HEAD_TURN: float = 1.0
-const HEAD_SWAY_RATE: float = 5.0
+## A hand that goes from resting to holding its blade or back (a song's start and end) moves there
+## over this long, eased, instead of in one frame.
+const GRIP_SWITCH_SECONDS: float = 0.2
 const NOT_CHOSEN: String = "-"
 
 ## Read in _ready; set it before then to use another settings file.
@@ -117,6 +126,12 @@ var _scan_task: int = -1
 var _scan_out: Dictionary = {}
 var _load_task: int = -1
 var _load_out: Dictionary = {}
+## The map and audio are read (`_load_task` is done) and wait for the custom models.
+var _load_read: bool = false
+## Custom models of the play still being read and finished (`_read_content`).
+var _content_pending: int = 0
+## The video option (game/world.gd `begin_song`) of the song loaded last, {} without one.
+var _video: Dictionary = {}
 var _after_notice: Callable = Callable()
 var _focused: bool = true
 var _panels: Array[WorldPanel] = []
@@ -141,9 +156,21 @@ var _avatar_share: float = 1.0
 var _offer_skipped: bool = false
 ## The avatar choice (ui/settings.gd `avatar_model`) last put on; NOT_CHOSEN before the first.
 var _avatar_choice: String = NOT_CHOSEN
+## The platform choice (ui/settings.gd `platform_model`) last stood in the world, or being loaded;
+## NOT_CHOSEN before the first.
+var _platform_choice: String = NOT_CHOSEN
+## The environment (game/env/presets/catalog.gd) standing or loading.
+var _environment_choice: String = NOT_CHOSEN
 ## The play's blade of each hand, null without one (no play, or a one-blade map's left hand).
 var _blades: Array[Blade] = [null, null]
-var _head_sway: float = 0.0
+## The desktop stand-in head's clock, seconds.
+var _stand_in_time: float = 0.0
+## Per hand: where `_grip_pose` takes its grip from (GripFrom), the grip it last gave, the grip it
+## eases from since its source changed and how far through that ease it is (GRIP_SWITCH_SECONDS).
+var _grip_from: PackedInt32Array = PackedInt32Array([GripFrom.NONE, GripFrom.NONE])
+var _grip_last: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _grip_eased_from: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _grip_switch: PackedFloat32Array = PackedFloat32Array([1.0, 1.0])
 
 
 func _ready() -> void:
@@ -167,6 +194,10 @@ func _ready() -> void:
 	world = World.new()
 	world.reduce_flashing = settings.reduce_flashing
 	add_child(world)
+	settings.saved.connect(_follow_platform_choice)
+	_follow_platform_choice()
+	settings.saved.connect(_follow_environment_choice)
+	_follow_environment_choice()
 	spectator = Spectator.new()
 	spectator.setup(rig, settings)
 	add_child(spectator)
@@ -233,6 +264,10 @@ func _process(delta: float) -> void:
 	if _load_task != -1 and WorkerThreadPool.is_task_completed(_load_task):
 		WorkerThreadPool.wait_for_task_completion(_load_task)
 		_load_task = -1
+		_load_read = true
+		_finish_vivify(_load_out.get("beatmap"))
+	if _load_read and _content_pending == 0:
+		_load_read = false
 		_on_load_done()
 	if not _unplaced.is_empty() and rig.head_height() > MIN_EYE_HEIGHT:
 		var anchor := _panel_place()
@@ -267,12 +302,13 @@ func _exit_tree() -> void:
 			WorkerThreadPool.wait_for_task_completion(task)
 	_scan_task = -1
 	_load_task = -1
+	VivifyBundle.release()
 
 
 ## Reads the songs folder on a worker thread, then shows the song list. SONGS_DIR in the
 ## environment overrides the songs_dir setting.
 func scan() -> void:
-	if _scan_task != -1 or _load_task != -1:
+	if _scan_task != -1 or _is_loading():
 		return
 	_songs_dir = OS.get_environment("SONGS_DIR")
 	if _songs_dir.is_empty():
@@ -330,8 +366,10 @@ func delete_song(song: Song) -> void:
 
 
 ## Loads a difficulty's beatmap and audio on a worker thread, then plays it.
+## The custom models are read and finished meanwhile, and the play is built a step a frame
+## (game.gd `start_over_frames`): in the headset a long frame is a frozen picture.
 func play(song: Song, difficulty: Difficulty) -> void:
-	if _scan_task != -1 or _load_task != -1:
+	if _scan_task != -1 or _is_loading():
 		return
 	_free_game()
 	_song = song
@@ -341,7 +379,46 @@ func play(song: Song, difficulty: Difficulty) -> void:
 	_show_notice("Loading %s…" % song.title, true)
 	var out := {}
 	_load_out = out
-	_load_task = WorkerThreadPool.add_task(_load_level.bind(song, difficulty, out), false, "Load map")
+	_load_task = WorkerThreadPool.add_task(
+		_load_level.bind(song, difficulty, not Sfx.has_streams(), settings.map_videos, out), false,
+		"Load map")
+	_read_content(settings.game_options(rig.is_xr()))
+
+
+## From Play until the play begins: the map and audio, the custom models, the play's own build.
+func _is_loading() -> bool:
+	return _load_task != -1 or _load_read or _content_pending > 0 or (game != null and game.is_building())
+
+
+## Reads the play's custom notes, walls and sabers on workers and finishes them over frames, so the
+## play's build finds them kept (content/notes/note_set.gd `cached` and the others).
+func _read_content(options: Dictionary) -> void:
+	var note_dir := String(options.get("note_dir", ""))
+	var wall_dir := String(options.get("wall_dir", ""))
+	var saber_dir := String(options.get("saber_dir", ""))
+	if not note_dir.is_empty():
+		_content_pending += 1
+		NoteSet.cache_async(note_dir, _on_content_read)
+	if not wall_dir.is_empty():
+		_content_pending += 1
+		WallSet.cache_async(wall_dir, _on_content_read)
+	if not saber_dir.is_empty():
+		_content_pending += 1
+		Sabers.load_async(Sabers.folder(saber_dir), _on_content_read)
+
+
+## A Vivify map's bundle, read on the map loader's worker (game/vivify/bundle.gd), is finished over
+## frames here, so the play's build (game/vivify/scene.gd) finds its textures and materials made.
+func _finish_vivify(beatmap: Beatmap) -> void:
+	if beatmap == null or beatmap.vivify == null or beatmap.vivify.model == null:
+		return
+	_content_pending += 1
+	ContentLoader.finish_over_frames(beatmap.vivify.model, _on_content_read)
+
+
+## A model that cannot be read is left to the play's build, which says so as before.
+func _on_content_read(_made: Variant) -> void:
+	_content_pending -= 1
 
 
 ## Back into the paused song.
@@ -358,15 +435,22 @@ func _scan_folder(dir: String, out: Dictionary) -> void:
 	out["songs"] = Library.scan(dir)
 
 
-func _load_level(song: Song, difficulty: Difficulty, out: Dictionary) -> void:
+func _load_level(song: Song, difficulty: Difficulty, sounds: bool, videos: bool,
+		out: Dictionary) -> void:
 	out["beatmap"] = Loader.load_beatmap(song, difficulty, true)
+	if out["beatmap"] != null:
+		VivifyBundle.prepare((out["beatmap"] as Beatmap).vivify)
 	out["audio"] = Media.load_audio(song.audio_path)
+	out["video"] = Decoder.video_option(song.cinema, song.folder) if videos else {}
+	if sounds:
+		out["sounds"] = Sfx.make_streams()
 
 
 func _on_scan_done() -> void:
 	songs.assign(_scan_out.get("songs", []))
 	_scan_out = {}
 	menu.set_songs(songs)
+	menu.preload_pages()
 	# An empty library opens the menu too: it says so, its settings page picks another folder (or
 	# reads this one again) and its BeatSaver page downloads songs into it.
 	_show_browse()
@@ -375,6 +459,9 @@ func _on_scan_done() -> void:
 func _on_load_done() -> void:
 	var beatmap: Beatmap = _load_out.get("beatmap")
 	var audio: AudioStream = _load_out.get("audio")
+	if _load_out.has("sounds"):
+		Sfx.keep_streams(_load_out["sounds"])
+	_video = _load_out.get("video", {})
 	_load_out = {}
 	if beatmap == null or audio == null:
 		_set_state(State.BROWSE)
@@ -387,7 +474,6 @@ func _on_load_done() -> void:
 
 
 func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
-	_hide(notice_panel)
 	_options = settings.game_options(rig.is_xr())
 	if float(_options["swing_grace"]) < 0.0:
 		_options["swing_grace"] = rig.input_lag()
@@ -397,12 +483,19 @@ func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
 	else:
 		_avatar_eyes = _player_height()
 	_options["player_height"] = _avatar_eyes
+	_options["video"] = _video
 	game = Game.new()
 	game.name = "Game"
 	game.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(game)
 	game.finished.connect(_on_finished)
-	game.start(_song, _difficulty, beatmap, audio, rig, _options)
+	game.built.connect(_on_game_built)
+	game.start_over_frames(_song, _difficulty, beatmap, audio, rig, _options)
+
+
+## The play has begun (game.gd `built`); the loading notice gives way to it.
+func _on_game_built() -> void:
+	_hide(notice_panel)
 	for child in game.get_children():
 		var blade := child as Blade
 		if blade != null:
@@ -410,6 +503,7 @@ func _start_game(beatmap: Beatmap, audio: AudioStream) -> void:
 	if avatar != null and avatar.has_method(&"watch_score"):
 		avatar.call(&"watch_score", _game_score())
 		avatar.call(&"raise_event", "OnLevelStart")
+	world.watch_score(_game_score())
 	_set_state(State.PLAYING)
 	if not _focused:
 		_pause_game(false)
@@ -434,8 +528,9 @@ func _player_span(eyes: float) -> float:
 	return stature.arm_span(eyes)
 
 
+## A play being built (game.gd `start_over_frames`) has taken its size already.
 func _in_song() -> bool:
-	return state == State.PLAYING or state == State.PAUSED
+	return state == State.PLAYING or state == State.PAUSED or (game != null and game.is_building())
 
 
 ## Feeds the tracked head and grips to the player's measure. A song keeps the size it started
@@ -549,6 +644,7 @@ func _on_finished(result: Dictionary) -> void:
 	Scores.record(_song, _difficulty, outcome)
 	if avatar != null and avatar.has_method(&"raise_event"):
 		avatar.call(&"raise_event", "OnLevelFail" if bool(result.get("failed", false)) else "OnLevelFinish")
+	world.raise_platform_event("OnLevelFail" if bool(result.get("failed", false)) else "OnLevelFinish")
 	_free_game()
 	_hide_panels()
 	_set_state(State.RESULTS)
@@ -560,6 +656,8 @@ func _free_game() -> void:
 	if game == null:
 		return
 	game.finished.disconnect(_on_finished)
+	if game.built.is_connected(_on_game_built):
+		game.built.disconnect(_on_game_built)
 	game.queue_free()
 	game = null
 	# The game gives the play space back as it leaves the tree, after the next screen is placed.
@@ -705,7 +803,7 @@ func _panel_place() -> Transform3D:
 ## or turned (Noodle parents the game's pause menu to the player for the same reason,
 ## NoodleExtensions Animation/PlayerTrack.cs).
 func _play_space() -> Transform3D:
-	if game != null and _in_song():
+	if game != null and (state == State.PLAYING or state == State.PAUSED):
 		return game.lane_frame()
 	return rig.origin().global_transform
 
@@ -766,6 +864,8 @@ func _set_state(next: State) -> void:
 		_avatar_choice = NOT_CHOSEN
 	elif next == State.BROWSE or next == State.RESULTS:
 		_follow_avatar_choice()
+		_follow_platform_choice()
+		_follow_environment_choice()
 	state_changed.emit(next)
 
 
@@ -799,6 +899,59 @@ func _follow_avatar_choice() -> void:
 		_on_avatar_worn(false, "it is not installed")
 	else:
 		avatar.call(&"wear_imported", Avatars.dir_of(md5))
+
+
+## Stands the platform the settings name in the world (Kenbu's own stand for none), between songs
+## only. It is read on a worker (content/loader.gd `load_async`) and built when ready; Kenbu's stand
+## or the last platform stays until then, and one that cannot be read leaves Kenbu's.
+func _follow_platform_choice() -> void:
+	if _in_song() or state == State.LOADING:
+		return
+	var md5 := settings.platform_model
+	if md5 == _platform_choice:
+		return
+	_platform_choice = md5
+	if md5.is_empty() or not Platforms.is_installed(md5):
+		world.set_platform(null)
+		return
+	ShaderPorts.register()
+	ContentLoader.load_async(Platforms.dir_of(md5), func(model: RefCounted) -> void:
+		# The choice moved on while this one loaded, or a song began: the next follow stands it.
+		if _platform_choice != md5 or _in_song() or state == State.LOADING:
+			if model != null:
+				model.call(&"release")
+			if _platform_choice == md5:
+				_platform_choice = NOT_CHOSEN
+			return
+		var built: Node3D = Platform.build(model) if model != null else null
+		if built == null:
+			push_warning("The platform %s cannot be shown; Kenbu's stand is in its place." % md5)
+			if model != null:
+				model.call(&"release")
+		world.set_platform(built))
+
+
+## Stands the environment chosen in the settings, read on a worker; between songs only, like the
+## platform.
+func _follow_environment_choice() -> void:
+	if _in_song() or state == State.LOADING:
+		return
+	var id := settings.environment
+	if id == _environment_choice:
+		return
+	_environment_choice = id
+	EnvCatalog.load_async(id, func(built: Node3D) -> void:
+		# The choice moved on while this one loaded, or a song began: the next follow stands it.
+		if _environment_choice != id or _in_song() or state == State.LOADING:
+			if built != null:
+				built.free()
+			if _environment_choice == id:
+				_environment_choice = NOT_CHOSEN
+			return
+		world.set_preset(built)
+		if built == null and id != EnvCatalog.ECLIPSE:
+			# The settings page says why (catalog.gd `describe`).
+			settings.saved.emit())
 
 
 func _on_avatar_worn(ok: bool, message: String) -> void:
@@ -846,7 +999,7 @@ func _make_part(path: String, node_name: String) -> Node:
 ## Hands the avatar (and the recorder) this frame's head and grip poses, never smoothed: in the
 ## headset the controllers' grips, which the blades are drawn from in a running song, so hands and
 ## blades cannot part. In the desktop preview the grips are the ones autoplay's blades imply and
-## the head is that of the body autoplay planned them for.
+## the head is the stand-in (`_pose_desktop_head`), which autoplay plans those blades around.
 func _drive_avatar(delta: float) -> void:
 	var xr := rig.is_xr()
 	if not xr:
@@ -855,8 +1008,8 @@ func _drive_avatar(delta: float) -> void:
 		return
 	var head := rig.head().global_transform
 	var tracked := not xr or rig.head_height() > MIN_EYE_HEIGHT
-	var left := _grip_pose(Rig.LEFT, head)
-	var right := _grip_pose(Rig.RIGHT, head)
+	var left := _grip_pose(Rig.LEFT, head, delta)
+	var right := _grip_pose(Rig.RIGHT, head, delta)
 	if _recorder_records and tracked:
 		_recorder.call(&"record", head, left, right, delta)
 	if avatar == null:
@@ -873,7 +1026,8 @@ func _drive_avatar(delta: float) -> void:
 
 
 ## Sizes the avatar for the player's eye height and arm span, which the recorder keeps with its
-## take. Sizing resets the avatar's pose, so it happens at set moments only: when tracking starts,
+## take. Sizing anew resets the avatar's pose (one that keeps its size keeps its pose: avatar.gd
+## `calibrate`), so it happens at set moments only: when tracking starts,
 ## when a song starts, and between songs on a recenter or when the height changes.
 func _size_avatar() -> void:
 	_avatar_eyes = _player_height()
@@ -889,7 +1043,7 @@ func _size_avatar() -> void:
 
 ## The worn avatar's height against the headset player's (ui/settings.gd `avatar_height`): what
 ## the body looks up is the avatar actually on (Kenbu's own after a failure). The desktop preview's
-## head is that of the body autoplay planned at the set height, which the avatar stands at.
+## stand-in head is at the set height, which the avatar stands at.
 func _worn_share() -> float:
 	if avatar == null or not rig.is_xr():
 		return 1.0
@@ -897,38 +1051,43 @@ func _worn_share() -> float:
 	return settings.avatar_height((dir as String).get_file() if dir is String else "")
 
 
-func _grip_pose(hand: int, head: Transform3D) -> Transform3D:
+## `hand`'s grip this frame, `delta` seconds on: the controller's, else its blade's, else resting
+## by the head. A hand that changes between its blade and resting eases across (GRIP_SWITCH_SECONDS)
+## from the grip it had; a controller is followed as it is.
+func _grip_pose(hand: int, head: Transform3D, delta: float) -> Transform3D:
+	var from := GripFrom.REST
+	var pose := Transform3D.IDENTITY
 	# A paused song's blades hold still while the player's hands go on to the pause panel.
-	if rig.is_xr() and rig.has_tracking(hand):
-		return rig.grip(hand).global_transform.orthonormalized()
 	var blade := _blades[hand]
-	if blade != null and is_instance_valid(blade) and blade.is_inside_tree():
-		return blade.global_transform * blade.held.affine_inverse()
-	var facing := Basis(Vector3.UP, Spring.heading(head.basis))
-	var side := -1.0 if hand == Rig.LEFT else 1.0
-	return Transform3D(facing * Basis(Vector3.RIGHT, REST_TILT),
-		head.origin + facing * Vector3(REST_HAND.x * side, REST_HAND.y, REST_HAND.z))
+	if rig.is_xr() and rig.has_tracking(hand):
+		from = GripFrom.CONTROLLER
+		pose = rig.grip(hand).global_transform.orthonormalized()
+	elif blade != null and is_instance_valid(blade) and blade.is_inside_tree():
+		from = GripFrom.BLADE
+		pose = blade.global_transform * blade.held.affine_inverse()
+	else:
+		var facing := Basis(Vector3.UP, Spring.heading(head.basis))
+		var side := -1.0 if hand == Rig.LEFT else 1.0
+		pose = Transform3D(facing * Basis(Vector3.RIGHT, REST_TILT),
+			head.origin + facing * Vector3(REST_HAND.x * side, REST_HAND.y, REST_HAND.z))
+	if from != _grip_from[hand]:
+		var eases := from != GripFrom.CONTROLLER and _grip_from[hand] != GripFrom.CONTROLLER and _grip_from[hand] != GripFrom.NONE
+		_grip_switch[hand] = 0.0 if eases else 1.0
+		_grip_eased_from[hand] = _grip_last[hand]
+		_grip_from[hand] = from
+	if _grip_switch[hand] < 1.0:
+		_grip_switch[hand] = minf(_grip_switch[hand] + delta / GRIP_SWITCH_SECONDS, 1.0)
+		pose = _grip_eased_from[hand].interpolate_with(pose, smoothstep(0.0, 1.0, _grip_switch[hand]))
+	_grip_last[hand] = pose
+	return pose
 
 
-## The game (priority 0) has sampled autoplay for this frame before this runs (priority 50), so the
-## head, the blades and the avatar's body belong to one moment.
+## The desktop player's head: autoplay's stand-in (game/autoplay.gd `stand_in_head`) at the set
+## height, down the runway wherever rotated lanes and a moving map have taken it, and turned as
+## autoplay's planned body turns where a map turns its passes (game.gd `stand_in_frame`). It moves
+## smoothly on its own clock and never with the notes, which is what the avatar under it stands on.
 func _pose_desktop_head(delta: float) -> void:
-	if Autoplay.body_frame == Engine.get_process_frames():
-		_head_sway = Autoplay.body_head.origin.x
-		rig.pose_head(rig.global_transform.affine_inverse() * Autoplay.body_head)
-		return
-	var lean := 0.0
-	var hands := 0
-	# The stand-in looks down the runway, wherever rotated lanes have turned it.
-	var lanes := Basis(Vector3.UP, game.lane_yaw()) if game != null else Basis.IDENTITY
-	var to_lanes := _play_space().affine_inverse()
-	for blade in _blades:
-		if blade != null and is_instance_valid(blade) and blade.is_inside_tree():
-			lean += (to_lanes * blade.global_position).x
-			hands += 1
-	if hands > 0:
-		lean *= HEAD_SWAY / float(hands)
-	_head_sway = lerpf(_head_sway, lean, 1.0 - exp(-HEAD_SWAY_RATE * delta))
-	rig.pose_head(Transform3D(
-		lanes * Basis.from_euler(Vector3(HEAD_PITCH, -_head_sway * HEAD_TURN, 0.0)),
-		lanes * Vector3(_head_sway, settings.player_height, 0.0)))
+	_stand_in_time += delta
+	var space := game.stand_in_frame() if game != null and (state == State.PLAYING or state == State.PAUSED) else _play_space()
+	var head := space * Autoplay.stand_in_head(settings.player_height, _stand_in_time)
+	rig.pose_head(rig.global_transform.affine_inverse() * head)

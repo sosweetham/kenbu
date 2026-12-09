@@ -20,6 +20,7 @@ const Tracks = preload("res://game/heck/tracks.gd")
 const Points = preload("res://maps/points.gd")
 const Layers = preload("res://game/layers.gd")
 const Difficulty = preload("res://maps/difficulty.gd")
+const Mirror = preload("res://game/env/mirror.gd")
 
 ## Maps park what they hide tens of kilometres away; nothing whose nearest part may be further than
 ## this is drawn (`_out_of_reach`).
@@ -55,11 +56,15 @@ const PARTS: Dictionary = {
 	Enhance.Category.FLOOR: [&"Floor"],
 	Enhance.Category.MOTES: [&"Motes"],
 	Enhance.Category.SHAPES: [&"ShardsLeft", &"ShardsRight"],
+	Enhance.Category.SPECTRUM: [&"Spectrum"],
 }
-## World parts that are the lights of an event type.
+## World parts that are the lights of an event type. Eclipse draws types 10 and 11 in its sky, so
+## only an environment preset has an Aurora part.
 const RIG_PARTS: Dictionary = {
 	0: [&"Fans"], 1: [&"Halo"], 2: [&"BladesLeft"], 3: [&"BladesRight"], 4: [&"Strips"],
+	10: [&"Aurora"], 11: [&"Aurora"],
 }
+## Eclipse's parts; game/world.gd `scenery_parts` adds an environment preset's own.
 const ALL_PARTS: Array[StringName] = [
 	&"Sky", &"Moon", &"Floor", &"Motes", &"ShardsLeft", &"ShardsRight", &"Fans", &"Halo", &"BladesLeft",
 	&"BladesRight", &"Strips",
@@ -97,6 +102,10 @@ var _reaction_was: float = 1.0
 var _background_was: Color = Color.BLACK
 ## The map places or animates the moon itself: it stays through a cleared stage.
 var _moon_placed: bool = false
+## The map addresses the game's planar mirror; on a stage it clears, `_mirror` draws it instead of
+## Kenbu's floor.
+var _mirror_wanted: bool = false
+var _mirror: Mirror = null
 var _shown: PackedColorArray = PackedColorArray()
 var _last_time: float = -INF
 
@@ -232,10 +241,8 @@ func finish() -> void:
 			var saved: Array = _saved[part_name]
 			part.visible = saved[0]
 			part.transform = saved[1]
-			var drawn := part as GeometryInstance3D
-			if part_name == &"Moon" and drawn != null:
-				drawn.set_instance_shader_parameter(&"far", 0.0)
-				drawn.custom_aabb = AABB()
+			if part_name == &"Moon":
+				_set_far(part, false)
 	_saved.clear()
 	for node: Node in get_tree().get_nodes_in_group(PLATFORM_GROUP) if is_inside_tree() else []:
 		if node is Node3D and _hidden.has(Enhance.Category.PLATFORM):
@@ -398,6 +405,7 @@ func _enhance(command: Beatmap.EnvCommand) -> void:
 				_part_tracks.append([Enhance.Category.MOON, command.tracks, command.active != 0])
 			_moon_placed = _moon_placed or (not gone and (moved or command.has_scale or not command.tracks.is_empty()))
 		Enhance.Category.FLOOR:
+			_mirror_wanted = _mirror_wanted or target.name == "Mirror" or target.name == "TrackMirror"
 			# A floor the map lays out again is a floor that is there. Billie's waterfall is one only
 			# when a map lays it flat as its water (3833c, 38591); removing it removes no floor.
 			if gone:
@@ -510,12 +518,26 @@ func _place_moon(at: Vector3, scale_: Vector3) -> void:
 	if at != Vector3.INF:
 		moon.position = at
 	# A map may hang the moon past the far plane, behind its own geometry (38591: 890 m).
-	var drawn := moon as GeometryInstance3D
-	if drawn != null:
-		drawn.set_instance_shader_parameter(&"far", 1.0)
-		drawn.custom_aabb = NEVER_CULLED
-	var across := MOON_UNIT * maxf(absf(scale_.x), absf(scale_.y)) / MOON_DISC
+	_set_far(moon, true)
+	var focal := float(_world.call(&"focal_size")) if _world.has_method(&"focal_size") else MOON_DISC
+	var across := MOON_UNIT * maxf(absf(scale_.x), absf(scale_.y)) / focal
 	moon.scale = Vector3(across, across, across)
+
+
+## Draws `node` and everything drawn under it however far (their shaders' `far` instance uniform) and
+## never culled, or as before. Eclipse's moon is one mesh; an environment preset's is a holder of
+## several.
+static func _set_far(node: Node, on: bool) -> void:
+	var drawn := node as GeometryInstance3D
+	if drawn != null:
+		drawn.set_instance_shader_parameter(&"far", 1.0 if on else 0.0)
+		if on and not drawn.has_meta(&"near_aabb"):
+			drawn.set_meta(&"near_aabb", drawn.custom_aabb)
+		drawn.custom_aabb = NEVER_CULLED if on else drawn.get_meta(&"near_aabb", AABB())
+		if not on:
+			drawn.remove_meta(&"near_aabb")
+	for child in node.get_children():
+		_set_far(child, on)
 
 
 ## Only the floor's height and width carry over: the game's floor is a track-sized slab, Kenbu's a
@@ -538,7 +560,7 @@ func _settle_scenery() -> void:
 		rigs += int(key < 0)
 	cleared = _hidden.has(Enhance.Category.SKY) and _hidden.has(Enhance.Category.PLATFORM) \
 		and (_hidden.has(Enhance.Category.FLOOR) or rigs >= 2)
-	for part_name in ALL_PARTS:
+	for part_name in _scenery_parts():
 		# The floor outlives a cleared stage (maps lay a floor of their own under their worlds), and so
 		# does a moon the map places (38591 raises it behind its skyline).
 		var stays := part_name == &"Floor" or (part_name == &"Moon" and _moon_placed)
@@ -557,11 +579,28 @@ func _settle_scenery() -> void:
 		_reaction_was = _world.get(&"music_reaction")
 		if cleared or _hidden.has(Enhance.Category.SPECTRUM):
 			_world.set(&"music_reaction", 0.0)
+	if cleared and _mirror_wanted:
+		_make_mirror()
 	# Nothing of Kenbu's stands behind a world the map builds alone: the game clears to black.
 	if cleared and _environment != null:
 		_background_was = _environment.background_color
 		_environment.background_color = Color.BLACK
 	_apply_fog()
+
+
+## A world the map builds alone shows the game's mirror as a mirror, not as Kenbu's floor: it stands
+## where the floor stands and shows when the floor would.
+func _make_mirror() -> void:
+	var floor_part := _touch(&"Floor")
+	_mirror = Mirror.new(environment)
+	_mirror.layers = Layers.WORLD
+	_mirror.visible = not _hidden.has(Enhance.Category.FLOOR)
+	add_child(_mirror)
+	if floor_part != null:
+		_mirror.position = Vector3(0.0, floor_part.position.y, 0.0)
+		floor_part.visible = false
+		if not _kept_hidden.has(floor_part):
+			_kept_hidden.append(floor_part)
 
 
 ## The part follows a track of the map's (`_follow_part`), which may show it again.
@@ -583,8 +622,19 @@ func _part_hidden(part_name: StringName) -> bool:
 	return false
 
 
+## The world's part of that role (game/world.gd `part`): Eclipse's, or an environment preset's.
 func _part(part_name: StringName) -> Node3D:
-	return _world.get_node_or_null(NodePath(part_name)) as Node3D if _world != null else null
+	if _world == null:
+		return null
+	if _world.has_method(&"part"):
+		return _world.call(&"part", part_name) as Node3D
+	return _world.get_node_or_null(NodePath(part_name)) as Node3D
+
+
+func _scenery_parts() -> Array[StringName]:
+	if _world != null and _world.has_method(&"scenery_parts"):
+		return _world.call(&"scenery_parts")
+	return ALL_PARTS
 
 
 ## The part, with its look saved for `finish`.
@@ -650,8 +700,38 @@ func _place(entry: Item) -> void:
 		and (entry.parent != null or not _out_of_reach(place, entry.scale * entry.size))
 	entry.node.transform = _shown_transform(place, turn, entry.scale, entry.size, entry.glows)
 	if seen and entry.guarded:
-		seen = not (entry.node.transform * entry.bounds).intersects(PLAY_SPACE)
+		seen = not _reaches_play_space(entry.node.transform, entry.bounds)
 	entry.node.visible = seen
+
+
+## Whether the box `bounds` placed by `pose` overlaps PLAY_SPACE, by the separating axis test of two
+## boxes: a turned box's axis-aligned bounds would take in the play space of a range standing out
+## on a slant around the player.
+static func _reaches_play_space(pose: Transform3D, bounds: AABB) -> bool:
+	var half := bounds.size * 0.5
+	var u0 := pose.basis.x * half.x
+	var u1 := pose.basis.y * half.y
+	var u2 := pose.basis.z * half.z
+	var apart := pose * bounds.get_center() - PLAY_SPACE.get_center()
+	var extent := PLAY_SPACE.size * 0.5
+	for i in 15:
+		var axis: Vector3
+		if i < 3:
+			axis = Vector3.ZERO
+			axis[i] = 1.0
+		elif i < 6:
+			axis = pose.basis[i - 3]
+		else:
+			var world := Vector3.ZERO
+			world[floori((i - 6) / 3.0)] = 1.0
+			axis = world.cross(pose.basis[(i - 6) % 3])
+		if axis.length_squared() < 1e-12:
+			continue
+		var reach := absf(u0.dot(axis)) + absf(u1.dot(axis)) + absf(u2.dot(axis)) \
+			+ extent.x * absf(axis.x) + extent.y * absf(axis.y) + extent.z * absf(axis.z)
+		if absf(apart.dot(axis)) > reach:
+			return false
+	return true
 
 
 static func _shown_transform(place: Vector3, turn: Quaternion, scale_: Vector3, size: Vector3,
@@ -686,6 +766,12 @@ func _follow_part(entry: Array) -> void:
 	if not _tracks.any_changed(tracks):
 		return
 	var found := _tracks.combine(tracks)
+	if category == Enhance.Category.FLOOR and _mirror != null:
+		if found & Tracks.HAS_SCALE and entry[2]:
+			_mirror.visible = _flat_axes(_tracks.scale) < 2
+		if found & Tracks.HAS_POSITION:
+			_mirror.position = _tracks.position
+		return
 	var part := _touch(&"Moon" if category == Enhance.Category.MOON else &"Floor")
 	if part == null:
 		return

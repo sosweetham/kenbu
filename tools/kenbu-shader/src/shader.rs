@@ -3,8 +3,11 @@
 //!
 //! Variant choice follows Unity: a stage's variant is the one whose keywords equal the enabled
 //! keywords among those the stage knows; failing that, the one sharing most of them with fewest
-//! others. Enabled are the material's keywords and, for ForwardBase passes, `DIRECTIONAL` and
-//! `LIGHTPROBE_SH` (a directional light and probe lighting, no shadows, lightmaps or fog). Stereo,
+//! others. Enabled are the material's keywords and, for ForwardBase passes, `DIRECTIONAL`,
+//! `LIGHTPROBE_SH` and `VERTEXLIGHT_ON` (a directional light, probe lighting and the four point
+//! lights Unity lights per vertex, `unity_4LightPos*` and `unity_LightColor`, black until Kenbu gives
+//! them; no shadows, lightmaps or fog), and for
+//! ForwardAdd passes, translated once per light type, `POINT` or `SPOT` (no shadows or cookies). Stereo,
 //! instancing and fog variants are never enabled: Kenbu renders each view with its own matrices.
 
 use crate::asset::{self, Pass, ShaderAsset, StageKind, SubProgram};
@@ -15,6 +18,12 @@ use std::collections::BTreeSet;
 
 /// Light modes Unity's forward renderer draws (others are shadow, deferred, meta and vertex-lit).
 pub const FORWARD: &[&str] = &["", "ALWAYS", "FORWARDBASE", "SRPDEFAULTUNLIT"];
+/// The forward renderer's pass for each further pixel light, drawn once per light over the base.
+pub const FORWARD_ADD: &str = "FORWARDADD";
+/// The light types an add pass is translated for: its keyword, which also names the translated
+/// pass's `light`. Directional add passes are left out: Kenbu plays the brightest directional light
+/// in the base pass.
+pub const ADD_LIGHTS: &[&str] = &["POINT", "SPOT"];
 const VERTEX_LIT: &[&str] = &["VERTEX", "VERTEXLM", "VERTEXLMRGBM"];
 
 pub struct Translated {
@@ -31,6 +40,8 @@ pub struct TranslatedPass {
     pub light_mode: String,
     /// The variants chosen: (stage, keywords).
     pub variants: Vec<(String, Vec<String>)>,
+    /// For a FORWARDADD pass, the light type it draws (an `ADD_LIGHTS` keyword); "" otherwise.
+    pub light: String,
 }
 
 pub fn light_mode(p: &Pass) -> String {
@@ -182,6 +193,7 @@ pub fn translate(a: &ShaderAsset, material_keywords: &[String], others: &[&Shade
                     material_keywords,
                     &grab_names,
                     &format!("{} via UsePass in {}", p.use_name, a.name),
+                    "",
                 ) {
                     Ok(t) => passes.push(t),
                     Err(e) => warnings.push(format!("UsePass {:?}: {e:#}", p.use_name)),
@@ -191,17 +203,31 @@ pub fn translate(a: &ShaderAsset, material_keywords: &[String], others: &[&Shade
             _ => {}
         }
         let lm = light_mode(p);
-        let draws = FORWARD.contains(&lm.as_str()) || (!forward_exists && VERTEX_LIT.contains(&lm.as_str()));
-        if !draws {
-            continue;
-        }
         let title = format!(
             "{}: subshader {ss_index}, pass {pi}{}",
             a.name,
             if p.name.is_empty() { String::new() } else { format!(" ({})", p.name) }
         );
-        passes
-            .push(translate_pass(a, p, material_keywords, &grab_names, &title).with_context(|| format!("pass {pi}"))?);
+        if lm == FORWARD_ADD {
+            // A light pass that does not translate leaves the material unlit by that light only.
+            for light in ADD_LIGHTS {
+                match translate_pass(a, p, material_keywords, &grab_names, &format!("{title}, {light}"), light) {
+                    Ok(t) => passes.push(t),
+                    Err(e) => warnings.push(format!("pass {pi} ({light}): {e:#}")),
+                }
+            }
+            continue;
+        }
+        let draws = FORWARD.contains(&lm.as_str()) || (!forward_exists && VERTEX_LIT.contains(&lm.as_str()));
+        if !draws {
+            continue;
+        }
+        passes.push(
+            translate_pass(a, p, material_keywords, &grab_names, &title, "").with_context(|| format!("pass {pi}"))?,
+        );
+    }
+    if passes.iter().all(|t| !t.light.is_empty()) {
+        passes.clear();
     }
     if passes.is_empty() {
         bail!("shader {:?} draws no forward pass", a.name);
@@ -215,12 +241,18 @@ fn translate_pass(
     material_keywords: &[String],
     grab_names: &[String],
     title: &str,
+    light: &str,
 ) -> Result<TranslatedPass> {
     let lm = light_mode(p);
     let mut enabled: BTreeSet<String> = material_keywords.iter().cloned().collect();
     if lm == "FORWARDBASE" {
         enabled.insert("DIRECTIONAL".into());
         enabled.insert("LIGHTPROBE_SH".into());
+        enabled.insert("VERTEXLIGHT_ON".into());
+        enabled.insert("SHADOWS_SCREEN".into());
+    }
+    if !light.is_empty() {
+        enabled.insert(light.into());
     }
     let vs_subs = p.stages.get(&StageKind::Vertex).ok_or_else(|| anyhow!("pass has no vertex program"))?;
     let ps_subs = p.stages.get(&StageKind::Fragment).ok_or_else(|| anyhow!("pass has no pixel program"))?;
@@ -259,6 +291,7 @@ fn translate_pass(
         shader,
         state: state_of(p),
         light_mode: lm,
+        light: light.into(),
         variants: vec![
             ("vertex".into(), a.keywords_of(asset::PLATFORM_D3D11, vs)),
             ("pixel".into(), a.keywords_of(asset::PLATFORM_D3D11, ps)),

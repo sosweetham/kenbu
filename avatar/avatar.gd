@@ -17,7 +17,6 @@ const Settings = preload("res://avatar/settings.gd")
 const Solver = preload("res://avatar/solver.gd")
 const Layers = preload("res://game/layers.gd")
 const TPose = preload("res://xr/tpose.gd")
-const Autoplay = preload("res://game/autoplay.gd")
 const Loader = preload("res://content/loader.gd")
 const Model = preload("res://content/model.gd")
 const Wear = preload("res://content/avatars/wear.gd")
@@ -46,6 +45,12 @@ const JUMP_DISTANCE: float = 1.0
 ## person's) still brings its palms onto the grips a T-pose measured.
 const HUMAN_ARM_PER_EYES: float = 0.348
 const ARM_FIT_RANGE: float = 0.1
+## A bent arm is at most this share longer than the model's own: the skin, sleeves, gloves and
+## bands between the joints stretch with the bones. The rest of the fit is given only as the hand
+## goes out past that arm's reach (solver.gd `arm_rest_share`). YoRHa No.2 Type A's arms are
+## 0.449 m against a person's 0.558 for her eyes; fitted to 1.37 at every moment, her gloves and arm
+## bands were drawn 37% long however she held her hands.
+const ARM_STRETCH_MAX: float = 0.15
 ## An imported avatar is worn only when it fits a person of average build: grips this share of
 ## their stature apart in a T-pose (a span of about 1.06 statures, less xr/stature.gd's grip to
 ## fingertip per hand) land within FIT_SHARE of the grips its fitted arms hold apart.
@@ -70,7 +75,6 @@ var settings: Settings = null
 var body_solver: Solver = null
 var limbs_solver: Solver = null
 var guard: LimitAngularVelocityModifier3D = null
-var twist: BoneTwistDisperser3D = null
 var skeleton: Skeleton3D = null
 ## The model's root: scaled by `calibrate`, posed in its own (model) space.
 var model: Node3D = null
@@ -80,9 +84,8 @@ var arm_span: float = 0.0
 
 ## How long the upper arms and forearms are against the model's own, set by `calibrate`.
 var arm_fit: float = 1.0
-## Whether `drive` stands the body under the head of the desktop autoplay's own body in the frames
-## that autoplay posed the blades (game/autoplay.gd `body_head`); avatar/playback.gd turns it off.
-var follows_autoplay: bool = true
+## `calibrate` has sized the current model.
+var _sized: bool = false
 ## The installed avatar being worn (content/model.gd), null for Kenbu's default, and its folder.
 var imported: Model = null
 var imported_dir: String = ""
@@ -93,6 +96,11 @@ var refused: String = ""
 var extras: Node = null
 
 var _last_eyes: Vector3 = Vector3.INF
+## The head and grips of the last `drive` (global), which a model put on later starts from: one put
+## on after this frame's drive would otherwise be drawn in its rest pose.
+var _driven: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _driven_delta: float = 0.0
+var _has_driven: bool = false
 ## Per side: the wrist in its grip's frame, metres of the model.
 var _grip_to_wrist: PackedVector3Array = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 ## The bones between each shoulder joint and its wrist (the elbow, the wrist and any twist bones a
@@ -198,7 +206,7 @@ static func _load_imported(dir: String, avatar: WeakRef, request: int) -> void:
 			if loaded != null:
 				loaded.release()
 			return
-		node.call(&"_on_imported", loaded, dir, request))
+		node.call(&"_on_imported", loaded, dir, request), Callable(Wear, &"prepare"))
 
 
 func _on_imported(loaded: Model, dir: String, request: int) -> void:
@@ -290,6 +298,7 @@ func set_model(scene: Node3D, bone_map: Dictionary = {}, avatar_settings: Settin
 			_arm_bones.append(bone)
 			_arm_rest.append(skel.get_bone_rest(bone))
 	arm_fit = 1.0
+	_sized = false
 	_hold()
 	add_child(model)
 	# The modifiers run on the frame's own poses, every rendered frame (Godot's idle callback).
@@ -298,11 +307,14 @@ func set_model(scene: Node3D, bone_map: Dictionary = {}, avatar_settings: Settin
 	_apply_layers(model)
 	if eye_height > 0.0:
 		calibrate(eye_height, arm_span)
+	_target_as_driven()
 	return true
 
 
 ## Sizes the avatar for a player whose eyes are `eye_height_` above the floor when standing and
-## whose arms span `arm_span_` fingertip to fingertip (0 when unknown), and stands it afresh. The
+## whose arms span `arm_span_` fingertip to fingertip (0 when unknown), and stands it afresh when
+## that changes its size or its arms (a song start that sizes it as it already is leaves the feet,
+## the elbows and the Dynamic Bones where they are; `reset` stands it afresh anyway). The
 ## whole model is scaled so its standing eyes are the player's, as CustomAvatars' Height mode does
 ## (PlayerAvatarManager.cs L486-535); then its upper arms and forearms are made as long as that
 ## span asks, within a person's proportions (`arm_fit_min`, `arm_fit_max`). Never call it during play: the
@@ -313,7 +325,11 @@ func calibrate(eye_height_: float, arm_span_: float) -> void:
 	if humanoid == null or eye_height <= 0.0:
 		return
 	var size := eye_height / maxf(humanoid.eye_height, 0.01)
-	_fit_arms(arm_fit_for(size, arm_span) if arm_span > 0.0 else 1.0)
+	var fit := arm_fit_for(size, arm_span) if arm_span > 0.0 else 1.0
+	if _sized and is_equal_approx(size, model.scale.x) and is_equal_approx(fit, arm_fit):
+		return
+	_sized = true
+	_fit_arms(fit)
 	model.scale = Vector3.ONE * size
 	# The solver works in the model's space, which the size alone scales to the world's (a rig's
 	# skeleton may be scaled inside its model; humanoid.gd `to_model`).
@@ -322,6 +338,7 @@ func calibrate(eye_height_: float, arm_span_: float) -> void:
 	if extras != null:
 		extras.call(&"resize", size)
 	reset()
+	_target_as_driven()
 
 
 ## How much higher the hips, and so the eyes, stand when the solver stands the feet `foot_distance`
@@ -427,6 +444,7 @@ func _fit_arms(fit: float) -> void:
 	for side in 2:
 		_grip_base[side] = humanoid.grip_in_hand[side]
 	_hold()
+	limbs_solver.arm_rest_share = minf(fit, 1.0 + ARM_STRETCH_MAX) / fit
 	body_solver.remeasure()
 	limbs_solver.remeasure()
 
@@ -568,10 +586,13 @@ func held_forearm(side: int) -> Vector3:
 ## Poses the body for this frame. `head` is the headset (eyes, -Z forward), `left_grip` and
 ## `right_grip` the OpenXR grip poses the blades hang from, all global; `delta` the frame time.
 func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, delta: float) -> void:
+	_driven[0] = head
+	_driven[1] = left_grip
+	_driven[2] = right_grip
+	_driven_delta = delta
+	_has_driven = true
 	if body_solver == null:
 		return
-	if follows_autoplay and Autoplay.body_frame == Engine.get_process_frames():
-		head = Autoplay.body_head
 	var eyes := global_transform.affine_inverse() * head.origin
 	if _last_eyes != Vector3.INF and _last_eyes.distance_to(eyes) > JUMP_DISTANCE:
 		reset()
@@ -581,10 +602,20 @@ func drive(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, d
 	# TORSO_TURN_LIMIT, half a turn when the player faces away from where the model faces at rest.
 	if not body_solver.has_targets and guard != null:
 		guard.reset()
-	var to_model := model_global().affine_inverse()
-	body_solver.set_targets(_into(to_model, head), _into(to_model, left_grip), _into(to_model, right_grip), delta)
+	_target(head, left_grip, right_grip, delta)
 	if extras != null:
 		extras.call(&"follow", head, left_grip, right_grip)
+
+
+func _target(head: Transform3D, left_grip: Transform3D, right_grip: Transform3D, delta: float) -> void:
+	var to_model := model_global().affine_inverse()
+	body_solver.set_targets(_into(to_model, head), _into(to_model, left_grip), _into(to_model, right_grip), delta)
+
+
+## Gives a model just put on or sized the targets of the last `drive`, in its own space.
+func _target_as_driven() -> void:
+	if _has_driven and body_solver != null:
+		_target(_driven[0], _driven[1], _driven[2], _driven_delta)
 
 
 ## The model's global transform; before the avatar is in the tree (a tool setting up in
@@ -621,10 +652,13 @@ func set_closed_hand(rotations: Dictionary) -> void:
 ## Lets go of the model being worn and of what an imported one brought with it.
 func _take_off() -> void:
 	if extras != null:
-		extras.queue_free()
+		extras.call(&"take_off")
+		extras.free()
 		extras = null
+	# Freed now, not at the frame's end: a skeleton taken out of the tree still runs the update it
+	# has pending, and with it its modifiers, on a model released below.
 	if model != null:
-		model.queue_free()
+		model.free()
 	if imported != null:
 		imported.scene = null
 		imported.release()
@@ -685,32 +719,6 @@ func _build_modifiers() -> void:
 	limbs_solver.name = "Limbs"
 	skeleton.add_child(limbs_solver)
 	limbs_solver.setup(Solver.Stage.LIMBS, humanoid, settings, body_solver)
-	# Forearm twist spread from the wrist up the forearm, as CustomAvatars' TwistRelaxer does;
-	# it keeps the hand's pose.
-	twist = BoneTwistDisperser3D.new()
-	twist.name = "ForearmTwist"
-	skeleton.add_child(twist)
-	twist.setting_count = 2
-	for side in 2:
-		twist.set_root_bone(side, humanoid.lower_arm[side])
-		twist.set_end_bone(side, humanoid.hand[side])
-		twist.set_extend_end_bone(side, true)
-		twist.set_end_bone_direction(side, _hand_direction(side))
-
-
-## The hand bone's local axis that runs along the hand, as a SkeletonModifier3D bone direction.
-func _hand_direction(side: int) -> int:
-	var along := humanoid.skeleton_rest[humanoid.hand[side]].basis.inverse() \
-		* (humanoid.model_rotation.inverse() * (humanoid.rest[humanoid.hand[side]].basis * humanoid.hand_axis[side]))
-	along = along.normalized()
-	var axes: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
-	var best := 0
-	for i in axes.size():
-		if along.dot(axes[i]) > along.dot(axes[best]):
-			best = i
-	return [SkeletonModifier3D.BONE_DIRECTION_PLUS_X, SkeletonModifier3D.BONE_DIRECTION_MINUS_X,
-		SkeletonModifier3D.BONE_DIRECTION_PLUS_Y, SkeletonModifier3D.BONE_DIRECTION_MINUS_Y,
-		SkeletonModifier3D.BONE_DIRECTION_PLUS_Z, SkeletonModifier3D.BONE_DIRECTION_MINUS_Z][best]
 
 
 ## The body on AVATAR, the head's meshes on THIRD_PERSON_ONLY.
