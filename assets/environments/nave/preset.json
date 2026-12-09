@@ -1,0 +1,1561 @@
+{
+  "about": "A cyber cathedral: an organ breathes with the music under a vault of light, and the Rose Iris opens past the chancel.",
+  "atmosphere": {
+    "background": "#07090f",
+    "clear_cone": true,
+    "floor": false,
+    "fog": [
+      80.0,
+      660.0
+    ],
+    "haze": "#141a26",
+    "zenith": "#020306"
+  },
+  "attachments": [
+    {
+      "box": [
+        -216.12,
+        0.0,
+        57.88,
+        4.24,
+        42.0,
+        4.24
+      ],
+      "in": "Hall",
+      "node": "Pipe_L00",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.258,
+        -5.761,
+        51.426,
+        4.517,
+        53.522,
+        4.517
+      ],
+      "in": "Hall",
+      "node": "Pipe_L01",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.393,
+        -11.364,
+        44.976,
+        4.785,
+        64.729,
+        4.785
+      ],
+      "in": "Hall",
+      "node": "Pipe_L02",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.52,
+        -16.658,
+        38.533,
+        5.04,
+        75.316,
+        5.04
+      ],
+      "in": "Hall",
+      "node": "Pipe_L03",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.636,
+        -21.497,
+        32.101,
+        5.272,
+        84.995,
+        5.272
+      ],
+      "in": "Hall",
+      "node": "Pipe_L04",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.738,
+        -25.75,
+        25.683,
+        5.476,
+        93.501,
+        5.476
+      ],
+      "in": "Hall",
+      "node": "Pipe_L05",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.823,
+        -29.301,
+        19.282,
+        5.646,
+        100.602,
+        5.646
+      ],
+      "in": "Hall",
+      "node": "Pipe_L06",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.889,
+        -32.052,
+        12.9,
+        5.778,
+        106.104,
+        5.778
+      ],
+      "in": "Hall",
+      "node": "Pipe_L07",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.934,
+        -33.929,
+        6.539,
+        5.869,
+        109.858,
+        5.869
+      ],
+      "in": "Hall",
+      "node": "Pipe_L08",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.957,
+        -34.88,
+        0.201,
+        5.914,
+        111.761,
+        5.914
+      ],
+      "in": "Hall",
+      "node": "Pipe_L09",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.957,
+        -34.88,
+        -6.115,
+        5.914,
+        111.761,
+        5.914
+      ],
+      "in": "Hall",
+      "node": "Pipe_L10",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.934,
+        -33.929,
+        -12.408,
+        5.869,
+        109.858,
+        5.869
+      ],
+      "in": "Hall",
+      "node": "Pipe_L11",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.889,
+        -32.052,
+        -18.679,
+        5.778,
+        106.104,
+        5.778
+      ],
+      "in": "Hall",
+      "node": "Pipe_L12",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.823,
+        -29.301,
+        -24.928,
+        5.646,
+        100.602,
+        5.646
+      ],
+      "in": "Hall",
+      "node": "Pipe_L13",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.738,
+        -25.75,
+        -31.159,
+        5.476,
+        93.501,
+        5.476
+      ],
+      "in": "Hall",
+      "node": "Pipe_L14",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.636,
+        -21.497,
+        -37.373,
+        5.272,
+        84.995,
+        5.272
+      ],
+      "in": "Hall",
+      "node": "Pipe_L15",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.52,
+        -16.658,
+        -43.572,
+        5.04,
+        75.316,
+        5.04
+      ],
+      "in": "Hall",
+      "node": "Pipe_L16",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.393,
+        -11.364,
+        -49.761,
+        4.785,
+        64.729,
+        4.785
+      ],
+      "in": "Hall",
+      "node": "Pipe_L17",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -216.258,
+        -5.761,
+        -55.942,
+        4.517,
+        53.522,
+        4.517
+      ],
+      "in": "Hall",
+      "node": "Pipe_L18",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -209.12,
+        0.0,
+        -62.12,
+        4.24,
+        42.0,
+        4.24
+      ],
+      "in": "Hall",
+      "node": "Pipe_L19",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.88,
+        0.0,
+        57.88,
+        4.24,
+        42.0,
+        4.24
+      ],
+      "in": "Hall",
+      "node": "Pipe_R00",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.742,
+        -5.761,
+        51.426,
+        4.517,
+        53.522,
+        4.517
+      ],
+      "in": "Hall",
+      "node": "Pipe_R01",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.607,
+        -11.364,
+        44.976,
+        4.785,
+        64.729,
+        4.785
+      ],
+      "in": "Hall",
+      "node": "Pipe_R02",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.48,
+        -16.658,
+        38.533,
+        5.04,
+        75.316,
+        5.04
+      ],
+      "in": "Hall",
+      "node": "Pipe_R03",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.364,
+        -21.497,
+        32.101,
+        5.272,
+        84.995,
+        5.272
+      ],
+      "in": "Hall",
+      "node": "Pipe_R04",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.262,
+        -25.75,
+        25.683,
+        5.476,
+        93.501,
+        5.476
+      ],
+      "in": "Hall",
+      "node": "Pipe_R05",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.177,
+        -29.301,
+        19.282,
+        5.646,
+        100.602,
+        5.646
+      ],
+      "in": "Hall",
+      "node": "Pipe_R06",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.111,
+        -32.052,
+        12.9,
+        5.778,
+        106.104,
+        5.778
+      ],
+      "in": "Hall",
+      "node": "Pipe_R07",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.066,
+        -33.929,
+        6.539,
+        5.869,
+        109.858,
+        5.869
+      ],
+      "in": "Hall",
+      "node": "Pipe_R08",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.043,
+        -34.88,
+        0.201,
+        5.914,
+        111.761,
+        5.914
+      ],
+      "in": "Hall",
+      "node": "Pipe_R09",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.043,
+        -34.88,
+        -6.115,
+        5.914,
+        111.761,
+        5.914
+      ],
+      "in": "Hall",
+      "node": "Pipe_R10",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.066,
+        -33.929,
+        -12.408,
+        5.869,
+        109.858,
+        5.869
+      ],
+      "in": "Hall",
+      "node": "Pipe_R11",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.111,
+        -32.052,
+        -18.679,
+        5.778,
+        106.104,
+        5.778
+      ],
+      "in": "Hall",
+      "node": "Pipe_R12",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.177,
+        -29.301,
+        -24.928,
+        5.646,
+        100.602,
+        5.646
+      ],
+      "in": "Hall",
+      "node": "Pipe_R13",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.262,
+        -25.75,
+        -31.159,
+        5.476,
+        93.501,
+        5.476
+      ],
+      "in": "Hall",
+      "node": "Pipe_R14",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.364,
+        -21.497,
+        -37.373,
+        5.272,
+        84.995,
+        5.272
+      ],
+      "in": "Hall",
+      "node": "Pipe_R15",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.48,
+        -16.658,
+        -43.572,
+        5.04,
+        75.316,
+        5.04
+      ],
+      "in": "Hall",
+      "node": "Pipe_R16",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.607,
+        -11.364,
+        -49.761,
+        4.785,
+        64.729,
+        4.785
+      ],
+      "in": "Hall",
+      "node": "Pipe_R17",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        211.742,
+        -5.761,
+        -55.942,
+        4.517,
+        53.522,
+        4.517
+      ],
+      "in": "Hall",
+      "node": "Pipe_R18",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        204.88,
+        0.0,
+        -62.12,
+        4.24,
+        42.0,
+        4.24
+      ],
+      "in": "Hall",
+      "node": "Pipe_R19",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        133.438,
+        -3.0,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_00",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        131.736,
+        33.102,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_01",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        122.647,
+        69.543,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_02",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        105.0,
+        105.0,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_03",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        78.091,
+        137.453,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_04",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        41.77,
+        164.083,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_05",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -3.0,
+        181.455,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_06",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -47.77,
+        164.083,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_07",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -84.091,
+        137.453,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_08",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -111.0,
+        105.0,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_09",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -128.647,
+        69.543,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_10",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -137.736,
+        33.102,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_11",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -139.438,
+        -3.0,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_12",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -139.489,
+        -39.572,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_13",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -139.639,
+        -81.889,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_14",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -106.442,
+        -106.442,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_15",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -62.585,
+        -106.204,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_16",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -30.613,
+        -106.054,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_17",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -3.0,
+        -106.003,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_18",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        24.613,
+        -106.054,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_19",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        56.585,
+        -106.204,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_20",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        100.442,
+        -106.442,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_21",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        133.639,
+        -81.889,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_22",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        133.489,
+        -39.572,
+        -8.0,
+        6.0,
+        6.0,
+        8.0
+      ],
+      "in": "GateFrame",
+      "node": "Petal_23",
+      "point": [
+        0.0,
+        -1.5,
+        0.0
+      ]
+    }
+  ],
+  "author": "Kenbu",
+  "focal_size": 100.0,
+  "format": 1,
+  "keep": [],
+  "materials": {
+    "Deck": {
+      "kind": "body",
+      "portal_glow": 0.5,
+      "rim": 0.1,
+      "rim_color": "#283040",
+      "spill": 0.02,
+      "tone": "#0b0c10"
+    },
+    "Edge": {
+      "fog_end": 900.0,
+      "gain": 1.5,
+      "kind": "light",
+      "portal_glow": 1.0,
+      "rest": "#10141c"
+    },
+    "Gate": {
+      "kind": "body",
+      "portal_glow": 1.0,
+      "rim": 0.55,
+      "rim_color": "#a0c0f0",
+      "spill": 0.2,
+      "tone": "#1e2028"
+    },
+    "Glass": {
+      "kind": "body",
+      "rim": 0.7,
+      "rim_color": "#a0c8ff",
+      "spill": 0.3,
+      "tone": "#101218"
+    },
+    "Haze": {
+      "billboard": 0.0,
+      "fog_end": 900.0,
+      "gain": 0.2,
+      "kind": "glow"
+    },
+    "Lamp": {
+      "fog_end": 800.0,
+      "gain": 1.5,
+      "kind": "light",
+      "rest": "#0a0c12"
+    },
+    "Neon": {
+      "flow": 0.75,
+      "flow_duty": 0.4,
+      "fog_end": 700.0,
+      "gain": 2.2,
+      "kind": "light",
+      "rest": "#080a10"
+    },
+    "Petal": {
+      "gain": 1.1,
+      "kind": "panel",
+      "rest": "#101420",
+      "rim": 0.5,
+      "rim_color": "#90b0e0",
+      "tone": "#14161c"
+    },
+    "PortalGlow": {
+      "kind": "portal"
+    },
+    "Ray": {
+      "fog_end": 700.0,
+      "gain": 0.3,
+      "kind": "beam",
+      "taper": 1.0
+    },
+    "Rose": {
+      "fog_end": 900.0,
+      "gain": 1.2,
+      "kind": "light",
+      "rest": "#100c18"
+    },
+    "Stained": {
+      "gain": 0.9,
+      "kind": "panel",
+      "rest": "#0c1018",
+      "rim": 0.3,
+      "rim_color": "#40506a",
+      "tone": "#0c0d12"
+    },
+    "Stone": {
+      "kind": "body",
+      "portal_glow": 0.4,
+      "rim": 0.35,
+      "rim_color": "#40506a",
+      "spill": 0.06,
+      "tone": "#15171d"
+    },
+    "Trim": {
+      "kind": "body",
+      "portal_glow": 0.6,
+      "rim": 0.5,
+      "rim_color": "#80a0d0",
+      "spill": 0.14,
+      "tone": "#22252e"
+    },
+    "Water": {
+      "kind": "body",
+      "portal_glow": 0.6,
+      "rim": 0.25,
+      "rim_color": "#1a2a40",
+      "spill": 0.0,
+      "tone": "#05070b"
+    }
+  },
+  "name": "Nave",
+  "parts": [
+    {
+      "nodes": "Hall",
+      "part": "Shell"
+    },
+    {
+      "nodes": "Throat",
+      "part": "Portal"
+    },
+    {
+      "nodes": "GateFrame",
+      "part": "Decor"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 4
+      },
+      "nodes": "Lines",
+      "part": "Strips"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 4
+      },
+      "nodes": "Ribs",
+      "part": "Strips"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": [
+          10,
+          11
+        ]
+      },
+      "nodes": "Windows",
+      "part": "Aurora"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "range": [
+            0.8,
+            1.0
+          ],
+          "source": "bass"
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "WestRose",
+      "part": "Moon"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "scale",
+          "idle": {
+            "gain": 0.08,
+            "range": [
+              0.5,
+              0.9
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.031
+          },
+          "range": [
+            0.3,
+            1.6
+          ],
+          "source": "band:spread",
+          "spring": 0.07
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": [
+          10,
+          11
+        ]
+      },
+      "nodes": "Pipe_*",
+      "part": "Spectrum"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "range": [
+            0.85,
+            1.1
+          ],
+          "source": "treble"
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Votive_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 0.0028,
+          "idle": {
+            "gain": 0.03,
+            "range": [
+              -12.0,
+              12.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.21
+          },
+          "max_rate": 45.0,
+          "range": [
+            -25.0,
+            25.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.25
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          2,
+          3
+        ]
+      },
+      "nodes": "Search_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 0.4,
+          "idle": {
+            "gain": 2.0,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "max_rate": 15.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.6
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Wheel_*",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": -0.667,
+          "idle": {
+            "gain": -3.333,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "max_rate": 25.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.6
+        }
+      ],
+      "nodes": "Gearlet_*",
+      "part": "Halo",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 0.4,
+          "idle": {
+            "gain": 1.0,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "max_rate": 6.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spring": 0.6
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": 0
+      },
+      "nodes": "Corona_*",
+      "part": "SmallRings",
+      "rings": true
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Tracery",
+      "part": "Portal"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "idle": {
+            "gain": 0.5,
+            "offset": 0.5,
+            "range": [
+              0.45,
+              0.8
+            ],
+            "shape": "tri",
+            "source": "clock",
+            "spread": 0.2
+          },
+          "offset": 0.5,
+          "range": [
+            0.35,
+            1.0
+          ],
+          "shape": "tri",
+          "source": "beat_phase",
+          "spread": 0.2
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Tunnel_*",
+      "part": "Portal"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 6.0,
+          "idle": {
+            "gain": 0.05,
+            "range": [
+              -30.0,
+              30.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.0417
+          },
+          "max_rate": 90.0,
+          "range": [
+            -70.0,
+            70.0
+          ],
+          "shape": "sin",
+          "source": "ring:spin",
+          "spread": 0.04,
+          "spring": 0.5
+        }
+      ],
+      "light": {
+        "order": "name",
+        "type": [
+          10,
+          11
+        ]
+      },
+      "nodes": "Petal_*",
+      "part": "Halo"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Corona",
+      "part": "Portal"
+    }
+  ],
+  "portal": {
+    "corner": 1.29999995231628,
+    "flow": "bar",
+    "light": {
+      "core": 4,
+      "rim": 1
+    },
+    "shape": "lancet",
+    "style": 2,
+    "swirl": 1.0
+  },
+  "preview": "preview.png",
+  "scene": "scene.glb"
+}

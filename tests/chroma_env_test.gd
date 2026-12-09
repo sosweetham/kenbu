@@ -16,6 +16,7 @@ const Geometry = preload("res://game/chroma/geometry.gd")
 const Materials = preload("res://game/chroma/materials.gd")
 const LightRig = preload("res://game/chroma/light_rig.gd")
 const Stage = preload("res://game/chroma/stage.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 const World = preload("res://game/world.gd")
 const Library = preload("res://maps/library.gd")
 const Loader = preload("res://maps/loader.gd")
@@ -613,6 +614,30 @@ func _check_stage() -> void:
 		_expect(lit.is_equal_approx(Color(1, 0, 0, 1)), "the song's lighting lights key 101 red: %s" % lit)
 	world.end_song()
 	_expect((world.part(&"Sky") as Node3D).visible, "ending the song ends the stage")
+	world.free()
+
+	# With an environment preset standing, the map clears the preset's parts by their roles and the
+	# end of the song puts them back, Eclipse's hidden ones staying hidden.
+	world = World.new()
+	root.add_child(world)
+	world.set_preset(EnvCatalog.load_now("kenbu/orrery"))
+	var parts := world.scenery_parts()
+	var shown_before: Dictionary = {}
+	for part_name: StringName in parts:
+		shown_before[part_name] = (world.part(part_name) as Node3D).visible
+	_expect(world.part(&"Halo") != world.get_node(^"Halo") and world.part(&"Spectrum") != null,
+		"the preset's holders answer for its roles")
+	stage = Stage.start(world, loaded[0], loaded[1]) as Stage
+	var preset_hidden := 0
+	for part_name: StringName in parts:
+		preset_hidden += int(not (world.part(part_name) as Node3D).visible)
+	_expect_eq("a clearing map hides every part of a preset too", preset_hidden, parts.size())
+	stage.finish()
+	var preset_restored := true
+	for part_name: StringName in parts:
+		preset_restored = preset_restored and (world.part(part_name) as Node3D).visible == shown_before[part_name]
+	_expect(preset_restored and not (world.get_node(^"Halo") as Node3D).visible,
+		"the preset comes back and Eclipse's halo stays hidden behind it")
 	world.free()
 
 	# Scenery placed where the notes fly is not drawn; removals alone clear nothing.

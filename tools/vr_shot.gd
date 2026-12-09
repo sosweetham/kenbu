@@ -9,6 +9,7 @@
 ##     [msaa: 0 1 2 3] [views: 1 2]
 ## Views 1 renders one view (a plain camera), for comparison. VR_SHOT_UNGUARDED=1 leaves
 ## xr/depth_msaa_guard.gd off the viewport; VR_SHOT_HIDE=<node name> hides those nodes at each shot.
+## SHOT_ENVIRONMENT names the environment preset to play in (game/env/presets/catalog.gd ids).
 extends SceneTree
 
 const Main = preload("res://main.gd")
@@ -52,6 +53,12 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	_main = (load("res://main.tscn") as PackedScene).instantiate() as Main
 	_main.settings_path = SETTINGS
+	var environment := OS.get_environment("SHOT_ENVIRONMENT")
+	if not environment.is_empty():
+		var chosen := ConfigFile.new()
+		chosen.load(SETTINGS)
+		chosen.set_value("world", "environment", environment)
+		chosen.save(SETTINGS)
 	root.add_child(_main)
 	_run.call_deferred()
 

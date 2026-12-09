@@ -1,0 +1,992 @@
+{
+  "about": "A skyport over a night city: shuttles race the viaducts and the towers rise with the music, out to the Launch Ring.",
+  "atmosphere": {
+    "background": "#0a0c18",
+    "clear_cone": true,
+    "floor": false,
+    "fog": [
+      90.0,
+      700.0
+    ],
+    "haze": "#18203a",
+    "zenith": "#020308"
+  },
+  "attachments": [
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        53.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L00",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        32.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L01",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        11.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L02",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -9.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L03",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        -29.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L04",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -50.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L05",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        -71.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L06",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -91.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L07",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        -112.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L08",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -133.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L09",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        -153.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L10",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -174.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L11",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        -195.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L12",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -215.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L13",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -227.0,
+        -201.0,
+        -236.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L14",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -267.0,
+        -201.0,
+        -257.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_L15",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        53.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R00",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        32.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R01",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        11.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R02",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -9.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R03",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        -29.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R04",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -50.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R05",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        -71.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R06",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -91.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R07",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        -112.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R08",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -133.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R09",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        -153.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R10",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -174.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R11",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        -195.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R12",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -215.667,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R13",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        213.0,
+        -201.0,
+        -236.333,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R14",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        253.0,
+        -201.0,
+        -257.0,
+        14.0,
+        172.0,
+        14.0
+      ],
+      "in": "Hall",
+      "node": "Tower_R15",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -123.0,
+        -31.0,
+        -281.0,
+        6.0,
+        4.0,
+        383.0
+      ],
+      "in": "Hall",
+      "node": "Shuttle_L0",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        -123.0,
+        -31.0,
+        -281.0,
+        6.0,
+        4.0,
+        383.0
+      ],
+      "in": "Hall",
+      "node": "Shuttle_L1",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        117.0,
+        -31.0,
+        -281.0,
+        6.0,
+        4.0,
+        383.0
+      ],
+      "in": "Hall",
+      "node": "Shuttle_R0",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "box": [
+        117.0,
+        -31.0,
+        -281.0,
+        6.0,
+        4.0,
+        383.0
+      ],
+      "in": "Hall",
+      "node": "Shuttle_R1",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "author": "Kenbu",
+  "focal_size": 110.0,
+  "format": 1,
+  "keep": [
+    "aurora"
+  ],
+  "materials": {
+    "Coil": {
+      "fog_end": 900.0,
+      "gain": 1.8,
+      "kind": "light",
+      "portal_glow": 1.0,
+      "rest": "#0c1020"
+    },
+    "Deck": {
+      "kind": "body",
+      "portal_glow": 0.5,
+      "rim": 0.12,
+      "rim_color": "#283048",
+      "spill": 0.02,
+      "tone": "#0b0c12"
+    },
+    "Edge": {
+      "fog_end": 900.0,
+      "gain": 1.5,
+      "kind": "light",
+      "portal_glow": 1.0,
+      "rest": "#10141c"
+    },
+    "Gate": {
+      "kind": "body",
+      "portal_glow": 1.0,
+      "rim": 0.55,
+      "rim_color": "#b0c8f8",
+      "spill": 0.2,
+      "tone": "#1c1f28"
+    },
+    "Glass": {
+      "kind": "body",
+      "rim": 0.6,
+      "rim_color": "#8090c0",
+      "spill": 0.25,
+      "tone": "#0e1018"
+    },
+    "Haze": {
+      "billboard": 0.0,
+      "fog_end": 900.0,
+      "gain": 0.2,
+      "kind": "glow"
+    },
+    "Lamp": {
+      "fog_end": 800.0,
+      "gain": 1.5,
+      "kind": "light",
+      "rest": "#0a0c14"
+    },
+    "Moonlit": {
+      "fog_end": 900.0,
+      "gain": 0.8,
+      "kind": "light",
+      "rest": "#141828"
+    },
+    "Neon": {
+      "flow": 0.75,
+      "flow_duty": 0.4,
+      "fog_end": 700.0,
+      "gain": 2.2,
+      "kind": "light",
+      "rest": "#080a12"
+    },
+    "Plate": {
+      "kind": "body",
+      "portal_glow": 0.6,
+      "rim": 0.45,
+      "rim_color": "#90a8d8",
+      "spill": 0.12,
+      "tone": "#1a1d26"
+    },
+    "PortalGlow": {
+      "kind": "portal"
+    },
+    "Ray": {
+      "fog_end": 700.0,
+      "gain": 0.3,
+      "kind": "beam",
+      "taper": 1.0
+    },
+    "Street": {
+      "fog_end": 900.0,
+      "gain": 0.7,
+      "kind": "light",
+      "rest": "#1a1408"
+    }
+  },
+  "name": "Transit",
+  "parts": [
+    {
+      "nodes": "Hall",
+      "part": "Shell"
+    },
+    {
+      "nodes": "Throat",
+      "part": "Portal"
+    },
+    {
+      "nodes": "GateFrame",
+      "part": "Decor"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 4
+      },
+      "nodes": "Lines",
+      "part": "Strips"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 4
+      },
+      "nodes": "City",
+      "part": "Strips"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "range": [
+            0.8,
+            1.0
+          ],
+          "source": "bass"
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Beacon",
+      "part": "Moon"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "channel": "scale",
+          "idle": {
+            "gain": 0.08,
+            "range": [
+              0.3,
+              0.6
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.031
+          },
+          "range": [
+            0.15,
+            1.0
+          ],
+          "source": "band:spread",
+          "spring": 0.07
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": [
+          10,
+          11
+        ]
+      },
+      "nodes": "Tower_*",
+      "part": "Spectrum"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "translate",
+          "gain": 0.05,
+          "idle": {
+            "gain": 0.02,
+            "range": [
+              -60.0,
+              60.0
+            ],
+            "shape": "tri",
+            "source": "clock",
+            "spread": 0.5
+          },
+          "range": [
+            -60.0,
+            60.0
+          ],
+          "shape": "tri",
+          "source": "clock",
+          "spread": 0.5
+        }
+      ],
+      "light": {
+        "order": "name",
+        "type": [
+          6,
+          7
+        ]
+      },
+      "nodes": "Shuttle_*",
+      "part": "ShardsLeft|ShardsRight"
+    },
+    {
+      "light": {
+        "order": "near",
+        "type": 0
+      },
+      "nodes": "Signal_*",
+      "part": "Fans"
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "channel": "rotate",
+          "gain": 1.0,
+          "idle": {
+            "gain": 6.0,
+            "ratio": "alternate",
+            "source": "clock"
+          },
+          "max_rate": 40.0,
+          "ratio": "alternate",
+          "source": "ring:spin",
+          "spread": 0.05,
+          "spring": 0.4
+        }
+      ],
+      "nodes": "SignalRing_*",
+      "part": "SmallRings",
+      "rings": true
+    },
+    {
+      "drives": [
+        {
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "channel": "rotate",
+          "gain": 0.0028,
+          "idle": {
+            "gain": 0.03,
+            "range": [
+              -12.0,
+              12.0
+            ],
+            "shape": "sin",
+            "source": "clock",
+            "spread": 0.21
+          },
+          "max_rate": 45.0,
+          "range": [
+            -25.0,
+            25.0
+          ],
+          "shape": "sin",
+          "source": "laser",
+          "spring": 0.25
+        }
+      ],
+      "light": {
+        "order": "near",
+        "type": [
+          2,
+          3
+        ]
+      },
+      "nodes": "Laser_*",
+      "part": "BladesLeft|BladesRight"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "CoilRing",
+      "part": "Portal"
+    },
+    {
+      "drives": [
+        {
+          "channel": "light",
+          "flash": true,
+          "idle": {
+            "gain": 0.5,
+            "offset": 0.5,
+            "range": [
+              0.45,
+              0.8
+            ],
+            "shape": "tri",
+            "source": "clock",
+            "spread": 0.2
+          },
+          "offset": 0.5,
+          "range": [
+            0.35,
+            1.0
+          ],
+          "shape": "tri",
+          "source": "beat_phase",
+          "spread": 0.2
+        }
+      ],
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Tunnel_*",
+      "part": "Portal"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 0
+      },
+      "nodes": "Prongs",
+      "part": "Fans"
+    },
+    {
+      "light": {
+        "ids": "group",
+        "type": 1
+      },
+      "nodes": "Corona",
+      "part": "Portal"
+    }
+  ],
+  "portal": {
+    "corner": 2.20000004768372,
+    "flow": "beat",
+    "light": {
+      "core": 4,
+      "rim": 1
+    },
+    "shape": "squircle",
+    "style": 3,
+    "swirl": 1.0
+  },
+  "preview": "preview.png",
+  "scene": "scene.glb"
+}

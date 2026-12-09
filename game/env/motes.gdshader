@@ -8,6 +8,11 @@ uniform vec4 second : source_color = vec4(1.0);
 uniform vec3 extent = vec3(56.0, 20.0, 110.0);
 uniform float clear_width = 3.0;
 uniform float treble = 0.0;
+// 1 while an environment preset keeps the view down the lanes clear: the motes stand outside its
+// widening sides (game/env/presets/sight_line.gd SIDE) rather than a corridor of one width.
+uniform float clear_cone = 0.0;
+// The lanes' turn in radians (positive to the left, seen from above): the clear view turns with them.
+uniform float lane_turn = 0.0;
 
 varying vec4 speck;
 
@@ -18,6 +23,13 @@ void vertex() {
 	// The lanes stay clear.
 	at.x += sign(at.x) * clear_width;
 	at.x += sin(TIME * 0.3 + seed.w * 20.0) * 0.6;
+	if (clear_cone > 0.5) {
+		float c = cos(lane_turn);
+		float s = sin(lane_turn);
+		vec3 turned = vec3(at.x * c - at.z * s, at.y, at.x * s + at.z * c);
+		turned.x = sign(turned.x) * max(abs(turned.x), 0.354 * max(1.0 - turned.z, 0.0) + 1.5);
+		at = vec3(turned.x * c + turned.z * s, turned.y, -turned.x * s + turned.z * c);
+	}
 	vec4 view = VIEW_MATRIX * vec4(at, 1.0);
 	float size = 0.03 + 0.05 * seed.w;
 	view.xy += VERTEX.xy * size;

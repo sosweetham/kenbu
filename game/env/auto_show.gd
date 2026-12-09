@@ -94,6 +94,17 @@ static func events(beatmap: Beatmap, until: float = 0.0) -> Array[Beatmap.LightE
 	return out
 
 
+## The show's ring and laser triggers alone (types 8, 9, 12 and 13), for an environment preset's
+## machinery on a map that carries none: an unlit map, or one lit by event boxes whose rotations
+## Kenbu does not play. They never reach the song's lights (game/world.gd `_start_preset`).
+static func motion_events(beatmap: Beatmap, until: float = 0.0) -> Array[Beatmap.LightEvent]:
+	var out: Array[Beatmap.LightEvent] = []
+	for event in events(beatmap, until):
+		if event.type in [Lights.TYPE_SPIN, Lights.TYPE_ZOOM, Lights.TYPE_SPEED_LEFT, Lights.TYPE_SPEED_RIGHT]:
+			out.append(event)
+	return out
+
+
 static func _add(out: Array[Beatmap.LightEvent], time: float, type: int, value: int, brightness: float) -> void:
 	var event := Beatmap.LightEvent.new()
 	event.time = time

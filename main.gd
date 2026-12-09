@@ -40,6 +40,7 @@ const WallSet = preload("res://content/walls/wall_set.gd")
 const Sabers = preload("res://content/sabers/library.gd")
 const Sfx = preload("res://game/sfx.gd")
 const Platforms = preload("res://content/platforms/platforms.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 const Platform = preload("res://content/platforms/platform.gd")
 const ContentLoader = preload("res://content/loader.gd")
 const ShaderPorts = preload("res://content/sabers/shader_ports.gd")
@@ -158,6 +159,8 @@ var _avatar_choice: String = NOT_CHOSEN
 ## The platform choice (ui/settings.gd `platform_model`) last stood in the world, or being loaded;
 ## NOT_CHOSEN before the first.
 var _platform_choice: String = NOT_CHOSEN
+## The environment (game/env/presets/catalog.gd) standing or loading.
+var _environment_choice: String = NOT_CHOSEN
 ## The play's blade of each hand, null without one (no play, or a one-blade map's left hand).
 var _blades: Array[Blade] = [null, null]
 ## The desktop stand-in head's clock, seconds.
@@ -193,6 +196,8 @@ func _ready() -> void:
 	add_child(world)
 	settings.saved.connect(_follow_platform_choice)
 	_follow_platform_choice()
+	settings.saved.connect(_follow_environment_choice)
+	_follow_environment_choice()
 	spectator = Spectator.new()
 	spectator.setup(rig, settings)
 	add_child(spectator)
@@ -860,6 +865,7 @@ func _set_state(next: State) -> void:
 	elif next == State.BROWSE or next == State.RESULTS:
 		_follow_avatar_choice()
 		_follow_platform_choice()
+		_follow_environment_choice()
 	state_changed.emit(next)
 
 
@@ -923,6 +929,29 @@ func _follow_platform_choice() -> void:
 			if model != null:
 				model.call(&"release")
 		world.set_platform(built))
+
+
+## Stands the environment chosen in the settings, read on a worker; between songs only, like the
+## platform.
+func _follow_environment_choice() -> void:
+	if _in_song() or state == State.LOADING:
+		return
+	var id := settings.environment
+	if id == _environment_choice:
+		return
+	_environment_choice = id
+	EnvCatalog.load_async(id, func(built: Node3D) -> void:
+		# The choice moved on while this one loaded, or a song began: the next follow stands it.
+		if _environment_choice != id or _in_song() or state == State.LOADING:
+			if built != null:
+				built.free()
+			if _environment_choice == id:
+				_environment_choice = NOT_CHOSEN
+			return
+		world.set_preset(built)
+		if built == null and id != EnvCatalog.ECLIPSE:
+			# The settings page says why (catalog.gd `describe`).
+			settings.saved.emit())
 
 
 func _on_avatar_worn(ok: bool, message: String) -> void:

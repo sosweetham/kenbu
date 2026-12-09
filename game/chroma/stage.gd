@@ -56,11 +56,15 @@ const PARTS: Dictionary = {
 	Enhance.Category.FLOOR: [&"Floor"],
 	Enhance.Category.MOTES: [&"Motes"],
 	Enhance.Category.SHAPES: [&"ShardsLeft", &"ShardsRight"],
+	Enhance.Category.SPECTRUM: [&"Spectrum"],
 }
-## World parts that are the lights of an event type.
+## World parts that are the lights of an event type. Eclipse draws types 10 and 11 in its sky, so
+## only an environment preset has an Aurora part.
 const RIG_PARTS: Dictionary = {
 	0: [&"Fans"], 1: [&"Halo"], 2: [&"BladesLeft"], 3: [&"BladesRight"], 4: [&"Strips"],
+	10: [&"Aurora"], 11: [&"Aurora"],
 }
+## Eclipse's parts; game/world.gd `scenery_parts` adds an environment preset's own.
 const ALL_PARTS: Array[StringName] = [
 	&"Sky", &"Moon", &"Floor", &"Motes", &"ShardsLeft", &"ShardsRight", &"Fans", &"Halo", &"BladesLeft",
 	&"BladesRight", &"Strips",
@@ -237,10 +241,8 @@ func finish() -> void:
 			var saved: Array = _saved[part_name]
 			part.visible = saved[0]
 			part.transform = saved[1]
-			var drawn := part as GeometryInstance3D
-			if part_name == &"Moon" and drawn != null:
-				drawn.set_instance_shader_parameter(&"far", 0.0)
-				drawn.custom_aabb = AABB()
+			if part_name == &"Moon":
+				_set_far(part, false)
 	_saved.clear()
 	for node: Node in get_tree().get_nodes_in_group(PLATFORM_GROUP) if is_inside_tree() else []:
 		if node is Node3D and _hidden.has(Enhance.Category.PLATFORM):
@@ -516,12 +518,26 @@ func _place_moon(at: Vector3, scale_: Vector3) -> void:
 	if at != Vector3.INF:
 		moon.position = at
 	# A map may hang the moon past the far plane, behind its own geometry (38591: 890 m).
-	var drawn := moon as GeometryInstance3D
-	if drawn != null:
-		drawn.set_instance_shader_parameter(&"far", 1.0)
-		drawn.custom_aabb = NEVER_CULLED
-	var across := MOON_UNIT * maxf(absf(scale_.x), absf(scale_.y)) / MOON_DISC
+	_set_far(moon, true)
+	var focal := float(_world.call(&"focal_size")) if _world.has_method(&"focal_size") else MOON_DISC
+	var across := MOON_UNIT * maxf(absf(scale_.x), absf(scale_.y)) / focal
 	moon.scale = Vector3(across, across, across)
+
+
+## Draws `node` and everything drawn under it however far (their shaders' `far` instance uniform) and
+## never culled, or as before. Eclipse's moon is one mesh; an environment preset's is a holder of
+## several.
+static func _set_far(node: Node, on: bool) -> void:
+	var drawn := node as GeometryInstance3D
+	if drawn != null:
+		drawn.set_instance_shader_parameter(&"far", 1.0 if on else 0.0)
+		if on and not drawn.has_meta(&"near_aabb"):
+			drawn.set_meta(&"near_aabb", drawn.custom_aabb)
+		drawn.custom_aabb = NEVER_CULLED if on else drawn.get_meta(&"near_aabb", AABB())
+		if not on:
+			drawn.remove_meta(&"near_aabb")
+	for child in node.get_children():
+		_set_far(child, on)
 
 
 ## Only the floor's height and width carry over: the game's floor is a track-sized slab, Kenbu's a
@@ -544,7 +560,7 @@ func _settle_scenery() -> void:
 		rigs += int(key < 0)
 	cleared = _hidden.has(Enhance.Category.SKY) and _hidden.has(Enhance.Category.PLATFORM) \
 		and (_hidden.has(Enhance.Category.FLOOR) or rigs >= 2)
-	for part_name in ALL_PARTS:
+	for part_name in _scenery_parts():
 		# The floor outlives a cleared stage (maps lay a floor of their own under their worlds), and so
 		# does a moon the map places (38591 raises it behind its skyline).
 		var stays := part_name == &"Floor" or (part_name == &"Moon" and _moon_placed)
@@ -606,8 +622,19 @@ func _part_hidden(part_name: StringName) -> bool:
 	return false
 
 
+## The world's part of that role (game/world.gd `part`): Eclipse's, or an environment preset's.
 func _part(part_name: StringName) -> Node3D:
-	return _world.get_node_or_null(NodePath(part_name)) as Node3D if _world != null else null
+	if _world == null:
+		return null
+	if _world.has_method(&"part"):
+		return _world.call(&"part", part_name) as Node3D
+	return _world.get_node_or_null(NodePath(part_name)) as Node3D
+
+
+func _scenery_parts() -> Array[StringName]:
+	if _world != null and _world.has_method(&"scenery_parts"):
+		return _world.call(&"scenery_parts")
+	return ALL_PARTS
 
 
 ## The part, with its look saved for `finish`.

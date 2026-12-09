@@ -8,9 +8,11 @@
 ## SONGS_DIR names the songs folder (default ~/projs/bs-levels). A difficulty may be written
 ## `Characteristic/Name` (default characteristic Standard). CHROMA_SHOT_LOOK="yaw,pitch" in degrees
 ## turns the camera (yaw to the left, pitch up).
+## SHOT_ENVIRONMENT names the environment preset to stand (game/env/presets/catalog.gd ids).
 extends SceneTree
 
 const World = preload("res://game/world.gd")
+const EnvCatalog = preload("res://game/env/presets/catalog.gd")
 const Library = preload("res://maps/library.gd")
 const Loader = preload("res://maps/loader.gd")
 const Song = preload("res://maps/song.gd")
@@ -42,6 +44,9 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	_world = World.new()
 	root.add_child(_world)
+	var environment := OS.get_environment("SHOT_ENVIRONMENT")
+	if not environment.is_empty():
+		_world.set_preset(EnvCatalog.load_now(environment))
 	var camera := Camera3D.new()
 	camera.fov = 90.0
 	camera.far = FAR
