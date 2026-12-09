@@ -1,21 +1,22 @@
 // An environment preset's portal: the still disc filling the hole of the machine at the far end of
 // the lanes, the throat of light the notes seem to come out of (game/env/presets/sight_line.gd).
-// Seen from the eye it is a lit tunnel: a calm, deep colour in its middle where the notes appear,
-// its light rising smoothly and its colour brightening outwards to the style's own, to a glowing lip
-// where the machine's rims begin, with no darker ring and nothing mottled anywhere. Its pattern
-// (rings of light flowing out, wound into spiral arms or scalloped into petals) lives only in the
-// hole's outer band, round the place notes appear. `style` chooses its colours and pattern and how
-// they lean to two light types, `shape` and `aperture` the outline of its hole (sight_line.gd
-// `aperture_radius`); game/env/presets/gltf_preset.gd feeds every value it reads, eased, each frame.
+// Seen from the eye it is a lit tunnel: a calm, deep, vivid colour in its middle where the notes
+// appear, its light rising smoothly and its colour turning outwards to the style's own, to a band
+// burning in the style's hot hue outside the guard and a white-cored lip where the machine's rims
+// begin, with no darker ring and nothing mottled anywhere. Its pattern (rings the shape of the hole
+// flowing out, wound into spiral arms or cut by petals) lives only in the hole's outer band, round
+// the place notes appear. `style` chooses its colours and pattern and how they lean to two light
+// types, `shape` and `aperture` the outline of its hole (sight_line.gd `aperture_radius`);
+// game/env/presets/gltf_preset.gd feeds every value it reads, eased, each frame.
 //
 // Inside the view down the lanes the shader holds itself to sight_line.gd's limits, which
 // gltf_preset.gd writes here from that script (their defaults below are the same numbers). Every
 // pattern is given its wavelength, apparent speed and how often it changes at each pixel, and is
 // weakened until none is finer, faster or quicker than the limits allow. The light is a share of a
 // cap that changes smoothly and follows the hole, not the limits' boxes: where notes appear's over
-// a wide round region about them (its colour also held there to the limit's saturation), easing
-// out to the promised view's, and the rim's only on the lip; last it is pressed smoothly under that
-// cap. No box of the limits' regions shows. Regions come from the pixel's place in the world seen
+// a wide round region about them (its colour also held there to the limit's saturation for its
+// hue), easing out to the promised view's, the view's and the guard's over rounded regions holding
+// their boxes, and the rim's only near the lip; last it is pressed smoothly under that cap. No box of the limits' regions shows. Regions come from the pixel's place in the world seen
 // from the player's eye, turned with the lanes (`lane_turn`), so every camera sees the same
 // picture, and where the lanes turn away the portal fades into the sky's colour as the scenery
 // does. One opaque pass, no textures, no depth or screen reads; a still dither of under one 8-bit
@@ -61,6 +62,15 @@ uniform float pattern_share = 0.25;
 uniform float streak_clear = 7.0;
 uniform float rate = 0.10;
 uniform float gradient = 0.035;
+// The note colours (linear), and how saturated (as shown) the portal may be where notes appear: at
+// most `saturation_near` within `hue_near` degrees of a note colour's hue, up to `saturation_far`
+// past `hue_far` (sight_line.gd `notes_saturation`).
+uniform vec3 note_a = vec3(1.0, 0.147, 0.036);
+uniform vec3 note_b = vec3(0.027, 0.552, 1.0);
+uniform float saturation_near = 0.5;
+uniform float saturation_far = 0.85;
+uniform float hue_near = 30.0;
+uniform float hue_far = 55.0;
 uniform vec3 eye = vec3(0.0, 1.7, 0.0);
 uniform vec3 apex = vec3(0.0, 1.7, 1.0);
 // The guard's sides, top and bottom (metres a metre), the promised view's and where notes appear
@@ -83,19 +93,27 @@ varying vec3 world;
 
 // How fast (degrees) the lip's glow fades inwards; how many degrees inside the lip the cap rises to
 // the rim's; how many degrees round where notes appear the cap eases to the view's and the colour to
-// its full saturation, and how saturated (linear: about half as shown) it may be there; the cap at
-// the middle of where notes appear as a share of theirs; the light as a share of its cap; where
-// (share of the lip's radius) the outer band begins and how deep its pattern may run; how far each
-// style's hues turn towards the lights'.
+// its full saturation; the cap at the middle of where notes appear as a share of theirs; the light
+// as a share of its cap; where (share of the lip's radius) the outer band begins and how deep its
+// pattern may run; how far each style's hues turn towards the lights'; how far under the limit
+// the saturation where notes appear is held; the brightest channel the throat's light may give
+// its hue; how many degrees of the lip's white core; how many degrees inside the lip the hot band
+// begins, its cap as a share of the rim's, and over how many degrees outside the view's and the
+// guard's rounded regions their caps give way to it.
 const float HALO = 1.5;
 const float LIP = 0.4;
 const float SPAWN_FEATHER = 8.0;
-const float NOTES_SATURATION = 0.76;
 const float MIDDLE = 0.96;
 const float RIM_SHARE = 0.96;
 const float BAND = 0.6;
 const float BAND_DEPTH = 0.25;
-const float TINT = 0.08;
+const float TINT = 0.05;
+const float HELD_MARGIN = 0.03;
+const float PEAK = 0.92;
+const float CORE = 0.35;
+const float HOT = 5.0;
+const float HOT_SHARE = 0.85;
+const float HOT_GUARD = 3.0;
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -118,12 +136,67 @@ vec3 tinted(vec3 c, vec3 own) {
 	return hue(mix(own, hue(c), smoothstep(0.3, 0.75, saturation)));
 }
 
-// `c` (luminance 1) mixed towards white, keeping its luminance, until its saturation is at most `most`.
+// `c`'s hue in degrees and saturation as shown (sRGB's curve taken as a power of 2.2), as
+// sight_line.gd `shown_hue` measures them.
+vec2 shown_hue(vec3 c) {
+	vec3 g = pow(max(c, vec3(0.0)) / max(max(c.r, max(c.g, c.b)), 0.0001), vec3(1.0 / 2.2));
+	float low = min(g.r, min(g.g, g.b));
+	float chroma = 1.0 - low;
+	if (chroma < 0.0001) {
+		return vec2(0.0);
+	}
+	float h = g.r >= 1.0 ? (g.g - g.b) / chroma : (g.g >= 1.0 ? 2.0 + (g.b - g.r) / chroma : 4.0 + (g.r - g.g) / chroma);
+	return vec2(mod(h * 60.0, 360.0), chroma);
+}
+
+// How saturated (as shown) the colour `c` may be where notes appear (sight_line.gd
+// `notes_saturation`): NOTES_SATURATION as near its hue as a note colour, up to the far limit a
+// wide turn of the wheel away from both, so a note never sits on its own colour.
+float notes_saturation(vec3 c) {
+	vec2 h = shown_hue(c);
+	float near = 0.0;
+	for (int k = 0; k < 2; k++) {
+		vec2 n = shown_hue(k == 0 ? note_a : note_b);
+		float gap = abs(h.x - n.x);
+		gap = min(gap, 360.0 - gap);
+		near = max(near, (1.0 - smoothstep(hue_near, hue_far, gap)) * smoothstep(0.15, 0.35, n.y));
+	}
+	return mix(saturation_far, saturation_near, near) - HELD_MARGIN;
+}
+
+// `c` (luminance 1) mixed towards white as shown, keeping its hue and luminance, until its
+// saturation as shown is at most `most`.
 vec3 held(vec3 c, float most) {
-	float top = max(max(c.r, c.g), c.b);
-	float low = min(min(c.r, c.g), c.b);
-	float k = most / max(top - low + most * (1.0 - top), 0.0001);
-	return mix(vec3(1.0), c, clamp(k, 0.0, 1.0));
+	vec3 g = pow(max(c, vec3(0.0)) / max(max(c.r, max(c.g, c.b)), 0.0001), vec3(1.0 / 2.2));
+	float chroma = 1.0 - min(g.r, min(g.g, g.b));
+	if (chroma <= most) {
+		return c;
+	}
+	return hue(pow(mix(vec3(1.0), g, most / chroma), vec3(2.2)));
+}
+
+vec3 oklab(vec3 c) {
+	vec3 lms = vec3(
+		0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b,
+		0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b,
+		0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b);
+	lms = pow(max(lms, vec3(0.0)), vec3(1.0 / 3.0));
+	return vec3(
+		0.2104542553 * lms.x + 0.7936177850 * lms.y - 0.0040720468 * lms.z,
+		1.9779984951 * lms.x - 2.4285922050 * lms.y + 0.4505937099 * lms.z,
+		0.0259040371 * lms.x + 0.7827717662 * lms.y - 0.8086757660 * lms.z);
+}
+
+vec3 from_oklab(vec3 lab) {
+	vec3 lms = vec3(
+		lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z,
+		lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z,
+		lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z);
+	lms = lms * lms * lms;
+	return vec3(
+		4.0767416621 * lms.x - 3.3077115913 * lms.y + 0.2309699292 * lms.z,
+		-1.2684380046 * lms.x + 2.6097574011 * lms.y - 0.3413193965 * lms.z,
+		-0.0041960863 * lms.x - 0.7034186147 * lms.y + 1.7076147010 * lms.z);
 }
 
 // 1 where a point `from_apex` (in the lanes' frame, from sight_line.gd APEX) stands clear of the
@@ -140,8 +213,8 @@ float lane_clear(vec3 from_apex) {
 }
 
 // `own` (any brightness) at luminance 1, its hue turned TINT of the way round the colour wheel
-// towards light colour `light`'s (not at all as far as that is grey), its saturation kept, so the
-// lean never greys it.
+// towards light colour `light`'s (not at all as far as that is grey, nor as it nears the far side of
+// the wheel, where the way round would flip), its saturation kept, so the lean never greys it.
 vec3 leaned(vec3 own, vec3 light) {
 	vec3 a = max(own, vec3(0.0));
 	vec3 b = max(light, vec3(0.0));
@@ -157,17 +230,28 @@ vec3 leaned(vec3 own, vec3 light) {
 	float s = chroma / (q.x + 1.0e-6);
 	float turn = light_h - h;
 	turn -= round(turn);
-	h = fract(h + turn * TINT * smoothstep(0.3, 0.75, light_s));
+	h = fract(h + turn * TINT * smoothstep(0.3, 0.75, light_s) * (1.0 - smoothstep(0.3, 0.5, abs(turn))));
 	vec3 rgb = clamp(abs(fract(vec3(h) + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 	return hue(mix(vec3(1.0), rgb, s));
 }
 
-// Colours `a` and `b` (any brightness) blended at equal peak channel, at luminance 1, so a deep blue
-// and a bright amber meet through the hues between them rather than one swamping the other.
+// Colours `a` and `b` (any brightness) blended at luminance 1 in OKLCh, the hue turning the short
+// way and the chroma kept, so neighbouring hues meet through the hues between them, never grey.
 vec3 blend(vec3 a, vec3 b, float t) {
-	vec3 x = max(a, vec3(0.0)) / max(max(a.r, max(a.g, a.b)), 0.0001);
-	vec3 y = max(b, vec3(0.0)) / max(max(b.r, max(b.g, b.b)), 0.0001);
-	return hue(mix(x, y, t));
+	vec3 x = oklab(hue(a));
+	vec3 y = oklab(hue(b));
+	float from = atan(x.z, x.y);
+	float turn = atan(y.z, y.y) - from;
+	turn -= 6.2832 * round(turn / 6.2832);
+	float h = from + turn * t;
+	float chroma = mix(length(x.yz), length(y.yz), t);
+	return hue(from_oklab(vec3(mix(x.x, y.x, t), chroma * cos(h), chroma * sin(h))));
+}
+
+// Colours `a` and `b` blended at luminance 1 straight across OKLab: between hues far apart (a
+// ring's crest on its throat), so the turn never sweeps through the hues between them.
+vec3 crossed(vec3 a, vec3 b, float t) {
+	return hue(from_oklab(mix(oklab(hue(a)), oklab(hue(b)), t)));
 }
 
 float srgb(float c) {
@@ -204,6 +288,14 @@ float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
+}
+
+// Degrees outside the rounded region (a superellipse of power 4 through the box's corners) holding
+// the box of half widths `box` (x either side, y up, z down) about the axis, at `at` (yaw, pitch).
+float rounded(vec2 at, vec3 box) {
+	vec2 half_box = vec2(box.x, at.y >= 0.0 ? box.y : box.z) * 1.1892;
+	vec2 q = abs(at) / half_box;
+	return (sqrt(sqrt(q.x * q.x * q.x * q.x + q.y * q.y * q.y * q.y)) - 1.0) * min(half_box.x, half_box.y);
 }
 
 // How far from `centre` the hole reaches at `angle`, in metres (sight_line.gd `aperture_radius`).
@@ -282,7 +374,15 @@ void fragment() {
 	float cap = cap_s * mix(MIDDLE, 1.0, smoothstep(0.0, 1.0, length(spawn_at)));
 	cap = mix(cap, cap_n * dim, smoothstep(0.0, SPAWN_FEATHER, s_out));
 	float lip = 1.0 - smoothstep(0.0, LIP, to_lip);
+	float hot = 1.0 - smoothstep(LIP, HOT, to_lip);
+	cap = mix(cap, cap_out * HOT_SHARE, hot);
 	cap = mix(cap, cap_out, lip);
+	// The view's and the guard's caps hold over rounded regions holding their boxes, so where the
+	// lip's light meets them no box's corner shows.
+	float n_soft = rounded(vec2(yaw, pitch), view);
+	float g_soft = rounded(vec2(degrees(atan(from_apex.x, guard_depth)), guard_pitch), guard_deg);
+	cap = min(cap, mix(cap_n, cap_g, smoothstep(0.0, HOT_GUARD, n_soft)));
+	cap = min(cap, mix(cap_g, cap_out, smoothstep(0.0, HOT_GUARD, g_soft)));
 	if (g_out < 0.0) {
 		cap = min(cap, cap_g);
 	}
@@ -290,22 +390,69 @@ void fragment() {
 		cap = min(cap, cap_n);
 	}
 
+	// The colour: each style's own hues (turned a little towards the lights', their saturation
+	// kept, so each portal keeps its own colours whatever the map's), all of them hues that stay
+	// vivid at the throat's light (violet, magenta, indigo, emerald: gold, amber and every pale tint
+	// turn brown or grey there) and a wide turn of the wheel from Kenbu's note colours: a deep hue in
+	// the middle, the style's bright hue outwards, the band's rings in its second, held as
+	// `notes_saturation` asks where notes appear, and the lip's hot hue with a white core.
+	vec3 deep;
+	vec3 one;
+	vec3 two;
+	vec3 lip_hue;
+	if (style == 0) {
+		deep = vec3(1.0, 0.0, 0.69);
+		one = vec3(1.0, 0.0, 0.3);
+		two = vec3(0.62, 0.0, 1.0);
+		lip_hue = vec3(1.0, 0.48, 0.03);
+	} else if (style == 1) {
+		deep = vec3(0.22, 0.0, 1.0);
+		one = vec3(0.48, 0.0, 1.0);
+		two = vec3(1.0, 0.02, 0.45);
+		lip_hue = vec3(1.0, 0.62, 0.1);
+	} else if (style == 2) {
+		deep = vec3(0.72, 0.0, 1.0);
+		one = vec3(1.0, 0.03, 0.4);
+		two = vec3(0.3, 0.08, 1.0);
+		lip_hue = vec3(1.0, 0.38, 0.12);
+	} else {
+		deep = vec3(0.15, 0.0, 1.0);
+		one = vec3(0.3, 0.06, 1.0);
+		two = vec3(1.0, 0.0, 0.62);
+		lip_hue = vec3(0.0, 0.75, 1.0);
+	}
+	float outwards = smoothstep(0.0, 0.9, u);
+	// The lip's hue only where its light is high enough to show it clean (gold at the view's light is
+	// ochre); elsewhere the band keeps the throat's vivid hue.
+	float lip_share = smoothstep(0.1, 0.9, hot) * smoothstep(cap_g, max(cap_out * 0.75, cap_g + 0.05), cap);
+	// The colour without the lean, which sets the light, so the map's lights changing colour never
+	// moves it.
+	vec3 still = blend(deep, one, outwards);
+	still = blend(mix(still, held(still, notes_saturation(still)), notes), lip_hue, lip_share);
+	lip_hue = leaned(lip_hue, rim);
+	vec3 tint = blend(leaned(deep, core), leaned(one, core), outwards);
+	tint = blend(mix(tint, held(tint, notes_saturation(tint)), notes), lip_hue, lip_share);
+	two = leaned(two, rim);
+
 	// The light: a share of the cap, so rising smoothly from the calm middle outwards as light down
-	// a lit tunnel, and the lip's own glow.
+	// a lit tunnel, and no more than lets the throat's hue keep its brightest channel under PEAK, so
+	// a deep hue stays deep rather than paling; and the lip's own glow.
 	float shine = mix(0.75, 1.0, level);
-	float base = max(cap * RIM_SHARE * shine, 0.00005);
+	float base = max(min(cap * RIM_SHARE, PEAK / max(still.r, max(still.g, still.b))) * shine, 0.00005);
 	float halo = cap_out * level * exp(-to_lip / HALO) * 0.6;
 	float swell = 1.0 + mix(breath, breath_fast, lip);
 
 	// The outer band's pattern, gone round where notes appear and well clear of the axis: rings of
-	// light flowing out to the lip, as down a tunnel, that only ever add to the throat's light so it
-	// never darkens, their amplitude tamed everywhere in the hole as the view's limits ask (so it
-	// is the same all round). `pattern` is the light the crests add as a share of the throat's,
-	// `shade` (0..1) moves the colour towards the band's second hue, which shows them most.
+	// light the shape of the hole flowing out to the lip, as the frames of a tunnel rushing past,
+	// that only ever add to the throat's light so it never darkens, their amplitude tamed
+	// everywhere in the hole as the view's limits ask (so it is the same all round). `pattern` is
+	// the light the crests add as a share of the throat's, `shade` (0..1) the crests' sharp-edged
+	// turn to the band's second hue, at the same light, so they read crisp without moving the light.
 	float band = smoothstep(BAND, BAND + 0.25, u) * smoothstep(0.0, 4.0, s_out) * smoothstep(streak_clear, streak_clear + 5.0, rho);
 	float band_ln = style == 3 ? 0.3 : 0.36;
-	float lambda = (rho + 1.0) * band_ln;
-	float phase = lnr / band_ln + twist * theta / 6.2832 - flow_phase;
+	float rho_ref = degrees(atan(aperture.x, centre_depth));
+	float lambda = (u * rho_ref + 1.0) * band_ln * rho_lip / max(rho_ref, 0.001);
+	float phase = log(u * rho_ref + 1.0) / band_ln + twist * theta / 6.2832 - flow_phase;
 	float changes = flow_rate;
 	float v = lambda * flow_rate;
 	if (style == 1) {
@@ -317,54 +464,23 @@ void fragment() {
 	float rings = 0.5 + 0.5 * sin(6.2832 * phase);
 	// A crest of share a peak to peak is a wave of a / 2 either way.
 	float pattern = rings * 2.0 * tame(BAND_DEPTH, lambda, v, changes, base, 2.0);
-	float shade = smoothstep(0.3, 0.8, rings);
+	float shade = smoothstep(0.45, 0.6, rings);
 	if (style == 2) {
 		// Nave: a rose window's sixteen petals scalloping the rings, turning slowly.
 		float petal_lambda = 6.2832 * (rho + 1.0) / 16.0;
 		float petals = 0.5 + 0.5 * cos(16.0 * theta - swirl);
 		pattern += petals * 2.0 * tame(BAND_DEPTH, petal_lambda, rho * spin, swirl_rate * 16.0 / 360.0, base, 2.0);
+		shade = smoothstep(0.5, 0.62, petals) * (0.6 + 0.4 * smoothstep(0.4, 0.6, rings));
 	}
 	pattern *= band;
 	shade *= band;
 	float flash = rim_flash * 0.35 * cap_out * level * exp(-to_lip / (HALO * 1.5)) * lip;
 
-	// The colour: each style's own hues (turned a little towards the lights', their saturation
-	// kept, so each portal keeps its own colours whatever the map's): a deep hue in the middle that
-	// stays clean when dim (rose, indigo, violet, cobalt; amber and gold turn brown there), the
-	// style's bright hue outwards, the band's rings in its second hue, held to a low saturation
-	// round where notes appear so a note never sits on its own colour, and turning to the lip's own
-	// pale hue only at its peak.
-	vec3 deep;
-	vec3 one;
-	vec3 two;
-	vec3 lip_hue;
-	if (style == 0) {
-		deep = leaned(vec3(1.0, 0.1, 0.3), core);
-		one = leaned(vec3(1.0, 0.17, 0.0), core);
-		two = leaned(vec3(1.0, 0.32, 0.0), rim);
-		lip_hue = vec3(1.0, 0.86, 0.62);
-	} else if (style == 1) {
-		deep = leaned(vec3(0.36, 0.3, 1.0), core);
-		one = leaned(vec3(0.04, 0.8, 0.72), core);
-		two = leaned(vec3(1.0, 0.48, 0.02), rim);
-		lip_hue = vec3(1.0, 0.88, 0.6);
-	} else if (style == 2) {
-		deep = leaned(vec3(0.56, 0.28, 1.0), core);
-		one = leaned(vec3(1.0, 0.3, 0.58), core);
-		two = leaned(vec3(0.36, 0.45, 1.0), rim);
-		lip_hue = vec3(1.0, 0.76, 0.88);
-	} else {
-		deep = leaned(vec3(0.14, 0.36, 1.0), core);
-		one = leaned(vec3(0.04, 0.78, 1.0), core);
-		two = leaned(vec3(0.1, 0.36, 1.0), rim);
-		lip_hue = vec3(0.8, 1.0, 1.0);
-	}
-	vec3 tint = blend(deep, one, smoothstep(0.0, 0.9, u));
-	tint = blend(tint, two, clamp(shade, 0.0, 1.0));
-	tint = mix(tint, held(tint, NOTES_SATURATION), notes);
-	lip_hue = hue(mix(hue(lip_hue), hue(rim), 0.2));
+	tint = crossed(tint, two, clamp(shade, 0.0, 1.0));
 	float light = (base * (1.0 + pattern) + halo) * swell + flash;
-	tint = mix(tint, lip_hue, smoothstep(rho_lip - 2.5, rho_lip, rho) * smoothstep(0.25, 0.6, light));
+	float edge = smoothstep(rho_lip - 2.5, rho_lip - CORE, rho) * smoothstep(0.2, 0.5, light);
+	tint = blend(tint, lip_hue, edge);
+	tint = mix(tint, vec3(1.0), smoothstep(rho_lip - CORE, rho_lip, rho) * smoothstep(0.3, 0.6, light));
 	// Pressed smoothly under the cap: unchanged well below it, never reaching it.
 	float x = light / max(cap, 0.00001);
 	float x4 = x * x * x * x;

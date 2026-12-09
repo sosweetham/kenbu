@@ -31,6 +31,7 @@ const Tempo = preload("res://maps/tempo.gd")
 const Catalog = preload("res://game/env/presets/catalog.gd")
 const Spectrum = preload("res://game/env/spectrum.gd")
 const SightLine = preload("res://game/env/presets/sight_line.gd")
+const Palette = preload("res://game/palette.gd")
 
 const EYE := Vector3(0.0, 1.65, 0.0)
 const PREVIEW_SIZE := Vector2i(512, 288)
@@ -57,11 +58,13 @@ const METER_GAP: float = 0.1
 ## stand 5 cm under sight_line.gd EYE, where the shader's regions are drawn from.
 const METER_INSET: float = 0.5
 const METER_LOWEST: float = -6.0
-## How far past sight_line.gd NOTES_SATURATION a dark pixel's saturation may read: one 8-bit step
+## How far past sight_line.gd `notes_saturation` a dark pixel's saturation may read: one 8-bit step
 ## of a channel moves it that much at the portal's level.
 const METER_SATURATION_SLACK: float = 0.05
 
 var _out: String = ""
+## Kenbu's note colours, which the show plays with.
+var _notes := PackedColorArray([Palette.blade(null, 0), Palette.blade(null, 1)])
 var _world: World = null
 var _camera: Camera3D = null
 var _time: float = 0.0
@@ -204,7 +207,7 @@ func _meter(id: String) -> void:
 		if not idle:
 			_world.begin_song(_show(), Difficulty.new(), func() -> float: return _time,
 				{"reduce_flashing": soft, "song_length": 12.0, "lane_yaw": func() -> float: return _lane_turn})
-		var worst := {"s": 0.0, "n": 0.0, "rate": 0.0, "gradient": 0.0, "saturation": 0.0,
+		var worst := {"s": 0.0, "n": 0.0, "rate": 0.0, "gradient": 0.0, "saturation": 0.0, "saturation_over": -1.0,
 			"s_over": 0.0, "n_over": 0.0, "rate_over": 0.0, "gradient_over": 0.0, "rate_at": 0.0, "gradient_at": 0.0,
 			"rate_where": Vector2.ZERO, "n_where": Vector2.ZERO, "gradient_where": Vector2.ZERO}
 		var moment := METER_STEP
@@ -233,9 +236,10 @@ func _meter(id: String) -> void:
 			_world.end_song()
 		var label := "%s%s" % [id, " (reduce_flashing)" if soft else (" (menus)" if idle else "")]
 		var held: bool = worst.s_over <= 0.0 and worst.n_over <= 0.0 and worst.rate_over <= 0.0 and worst.gradient_over <= 0.0 \
-			and worst.saturation <= SightLine.NOTES_SATURATION + METER_SATURATION_SLACK
-		var line: String = ("%s portal meter: %s; where notes appear brightest %.4f (cap %.3f), most saturated %.2f (cap %.2f); rest of the "
-			% [label, "held" if held else "BROKEN", worst.s, SightLine.CAP_S, worst.saturation, SightLine.NOTES_SATURATION]
+			and worst.saturation_over <= METER_SATURATION_SLACK
+		var line: String = ("%s portal meter: %s; where notes appear brightest %.4f (cap %.3f), most saturated %.2f, %.2f past its cap at most (cap %.2f to %.2f by hue); rest of the "
+			% [label, "held" if held else "BROKEN", worst.s, SightLine.CAP_S, worst.saturation, worst.saturation_over,
+				SightLine.NOTES_SATURATION, SightLine.NOTES_SATURATION_FAR]
 			+ "view brightest %.4f (cap %.3f, %s°); a pixel changing %.4f a second at most (rate %.3f, at %.2f s, %s°); "
 			% [worst.n, SightLine.CAP_N, worst.n_where, worst.rate, SightLine.RATE, worst.rate_at, worst.rate_where]
 			+ "a degree across %.4f at most (gradient %.3f, at %.2f s, %s°)" % [worst.gradient, SightLine.GRADIENT,
@@ -278,7 +282,9 @@ func _read_view(before: Image, after: Image, moment: float, worst: Dictionary) -
 				worst.s_over = maxf(worst.s_over, lum - SightLine.CAP_S - step)
 				var top := maxf(shown.r, maxf(shown.g, shown.b))
 				if top > 2.0 / 255.0:
-					worst.saturation = maxf(worst.saturation, (top - minf(shown.r, minf(shown.g, shown.b))) / top)
+					var saturation := (top - minf(shown.r, minf(shown.g, shown.b))) / top
+					worst.saturation = maxf(worst.saturation, saturation)
+					worst.saturation_over = maxf(worst.saturation_over, saturation - SightLine.notes_saturation(shown, _notes))
 			else:
 				if lum > worst.n:
 					worst.n_where = Vector2(yaw, pitch)

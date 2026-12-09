@@ -1118,6 +1118,7 @@
       "fog_end": 900.0,
       "gain": 1.5,
       "kind": "light",
+      "portal_glow": 1.0,
       "rest": "#10141c"
     },
     "Gate": {

@@ -389,6 +389,7 @@ func begin_song(beatmap: Beatmap, difficulty: Difficulty, song_time: Callable, o
 	if preset != null:
 		_start_preset(played, beatmap, float(options.get("song_length", 0.0)))
 		preset.call(&"set_note_luminance", _note_luminance(difficulty))
+		preset.call(&"set_note_colours", PackedColorArray([Palette.blade(difficulty, 0), Palette.blade(difficulty, 1)]))
 	if beatmap != null and difficulty != null and LightBoxes.GROUPS.has(difficulty.environment):
 		_prepare_boxes(beatmap, difficulty)
 	_end_screen()
@@ -421,6 +422,7 @@ func end_song() -> void:
 	_reduce_flashing = reduce_flashing
 	if preset != null:
 		preset.call(&"set_note_luminance", _note_luminance(null))
+		preset.call(&"set_note_colours", PackedColorArray([Palette.blade(null, 0), Palette.blade(null, 1)]))
 
 
 func is_song_playing() -> bool:
@@ -495,6 +497,7 @@ func set_preset(next: Node3D) -> void:
 	if preset != null:
 		add_child(preset)
 		preset.call(&"set_note_luminance", _note_luminance(_difficulty))
+		preset.call(&"set_note_colours", PackedColorArray([Palette.blade(_difficulty, 0), Palette.blade(_difficulty, 1)]))
 	for part_name in ECLIPSE_SCENERY:
 		(get_node(NodePath(part_name)) as Node3D).visible = _eclipse_shows(part_name) \
 			and _eclipse_shown_alone(part_name)

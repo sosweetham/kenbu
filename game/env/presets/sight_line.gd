@@ -70,13 +70,16 @@ const PORTAL_MOST_TRIANGLES: int = 4096
 ## What the portal shader lets the view show, in linear light before the linear tonemap (the
 ## world's glow starts at 1.0). Where notes appear (SPAWN_*: degrees either side, up and down from
 ## the eye), at most CAP_S and NOTE_SHARE of the darker note colour's luminance, and no more than
-## NOTES_SATURATION saturated (of the 8-bit colour shown), so a note never sits on its own colour;
+## NOTES_SATURATION saturated (of the 8-bit colour shown) within NOTE_HUE_NEAR degrees of a note
+## colour's hue, easing to NOTES_SATURATION_FAR past NOTE_HUE_FAR (`notes_saturation`), so a note
+## never sits on its own colour and the throat keeps the deep hues far from both;
 ## elsewhere in the promised view CAP_N and in the guard's margin CAP_G. The shader draws those caps
 ## as round regions about the hole rather than as these boxes (kinds/portal.gdshader), so no box
-## shows in it, and lets its light rise to CAP_OUT (CAP_OUT_SOFT with reduce_flashing) only on its
-## lip, outside the guard. The caps are high enough for the throat to read as light (any hue at the
-## level of a dim room turns to mud); the notes stand out from it by being about twice as bright,
-## fully saturated against its pale colour, and moving against its stillness. RATE and GRADIENT
+## shows in it, and lets its light rise towards CAP_OUT (CAP_OUT_SOFT with reduce_flashing) only on its
+## lip and the band just inside it, outside the guard. The caps are high enough for the throat to
+## read as light (any hue at the level of a dim room turns to mud); the notes stand out from it by
+## being about twice as bright, by a hue a wide turn of the wheel from its own, and by moving
+## against its stillness. RATE and GRADIENT
 ## grow with the caps but less than they do, so it is calmer for its light than it was dim.
 const CAP_S: float = 0.150
 const NOTE_SHARE: float = 0.47
@@ -88,6 +91,9 @@ const SPAWN_YAW: float = 8.0
 const SPAWN_UP: float = 5.0
 const SPAWN_DOWN: float = 9.0
 const NOTES_SATURATION: float = 0.5
+const NOTES_SATURATION_FAR: float = 0.85
+const NOTE_HUE_NEAR: float = 30.0
+const NOTE_HUE_FAR: float = 55.0
 ## Inside the promised view: no pattern finer than WAVELENGTH degrees, none moving faster than
 ## SPEED degrees a second, none above PATTERN_SHARE of the level there, radial streaks gone within
 ## STREAK_CLEAR degrees of the portal's axis; brightness changing by at most RATE a second and
@@ -106,6 +112,19 @@ const SHAPES: PackedStringArray = ["round", "octagon", "lancet", "squircle"]
 
 const LANE_VIEW: String = "the view down the lanes"
 const KEPT_CLEAR: String = "the space kept clear around the player and the notes"
+
+
+## How saturated the colour `shown` (8-bit, as shown) may be where notes appear, against the note
+## colours `notes`: NOTES_SATURATION as near its hue as a note colour's, NOTES_SATURATION_FAR a wide
+## turn of the wheel from both (a grey note colour has no hue to keep from). The portal shader
+## holds its colour the same way.
+static func notes_saturation(shown: Color, notes: PackedColorArray) -> float:
+	var near := 0.0
+	for note in notes:
+		var gap := absf(shown.h - note.h) * 360.0
+		gap = minf(gap, 360.0 - gap)
+		near = maxf(near, (1.0 - smoothstep(NOTE_HUE_NEAR, NOTE_HUE_FAR, gap)) * smoothstep(0.15, 0.35, note.s))
+	return lerpf(NOTES_SATURATION_FAR, NOTES_SATURATION, near)
 
 
 ## The planes bounding the guard (`floor`: the floor is drawn, so nothing under it counts), each a

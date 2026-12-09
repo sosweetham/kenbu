@@ -1145,38 +1145,47 @@ unknown or broken one leaves Eclipse standing, the settings saying why.
   shader works in the eye's angles and holds its light, in linear units before the linear tonemap
   (glow starts at 1.0), under caps set from `sight_line.gd`: where notes appear (8° either side, 5°
   up, 9° down) at most 0.15 and 0.47 of the darker note colour's luminance (Kenbu's default notes
-  stand out about twice as bright), and at most half saturated (as shown, 8-bit), so a note never
-  sits on its own colour and stands out by its saturation and hue as well as its light; elsewhere
-  in the promised view 0.26 and in the guard 0.34. Lit like this the throat reads as light: at the
-  old caps (0.03 under the notes) every hue tonemapped to mud. The caps follow the hole, not those
-  boxes, so no box shows in it: an ellipse round where notes appear (its corners on the box, a
-  little dimmer still at its middle) easing to the view's cap over 8°, the view's cap out to the
-  lip, rising to 0.60 (0.35 with reduce_flashing) only across the last 0.4° before the lip, which a
-  fitted hole keeps outside the guard (a hole that is not fitted is still held to the view's and
-  the guard's caps). Its light is a smooth gradient, brightening from the calm middle to a glowing
-  lip, never darker in a ring and never mottled; its colour runs from a deep, low-saturation hue in
-  the middle (rose, indigo, violet, cobalt: the hues that stay clean when dim, never brown or grey)
-  to the style's own bright hue outwards, and a colour too bright for the glow threshold near the
-  guard is paled rather than dimmed, so its light never moves with its hue. Its pattern lives only
-  in the hole's outer band, round where notes appear: rings of light flowing out to the lip that
-  only add to the light, shown most as the style's second hue. Inside the view no pattern finer
-  than 4°, none moving faster than 4°/s or above a quarter of the level, radial streaks gone within
-  7° of the axis, brightness changing by at most 0.10 a second and 0.035 a degree; a fixed dither
-  of under one 8-bit step breaks banding. Styles: 0 a furnace's rings (Foundry, rose to orange),
-  1 a nebula's eye of three spiral arms (Orrery, indigo to teal with gold arms), 2 a rose window's
-  rings and petals (Nave, violet to rose with blue rings), 3 warp rings rushing out (Transit,
-  cobalt to cyan with blue rings). The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
+  stand out about twice as bright), and saturated (as shown, 8-bit) at most 0.5 within 30° of a
+  note colour's hue, easing to 0.85 past 55° (`notes_saturation`; the world hands the note colours
+  over, `set_note_colours`), so a note never sits on its own colour while the throat keeps hues far
+  from both vivid; elsewhere in the promised view 0.26 and in the guard 0.34. At that light only
+  low-luminance hues read clean (gold, amber, green and every pale tint turn ochre, olive or grey),
+  so every throat is in the hues between Kenbu's red and blue notes: violet, magenta, indigo,
+  rose. Its light is a share of the cap held so the throat's colour keeps its brightest channel
+  under 0.92 (a deep hue stays deep rather than paling), set from the style's own colours, not the
+  map's, so a change of the lights never moves it. The caps follow the hole, not those boxes, so
+  no box shows in it: an ellipse round where notes appear (its corners on the box, a little dimmer
+  still at its middle) easing to the view's cap over 8°, and the view's and the guard's caps held
+  over rounded regions (superellipses through the boxes' corners); within 5° of the lip the cap
+  rises towards 0.51 (and 0.60, 0.35 with reduce_flashing, on the last 0.4°) where those allow, so
+  outside the guard the band burns in the style's hot hue (gold, gold, amber, cyan) to a white core
+  on the lip. Its colour blends in OKLCh, the hue turning the short way with its chroma kept (never
+  through grey): from a deep hue in the middle to the style's own outwards. Its pattern lives only
+  in the hole's outer band, round where notes appear: rings the shape of the hole, flowing out to
+  the lip as the frames of a tunnel rushing past, that only add to the light, and whose crests turn
+  sharp-edged to the style's second hue at the same light, so they read crisp without moving it.
+  Inside the view no pattern finer than 4°, none moving faster than 4°/s or above a quarter of the
+  level, radial streaks gone within 7° of the axis, brightness changing by at most 0.10 a second
+  and 0.035 a degree; a fixed dither of under one 8-bit step breaks banding. Styles: 0 a furnace's
+  rings (Foundry, magenta to hot pink with violet rings, gold lip), 1 a nebula's eye of three
+  spiral arms (Orrery, indigo to violet with pink arms, gold lip), 2 a rose window's sixteen
+  petals (Nave, purple to rose with violet petals, amber lip), 3 warp rings rushing out (Transit,
+  indigo to blue-violet with magenta rings, cyan lip). The feed eases the level (0.2 a second), the breath with the bass (0.2 deep, 0.067
   with reduce_flashing), the colours round the colour wheel the short way (never through grey) over
   0.6 s, a rim flash when the rim light rises, the flow (one band a bar, the period doubling until
   at most one a second, locked to the beat) and the swirl (with the mids, at most 4°/s, 2 with
   reduce_flashing); calm in the menus. The hole's outline is drawn by the same function in
   GDScript and the shader (`sight_line.gd` `aperture_radius`, the shape and size `gltf_preset.gd`
-  `_place_portal` reads from the disc's bounds about its pivot); each style's hues turn 8% of the
-  way round the colour wheel to the map's lights' (keeping their saturation), so every portal keeps
-  its own colours.
+  `_place_portal` reads from the disc's bounds about its pivot); each style's hues turn 5% of the
+  way round the colour wheel to the map's lights' (keeping their saturation; not at all as the
+  lights' hue nears the far side of the wheel), so every portal keeps its own colours. Its light
+  falls on the bodies about it (`portal_glow`, 0.2 of its level), and a light material with
+  `portal_glow` (each gate's frames and lip) never shows less than 0.35 of the portal's level in
+  the rim light's colour, fading in only as its own light falls below that, so when the map's
+  lights go dark the frames stay lit with the throat and read as one machine rather than a decal.
   `tools/env_shot.gd --portal-meter` measures every pixel of the view on screen, two captures
-  0.1 s apart, against the caps, the saturation where notes appear, the rate and the gradient over
-  a degree; with `--turn=<degrees>` along turned lanes.
+  0.1 s apart, against the caps, the saturation where notes appear (against `notes_saturation` for
+  each pixel's hue and Kenbu's note colours), the rate and the gradient over a degree; with `--turn=<degrees>` along turned lanes.
 - Turned lanes. While a 90 or 360 degree map turns the lanes, the world hands the turn
   (`begin_song` option `lane_yaw`, `signals.gd` `lane_turn`) to every material of the preset and to
   the lane sky. What stands in the turned view, the portal too, fades into exactly what the sky

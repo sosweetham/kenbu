@@ -6,7 +6,8 @@
 // (`flow_phase`, the beats so far, game/env/presets/gltf_preset.gd), the strip between them dimmed
 // by `flow`: light streaming down a line to the player. With `shade` above 0 it is a lit body: that
 // share of its light falls off across a terminator from the side facing `sun` (a point in the
-// world) and darkens towards its limb, so a sphere reads as a globe.
+// world) and darkens towards its limb, so a sphere reads as a globe. With `portal_glow` in its sidecar
+// its light never falls below the portal's (`glow_from`).
 shader_type spatial;
 render_mode unshaded, fog_disabled, cull_back;
 
@@ -20,6 +21,10 @@ uniform float flow_duty = 0.35;
 uniform float flow_phase = 0.0;
 uniform float shade = 0.0;
 uniform vec3 sun = vec3(0.0, 200.0, 0.0);
+// The portal's light (game/env/presets/gltf_preset.gd), the least it shows: as its own light fades
+// below it, so the frames round the portal stay lit by its glow when the map's lights go dark and read
+// as one machine with it, keeping their own colour while lit.
+uniform vec3 glow_from = vec3(0.0);
 
 varying vec3 light_in;
 varying float fade;
@@ -46,5 +51,7 @@ void fragment() {
 		float limb = 1.0 - abs(dot(NORMAL, VIEW));
 		dash *= mix(1.0, (0.08 + 0.92 * day) * (1.0 - 0.6 * limb * limb), shade);
 	}
-	ALBEDO = mix(kind_backdrop(world_vertex), kind_bloom(world_vertex, (rest + COLOR.rgb * light_in * gain * dash) * fade), kind_lane(world_vertex));
+	vec3 grey = vec3(0.2126, 0.7152, 0.0722);
+	vec3 least = glow_from * clamp(1.0 - dot(light_in, grey) / max(dot(glow_from, grey), 0.00001), 0.0, 1.0);
+	ALBEDO = mix(kind_backdrop(world_vertex), kind_bloom(world_vertex, (rest + COLOR.rgb * (light_in + least) * gain * dash) * fade), kind_lane(world_vertex));
 }

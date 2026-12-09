@@ -602,6 +602,7 @@
       "fog_end": 900.0,
       "gain": 1.4,
       "kind": "light",
+      "portal_glow": 1.0,
       "rest": "#140e08"
     },
     "Flare": {
@@ -676,6 +677,7 @@
       "fog_end": 900.0,
       "gain": 1.8,
       "kind": "light",
+      "portal_glow": 1.0,
       "rest": "#1a1408"
     },
     "Truss": {

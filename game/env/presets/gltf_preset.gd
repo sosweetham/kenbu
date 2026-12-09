@@ -81,8 +81,11 @@ const PORTAL_FLASH_SOFT: float = 0.3
 const PORTAL_FLASH_FADE: float = 0.3
 ## How much of the portal's light falls on a body material with `portal_glow` 1, and how far it
 ## reaches against the portal's radius.
-const PORTAL_SPILL: float = 0.12
+const PORTAL_SPILL: float = 0.2
 const PORTAL_REACH: float = 1.8
+## The least light a light material with `portal_glow` 1 shows, as a share of the portal's level:
+## the frames round the portal stay lit by it when the map's lights go dark.
+const PORTAL_FLOOR: float = 0.35
 ## Beats a dash runs along a light's `flow` line in the menus, a second.
 const FLOW_IDLE: float = 1.0
 ## The glow at the turned lanes' end (kinds/lane_end.gdshaderinc): each portal style's own hue
@@ -91,8 +94,8 @@ const FLOW_IDLE: float = 1.0
 ## adds to, paled LANE_GLOW_PALE towards white as the portal is where notes appear (sight_line.gd
 ## NOTES_SATURATION); none without a portal. It is a soft stand-in round the whole turned view, not
 ## the portal's throat, so it keeps the faint cap it was shaped for rather than the throat's.
-const LANE_GLOW_HUES: Array[Color] = [Color(1.0, 0.17, 0.0), Color(0.04, 0.8, 0.72), Color(1.0, 0.3, 0.58),
-	Color(0.04, 0.78, 1.0)]
+const LANE_GLOW_HUES: Array[Color] = [Color(1.0, 0.0, 0.3), Color(0.48, 0.0, 1.0), Color(1.0, 0.03, 0.4),
+	Color(0.3, 0.06, 1.0)]
 const LANE_GLOW_CAP: float = 0.03
 const LANE_GLOW_SHARE: float = 0.6
 const LANE_GLOW_PALE: float = 0.5
@@ -641,9 +644,10 @@ func _add_draw(holder: String, mesh: Mesh, elements: PackedInt32Array, offsets: 
 				and not _flow_materials.has(material):
 			_flow_materials.append(material)
 		var spill: Variant = material.get_meta(&"portal_glow", 0.0)
-		if material.shader == KIND_SHADERS["body"] and float(spill) > 0.0 and not _glow_materials.has(material):
+		if material.shader in [KIND_SHADERS["body"], KIND_SHADERS["light"]] and float(spill) > 0.0 \
+				and not _glow_materials.has(material):
 			_glow_materials.append(material)
-			_glow_weights.append(float(spill))
+			_glow_weights.append(float(spill) * (PORTAL_FLOOR / PORTAL_SPILL if material.shader == KIND_SHADERS["light"] else 1.0))
 
 
 ## Writes sight_line.gd's limits on every portal material, whatever its sidecar said, and the
@@ -704,6 +708,10 @@ static func portal_limits(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"streak_clear", SightLine.STREAK_CLEAR)
 	material.set_shader_parameter(&"rate", SightLine.RATE)
 	material.set_shader_parameter(&"gradient", SightLine.GRADIENT)
+	material.set_shader_parameter(&"saturation_near", SightLine.NOTES_SATURATION)
+	material.set_shader_parameter(&"saturation_far", SightLine.NOTES_SATURATION_FAR)
+	material.set_shader_parameter(&"hue_near", SightLine.NOTE_HUE_NEAR)
+	material.set_shader_parameter(&"hue_far", SightLine.NOTE_HUE_FAR)
 	material.set_shader_parameter(&"eye", SightLine.EYE)
 	material.set_shader_parameter(&"apex", SightLine.APEX)
 	material.set_shader_parameter(&"guard", Vector3(SightLine.SIDE, SightLine.UP, SightLine.DOWN))
@@ -718,6 +726,15 @@ func set_note_luminance(luminance: float) -> void:
 	var cap := minf(SightLine.CAP_S, SightLine.NOTE_SHARE * luminance)
 	for material in _portal_materials:
 		material.set_shader_parameter(&"cap_s", cap)
+
+
+## The note colours (as shown), whose hues the portal keeps its colour from where notes appear
+## (sight_line.gd `notes_saturation`).
+func set_note_colours(colours: PackedColorArray) -> void:
+	for material in _portal_materials:
+		for k in 2:
+			var linear := colours[k].srgb_to_linear()
+			material.set_shader_parameter(&"note_a" if k == 0 else &"note_b", Vector3(linear.r, linear.g, linear.b))
 
 
 func has_portal() -> bool:
@@ -1030,7 +1047,8 @@ func _feed_portal(signals: Signals, step: float) -> void:
 		material.set_shader_parameter(&"cap_out", cap_out)
 	var lit := _portal_level * (1.0 + _portal_swell) * PORTAL_SPILL
 	for k in _glow_materials.size():
-		var w := lit * _glow_weights[k]
+		# A light's floor follows the portal's level only: its bass swell would flicker the frames.
+		var w := _glow_weights[k] * (_portal_level * PORTAL_SPILL if _glow_materials[k].shader == KIND_SHADERS["light"] else lit)
 		_glow_materials[k].set_shader_parameter(&"glow_from", Vector3(_portal_rim.r * w, _portal_rim.g * w, _portal_rim.b * w))
 
 
